@@ -635,7 +635,7 @@ def worker_mode_for(text):
     return "print", "landing, test and check work runs headless on the API credit"
 
 
-BUILD_IN_PLANNER = True
+BUILD_IN_PLANNER = False          # an approved section is built by offscreen workers unless a store or a session sets it true
 
 
 def build_in_planner_for(rec, conf, default=BUILD_IN_PLANNER):
@@ -649,8 +649,8 @@ def build_in_planner_for(rec, conf, default=BUILD_IN_PLANNER):
 
 
 def build_route(on, max_low, max_free):
-    """("planner" or "print", why): the planner builds where the setting is on, the Max plan is not low and a Max
-    slot is free; else `-p` workers do."""
+    """("planner" or "print", why): the planner builds where the setting is set on, the Max plan is not low and a
+    Max slot is free; else `-p` workers do, which is the route where nothing sets it."""
     if not on:
         return "print", "build_in_planner is off, so -p workers build it"
     if max_low:

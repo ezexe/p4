@@ -2210,11 +2210,13 @@ class BuildInPlannerFor(unittest.TestCase):
                          (False, "the session's buildInPlanner"))
         self.assertEqual(plans.build_in_planner_for({}, {"build_in_planner": False}),
                          (False, "phi.json build_in_planner"))
-        self.assertEqual(plans.build_in_planner_for({}, {}), (True, "the default"))
+        self.assertEqual(plans.build_in_planner_for({}, {"build_in_planner": True}), (True, "phi.json build_in_planner"))
 
-    def test_a_non_bool_is_skipped(self):
+    def test_off_where_no_key_is_set_so_no_default_sends_a_build_to_a_tab(self):
+        self.assertEqual(plans.build_in_planner_for({}, {}), (False, "the default"))
         self.assertEqual(plans.build_in_planner_for({"buildInPlanner": "no"}, {"build_in_planner": 0}),
-                         (True, "the default"))
+                         (False, "the default"), "a non-bool is skipped")
+        self.assertEqual(plans.build_route(*((plans.build_in_planner_for({}, {})[0],) + (False, 1)))[0], "print")
 
 
 class BuildRoute(unittest.TestCase):

@@ -85,7 +85,7 @@ RULES = True
 GOAL = True                      # phi.json `goal`: true has a worker's line `Done looks like:` set as its native goal
 WORKER_PROFILE = "p4-workers"    # phi.json `worker_profile`: the Anthropic profile a terminal worker names; "" is off
 WORKER_MODE = "print"            # phi.json `worker_mode`: how a worker whose draft names no `Runner:` line starts, `print` or `interactive`
-BUILD_IN_PLANNER = True          # phi.json `build_in_planner`: the planner that wrote an approved section plan builds it
+BUILD_IN_PLANNER = False         # phi.json `build_in_planner`: true has the planner that wrote an approved section plan build it
 WORKER_MODES = ("print", "interactive")
 WORKER_PAIRS = {"print": "p4-workers", "interactive": ""}   # the profile a mode pairs with where nothing sets one
 POOL_LOW = 0.9                     # a pool is low at or over this share of its window (Max) or its budget (API credit)
@@ -4520,7 +4520,8 @@ def main(argv=None):
                                 "`Read:` line")
             p.add_argument("--planner", default="",
                            help="with --land: the planner that wrote this section plan; it builds it where "
-                                "build_in_planner is on, the Max plan is not low and a Max slot is free")
+                                "build_in_planner is set on, the Max plan is not low and a Max slot is free, else "
+                                "offscreen workers do")
             p.add_argument("--report", nargs="+", default=[], metavar="FILE",
                            help="with --wait: wait for this terminal worker's report file instead of for coworkers")
             p.add_argument("--wait", nargs="*", default=None, metavar="NAME",
@@ -4842,8 +4843,9 @@ def main(argv=None):
                     if c["moved_from"]:
                         print(f"  the plan was brought in from {c['moved_from']} into the plans folder")
                     if c["state"] == "done" and c["plan"]:
+                        by = f" --planner {c['name']}" if build_in_planner(me.home, me.id)[0] else ""
                         print(f"  once ezexe approves it: `{commands()} coworkers \"{c['plan']}\" --checkout "
-                              f"\"{checkout}\" --land --planner {c['name']}`")
+                              f"\"{checkout}\" --land{by}`")
                 return 0
             if a.plan_sections:
                 pick = slot_assigner(me.home, me.id)

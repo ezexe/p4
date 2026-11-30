@@ -3768,7 +3768,7 @@ class BuildInPlanner(unittest.TestCase):
         self.assertIn("off (phi.json build_in_planner)", phi.build_in_planner_set(self.home, "off"))
         self.assertEqual(json.load(open(self.conf)), {"worker_mode": "interactive", "build_in_planner": False})
         self.assertIn("on (phi.json build_in_planner)", phi.build_in_planner_set(self.home, "on"))
-        self.assertIn("on (the default)", phi.build_in_planner_set(self.home, "default"))
+        phi.build_in_planner_set(self.home, "default")
         self.assertEqual(json.load(open(self.conf)), {"worker_mode": "interactive"})
         with self.assertRaises(ValueError):
             phi.build_in_planner_set(self.home, "maybe")
@@ -3781,7 +3781,6 @@ class BuildInPlanner(unittest.TestCase):
 
     def test_session_then_phi_json_then_default_and_worker_for_removes_the_key(self):
         phi.save_session(self.home, {"sessionId": "s1"})
-        self.assertEqual(phi.build_in_planner(self.home, "s1"), (True, "the default"))
         phi.build_in_planner_set(self.home, "off")
         self.assertEqual(phi.build_in_planner(self.home, "s1"), (False, "phi.json build_in_planner"))
         self.assertIn("build_in_planner on (the session's buildInPlanner)", phi.worker_for(self.home, "s1", build="true"))
@@ -3828,6 +3827,16 @@ class BuildByPlanner(unittest.TestCase):
         self.assertEqual((row["event"], row["name"], row["kind"], row["mode"], row["profile"]),
                          ("start", "tp-2-1-ab12-built", "build", "interactive", ""))
         self.assertEqual(phi.pool_slots(self.home)["running"]["max"], before + 1)
+
+    def test_with_no_key_set_an_approved_section_is_built_offscreen_and_a_session_set_true_gets_the_planner(self):
+        lines, why = self.build()
+        self.assertIsNone(lines, "no default sends a build to an interactive tab")
+        self.assertIn("build_in_planner is off", why)
+        self.assertEqual(phi.build_in_planner(self.home), (False, "the default"))
+        phi.save_session(self.home, {"sessionId": "s1", "buildInPlanner": True})
+        lines, why = phi.build_by_planner(self.home, "/p/plan.md", "/repo", "tp-2-1-ab12", "s1", self.folder, ["2"])
+        self.assertIn("a Max slot is free", why)
+        self.assertEqual(len(lines), 3)
 
     def test_the_route_is_print_where_the_setting_is_false_the_max_plan_low_or_no_max_slot_is_free(self):
         write(self.conf, json.dumps({"build_in_planner": False}))
@@ -3946,6 +3955,12 @@ class LandPlanner(unittest.TestCase):
                               "--collect", "--p4", self.home, "--session", "local_plan0001", "--checkout", self.base],
                              capture_output=True, text=True, timeout=60, env=env)
         self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertNotIn("--planner", ran.stdout, "with build_in_planner unset the hint lands by offscreen workers")
+        self.assertIn("--land`", ran.stdout)
+        write(self.conf, json.dumps({"build_in_planner": True}))
+        ran = subprocess.run([sys.executable, "-I", "-X", "utf8", os.path.join(SRC, "phi.py"), "coworkers", top,
+                              "--collect", "--p4", self.home, "--session", "local_plan0001", "--checkout", self.base],
+                             capture_output=True, text=True, timeout=60, env=env)
         self.assertIn(f"--land --planner {self.planner}", ran.stdout)
 
 
