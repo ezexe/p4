@@ -61,10 +61,19 @@ class WorkerChoice(tp.Base):
         self.assertEqual((s["mode"], s["mode_from"]), ("interactive", "the draft's Runner: interactive"))
         self.assertEqual(s["profile"], "", "an interactive worker pairs with off")
 
-    def test_runner_print_starts_a_print_worker_whatever_its_words(self):
-        s = self.settings(TEAM + "\n- **Runner:** `print`")
-        self.assertEqual((s["mode"], s["mode_from"]), ("print", "the draft's Runner: print"))
+    def test_runner_print_api_starts_a_print_worker_on_the_api_credit_whatever_its_words(self):
+        s = self.settings(TEAM + "\n- **Runner:** `print api`")
+        self.assertEqual((s["mode"], s["pool"], s["mode_from"]), ("print", "api", "the draft's Runner: print api"))
         self.assertEqual(s["profile"], "p4-workers")
+
+    def test_bare_print_names_no_pool_and_is_refused(self):
+        with self.assertRaises(ValueError) as e:
+            self.settings(LAND + "\nRunner: print")
+        self.assertIn('"The pool"', str(e.exception))
+        r = self.start_raw(LAND, task="Fix the writer.\nRunner: print\n")
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("the draft drf-0123456789 says `Runner: print`, which names no pool", r.stderr)
+        self.assertFalse(os.path.isdir(os.path.join(self.t.p4, "phi", "tree")), "no node is claimed")
 
     def test_runner_team_and_print_max_read_as_sections_reads_them(self):
         s = self.settings(LAND + "\nRunner: team")

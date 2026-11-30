@@ -83,10 +83,9 @@ TURNS = True
 BOOK = True
 RULES = True
 GOAL = True                      # phi.json `goal`: true has a worker's line `Done looks like:` set as its native goal
-WORKER_PROFILE = "p4-workers"    # phi.json `worker_profile`: the Anthropic profile a terminal worker names; "" is off
+WORKER_PROFILE = "p4-workers"    # phi.json `worker_profile`: the Console profile a `Runner: print api` worker names
 BUILD_IN_PLANNER = False         # phi.json `build_in_planner`: true has the planner that wrote an approved section plan build it
 WORKER_MODES = ("print", "interactive")
-WORKER_PAIRS = {"print": "p4-workers", "interactive": ""}   # the profile a mode pairs with where nothing sets one
 POOL_LOW = 0.9                     # a pool is low at or over this share of its window (Max) or its budget (API credit)
 CREDIT_REFUSED = re.compile(r"credit balance (?:is )?too low", re.I)   # the API's refusal of a p4-workers run, 2026-11-24
 REFUSAL_HOURS = 24                 # a credit refusal keeps the API pool low this long, then one print worker tries it again
@@ -2633,44 +2632,22 @@ def switch(home, key, on):
 
 
 def worker_settings(home, sid="", text="", runner=None, what="this draft"):
-    """The mode and profile a terminal worker of the session `sid` starts with, for the piece of work `text`, as
-    {"mode", "profile", "mode_from", "profile_from", "reason", "pools", "team"}. `runner` is the draft's or the
-    section's `Runner:` line as sections.runner_of reads it, read from `text` where it is None. The mode is the
-    `Runner:` line's, the vehicle the skill sub-agentic picked, and nothing else sets it: where there is none it
-    raises ValueError with sections.refusal's words, `what` naming the draft or section. The profile: a `Runner:` that
-    names its pool, `print api`, `print max`, `interactive` or `team`, bills that pool; else the session's
-    `workerProfile`, else phi.json's `worker_profile` where the key is set, else the mode's pair, WORKER_PAIRS.
-    `team` is true where the `Runner:` line says `team`."""
-    conf = read_json(os.path.join(home, "phi", "phi.json")) if home else {}
-    rec = load_session(home, safe_id(sid)) if home and sid else {}
-    reason = ""
+    """The mode, pool and profile a terminal worker of the session `sid` starts with, for the piece of work `text`,
+    as {"mode", "pool", "profile", "mode_from", "profile_from", "reason", "pools", "team"}. `runner` is the draft's
+    or the section's `Runner:` line as sections.runner_of reads it, read from `text` where it is None. The mode and
+    the pool are the `Runner:` line's, the vehicle and the pool the skill sub-agentic picked, and nothing else sets
+    either: where it names no vehicle, or `print` with no pool, it raises ValueError with sections.refusal's words,
+    `what` naming the draft or section. `print api` names the Console profile, profile_for; every other runner bills
+    the Max plan with no profile. `team` is true where the `Runner:` line says `team`."""
     if runner is None:
         runner = sections.runner_of(text) if text else {}
     refused = sections.refusal(runner, what)
     if refused:
         raise ValueError(refused)
     said = f"the draft's Runner: {runner['said']}"
-    mode, mode_from = runner["mode"], said
-    keyed = [p for p in (rec.get("workerProfile"), conf.get("worker_profile")) if isinstance(p, str)]
-    pools = None
-    if said and runner.get("pool"):
-        profile = (next((p for p in keyed if p), "") or WORKER_PAIRS["print"]) if runner["pool"] == "api" else ""
-        profile_from = said
-    elif isinstance(rec.get("workerProfile"), str):
-        profile, profile_from = rec["workerProfile"], "the session's workerProfile"
-    elif isinstance(conf.get("worker_profile"), str):
-        profile, profile_from = conf["worker_profile"], "phi.json worker_profile"
-    else:
-        profile, profile_from = WORKER_PAIRS[mode], f"the pair of {mode}"
-        pools = pool_state(home) if home else None
-        if pools and mode == "print" and pools["api"]["low"] and not pools["max"]["low"]:
-            profile, profile_from = "", f"the pools: API credit low, {pools['api']['why']}"
-        elif pools and mode == "print" and pools["api"]["low"]:
-            reason = (reason + "; " if reason else "") + "both pools are low, so the pair applies"
-        elif pools and mode == "interactive" and pools["max"]["low"]:
-            reason = (reason + "; " if reason else "") + f"the Max plan is low ({pools['max']['why']}), and interactive work has no other pool"
-    return {"mode": mode, "profile": profile, "mode_from": mode_from, "profile_from": profile_from,
-            "reason": reason, "pools": pools, "team": bool(said and runner.get("team"))}
+    profile = profile_for(home, sid)[0] if runner["pool"] == "api" else ""
+    return {"mode": runner["mode"], "pool": runner["pool"], "profile": profile, "mode_from": said,
+            "profile_from": said, "reason": "", "pools": None, "team": bool(runner.get("team"))}
 
 
 def worker_line(settings):
@@ -2888,45 +2865,21 @@ def pool_slots(home, now=None):
 
 def slot_assigner(home, sid):
     """A function of a piece of work's text and its section's `Runner:` (sections.runner_of) that returns the
-    settings its worker starts with, as worker_settings does with `pool` added, or None where no pool has a slot for
-    it, taking the slot it gives. The section's `Runner:` decides the run's mode and pool whatever `worker_mode`
-    holds, so `print` never lands in a tab; a section's other words pick no mode. Both pools fill at the same time:
-    an `interactive` or `team` run takes a Max-plan slot; a `print` run takes an API-credit slot while one is free,
-    else a Max-plan slot, still as `-p` with its profile off. A Runner that names its pool, and where it names none a
-    session's `workerProfile` or phi.json's `worker_profile`, keep their pool and wait for a slot of it. Where both
-    pools are low there are no slots, and worker_settings' answer stands, as it says. The function's `slots` is
+    settings its worker starts with, worker_settings', or None where the pool the `Runner:` names has no free slot,
+    taking the slot it gives. The run waits for a slot of its own pool, and nothing moves it to the other; a
+    `Runner:` that names no vehicle or no pool raises worker_settings' ValueError. The function's `slots` is
     pool_slots' result it began from."""
     slots = pool_slots(home)
     free = {"api": slots["api"], "max": slots["max"]}
-    both_low = slots["pools"]["api"]["low"] and slots["pools"]["max"]["low"]
 
     def pick(text, runner=None):
-        runner = runner or {}
-        st = worker_settings(home, sid, "", runner=runner)
-        if runner.get("mode"):
-            said = f"the section's Runner: {runner['said']}"
-            st = {**st, "mode_from": said,
-                  "profile_from": said if st["profile_from"].startswith("the draft's") else st["profile_from"]}
-        if both_low:
-            return {**st, "pool": pool_of(st)}
-        fixed = not st["profile_from"].startswith(("the pair of", "the pools"))
-        if fixed:
-            pool = pool_of(st)
-        elif st["mode"] == "interactive":
-            pool = "max"
-        else:
-            pool = "api" if free["api"] > 0 else "max"
-        if free[pool] <= 0:
+        st = worker_settings(home, sid, "", runner=runner or {})
+        said = f"the section's Runner: {st['mode_from'].rsplit(': ', 1)[-1]}"
+        st = {**st, "mode_from": said, "profile_from": said}
+        if free[st["pool"]] <= 0:
             return None
-        free[pool] -= 1
-        if not fixed:
-            profile = WORKER_PAIRS["print"] if pool == "api" and st["mode"] == "print" else ""
-            if st["mode"] == "print" and pool == "max":
-                st = {**st, "profile": profile, "profile_from": "the slots: the API credit's are taken, so the "
-                                                                "Max plan, still as -p"}
-            else:
-                st = {**st, "profile": profile}
-        return {**st, "pool": pool}
+        free[st["pool"]] -= 1
+        return st
     pick.slots = slots
     return pick
 
@@ -3001,8 +2954,9 @@ def peak_at_once(home):
 
 
 def worker_start(home, settings, name, starter, kind, log, report):
-    """The row a start of a terminal worker appends, and the line it prints."""
-    p = settings.get("pools")
+    """The row a start of a terminal worker appends, with the state of the pools as it started, and the line it
+    prints."""
+    p = settings.get("pools") or (pool_state(home) if home else None)
     worker_record(home, {"event": "start", "name": name, "starter": starter, "kind": kind, "mode": settings["mode"],
                          "profile": settings["profile"], "mode_from": settings["mode_from"],
                          "profile_from": settings["profile_from"], "reason": settings["reason"],
@@ -3108,27 +3062,27 @@ def worker_balance(home):
 
 
 def profile_for(home, sid=""):
-    """(the profile, where it came from) a `-p` worker of the session `sid` names where its `Runner:` line names no
-    pool: the session's `workerProfile`, else phi.json's `worker_profile` where the key is set, else the pair of
-    print, WORKER_PAIRS."""
+    """(the Console profile, where it came from) a `Runner: print api` worker of the session `sid` names, the name
+    alone of the API credit's login, which turns no pool on or off: the session's `workerProfile` where it is a
+    name, else phi.json's `worker_profile` where it is a name, else WORKER_PROFILE."""
     conf = read_json(os.path.join(home, "phi", "phi.json")) if home else {}
     rec = load_session(home, safe_id(sid)) if home and sid else {}
-    if isinstance(rec.get("workerProfile"), str):
+    if isinstance(rec.get("workerProfile"), str) and rec["workerProfile"]:
         return rec["workerProfile"], "the session's workerProfile"
-    if isinstance(conf.get("worker_profile"), str):
+    if isinstance(conf.get("worker_profile"), str) and conf["worker_profile"]:
         return conf["worker_profile"], "phi.json worker_profile"
-    return WORKER_PAIRS["print"], "the pair of print"
+    return WORKER_PROFILE, "the default"
 
 
 def worker_for(home, sid, profile=None, build=None):
     """`phi.py worker_for`: with no profile and build it prints; with them it writes the session `sid`'s
-    `workerProfile` and `buildInPlanner` (`default` removes the key, `off` for a profile is the empty string). The
-    line says the profile and build_in_planner that stand and where each came from. ValueError on a bad word or an
-    unknown session."""
+    `workerProfile`, the Console profile its `print api` workers name, and `buildInPlanner` (`default` removes the
+    key). The line says the profile and build_in_planner that stand and where each came from. ValueError on a bad
+    word or an unknown session."""
     rec = load_session(home, safe_id(sid))
     if not rec:
         raise ValueError(f"no session {sid} in this store")
-    if profile is not None and profile not in ("off", "default") and not re.fullmatch(r"[A-Za-z0-9_-]+", profile):
+    if profile is not None and profile != "default" and not re.fullmatch(r"[A-Za-z0-9_-]+", profile):
         raise ValueError("a worker profile's name holds letters, digits, _ and - only")
     if build is not None and build not in ("true", "false", "default"):
         raise ValueError("build_in_planner for a session is true, false or default")
@@ -3136,7 +3090,7 @@ def worker_for(home, sid, profile=None, build=None):
         if profile is not None:
             rec.pop("workerProfile", None)
             if profile != "default":
-                rec["workerProfile"] = "" if profile == "off" else profile
+                rec["workerProfile"] = profile
         if build is not None:
             rec.pop("buildInPlanner", None)
             if build != "default":
@@ -3144,38 +3098,35 @@ def worker_for(home, sid, profile=None, build=None):
         save_session(home, rec)
     profile, pfrom = profile_for(home, sid)
     on, src = build_in_planner(home, sid)
-    return (f"worker settings of {sid}: profile {profile or 'off'} ({pfrom}), "
+    return (f"worker settings of {sid}: profile {profile} for print api ({pfrom}), "
             f"build_in_planner {'on' if on else 'off'} ({src})")
 
 
 def worker_profile(home):
-    """The Anthropic profile a terminal worker names where no `Runner:` line names its pool and no session sets one:
-    `worker_profile` of the store's phi/phi.json where it is a string, an empty one for off, else the pair of print,
-    WORKER_PAIRS."""
+    """The Console profile a `Runner: print api` worker names where no session sets one: `worker_profile` of the
+    store's phi/phi.json where it is a name, else WORKER_PROFILE."""
     return profile_for(home)[0]
 
 
 def worker_profile_set(home, name=None):
     """`phi.py worker_profile`: with no name it writes nothing and says how the key stands; with a name it writes it
-    to the store's phi/phi.json, `off` writes the empty string, and `default` removes the key, so each mode's pair,
-    WORKER_PAIRS, applies again; the file's other keys are kept. Returns the line that says how the key stands as
-    read back."""
+    to the store's phi/phi.json, and `default` removes the key, so WORKER_PROFILE applies again; the file's other
+    keys are kept. Returns the line that says how the key stands as read back."""
     path = os.path.join(home, "phi", "phi.json")
     if name is not None:
-        want = "" if name == "off" else name
-        if want and want != "default" and not re.fullmatch(r"[A-Za-z0-9_-]+", want):
+        if name != "default" and not re.fullmatch(r"[A-Za-z0-9_-]+", name):
             raise ValueError("a worker profile's name holds letters, digits, _ and - only")
         d = read_json(path)
         if not d and os.path.exists(path) and os.path.getsize(path) > 2:
             raise ValueError(f"{path} does not parse as JSON, so it is left as it is")
-        if want == "default":
+        if name == "default":
             d.pop("worker_profile", None)
         else:
-            d["worker_profile"] = want
+            d["worker_profile"] = name
         write_atomic(path, json.dumps(d, indent=2, ensure_ascii=False) + "\n")
     now_ = worker_profile(home)
-    return (f"worker_profile is {now_ or 'off'} in {path.replace(chr(92), '/')}"
-            + (f": ezexe runs `ant auth login --profile {now_}` once" if now_ else ""))
+    return (f"worker_profile is {now_} in {path.replace(chr(92), '/')}: a `Runner: print api` worker names it, and "
+            f"ezexe runs `ant auth login --profile {now_}` once")
 
 
 def build_in_planner(home, sid=""):
@@ -4504,12 +4455,12 @@ def main(argv=None):
                                 "prints how the key stands")
         if name == "worker_profile":
             p.add_argument("name", nargs="?", default=None,
-                           help="the Anthropic profile a terminal worker names in its tab, which `ant auth login "
-                                "--profile <name>` wrote, or `off` for none; left out it prints how the key stands")
+                           help="the Console profile a `Runner: print api` worker names, which `ant auth login "
+                                "--profile <name>` wrote, or `default`; left out it prints how the key stands")
         if name == "worker_for":
-            p.add_argument("--profile", default=None, help="a profile name, off or default (removes the key) for "
-                                                            "the session's drafts whose Runner: line names no pool; "
-                                                            "left out it is not changed")
+            p.add_argument("--profile", default=None, help="a Console profile's name, or default (removes the key), "
+                                                            "for the session's `Runner: print api` workers; left out "
+                                                            "it is not changed")
             p.add_argument("--build-in-planner", dest="build", default=None,
                            help="true, false or default (removes the key) for the session: whether the planner "
                                 "that wrote an approved section plan builds it; left out it is not changed")

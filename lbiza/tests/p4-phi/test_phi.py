@@ -3031,7 +3031,8 @@ class PlanClose(unittest.TestCase):
             self.assertTrue(f.read().split("\n")[1].startswith("STATUS: COMPLETED "))
 
 
-PRINT = {"mode": "print", "pool": "", "team": False, "said": "print"}
+API = {"mode": "print", "pool": "api", "team": False, "said": "print api"}
+MAX = {"mode": "print", "pool": "max", "team": False, "said": "print max"}
 
 
 class PoolState(unittest.TestCase):
@@ -3140,38 +3141,31 @@ class PoolState(unittest.TestCase):
         self.start("w1", "", [self.window(0.5, status="allowed_warning")])
         self.assertTrue(phi.pool_state(self.home, self.now)["max"]["low"])
 
-    def test_worker_settings_moves_a_pair_profile_to_off_when_only_the_api_pool_is_low(self):
-        self.start("w1", "p4-workers", [self.refused])
-        self.usage("s1", 10)
-        got = phi.worker_settings(self.home, runner=PRINT)
-        self.assertEqual((got["mode"], got["profile"]), ("print", ""))
-        self.assertTrue(got["profile_from"].startswith("the pools"))
-        write(os.path.join(self.home, "phi", "phi.json"), json.dumps({"worker_profile": "p4-workers"}))
-        self.assertEqual(phi.worker_settings(self.home, runner=PRINT)["profile"], "p4-workers", "phi.json's profile wins")
-        os.remove(os.path.join(self.home, "phi", "phi.json"))
-        self.usage("s1", 95)
-        got = phi.worker_settings(self.home, runner=PRINT)
-        self.assertEqual(got["profile"], "p4-workers")
-        self.assertIn("both pools are low", got["reason"])
-
-    def test_a_session_workerprofile_wins_over_the_pools(self):
-        self.start("w1", "p4-workers", [self.refused])
-        write(os.path.join(self.home, "phi", "sessions", "s9", "session.json"),
-              json.dumps({"id": "s9", "workerProfile": "p4-workers"}))
-        got = phi.worker_settings(self.home, "s9", runner=PRINT)
-        self.assertEqual((got["profile"], got["profile_from"], got["pools"]),
-                         ("p4-workers", "the session's workerProfile", None))
+    def test_print_api_and_print_max_each_start_on_their_own_pool_whatever_the_others_state(self):
+        write(os.path.join(self.home, "phi", "phi.json"), json.dumps({"worker_slots": {"api": 1, "max": 1}}))
+        self.start("w1", "p4-workers", [self.refused])          # the API credit is low
+        pick = phi.slot_assigner(self.home, "")
+        got = pick("land", MAX)
+        self.assertEqual((got["mode"], got["pool"], got["profile"]), ("print", "max", ""))
+        self.assertIsNone(pick("land", API), "print api waits for its own pool, and is not moved to the Max plan")
+        os.remove(self.ledger())
+        self.usage("s1", 95)                                     # the Max plan is low, the API credit is not
+        pick = phi.slot_assigner(self.home, "")
+        got = pick("land", API)
+        self.assertEqual((got["mode"], got["pool"], got["profile"]), ("print", "api", "p4-workers"))
+        self.assertIsNone(pick("land", MAX), "print max waits for its own pool, and is not moved to the API credit")
+        self.start("w2", "p4-workers", [self.refused])          # both are low: every run waits
+        pick = phi.slot_assigner(self.home, "")
+        self.assertEqual((pick("land", API), pick("land", MAX)), (None, None))
+        with self.assertRaises(ValueError) as e:
+            pick("land", {"mode": "print", "pool": "", "team": False, "said": "print"})
+        self.assertIn('"The pool"', str(e.exception))
 
     def test_a_profile_off_start_whose_log_is_missing_feeds_nothing(self):
         self.start("w1", "", None)
         got = phi.pool_state(self.home, self.now)
         self.assertFalse(got["max"]["low"] or got["api"]["low"])
         self.assertIsNone(got["max"]["utilization"])
-
-    def test_with_no_ledger_the_settings_are_the_pairs_plus_pools(self):
-        got = phi.worker_settings(self.home, runner=PRINT)
-        self.assertEqual((got["mode"], got["profile"], got["profile_from"]), ("print", "p4-workers", "the pair of print"))
-        self.assertIn("pools", got)
 
     def test_balance_ends_with_a_pools_line_and_counts_a_moved_log(self):
         named = os.path.join(self.base, "gone", "log-w1.jsonl").replace("\\", "/")
@@ -3184,7 +3178,7 @@ class PoolState(unittest.TestCase):
         self.assertTrue(out.splitlines()[-1].startswith("pools: API credit "), out)
 
     def test_start_and_outcome_rows_keep_the_pools_and_the_rate_limit(self):
-        phi.worker_start(self.home, phi.worker_settings(self.home, runner=PRINT), "w1", "s", "land", "l", "r")
+        phi.worker_start(self.home, phi.worker_settings(self.home, runner=API), "w1", "s", "land", "l", "r")
         log = os.path.join(self.base, "l.jsonl")
         write(log, json.dumps(self.window(0.3)) + "\n")
         phi.worker_outcome(self.home, "w1", "done", {}, log)
@@ -3220,21 +3214,15 @@ class Slots(unittest.TestCase):
                               capture_output=True, text=True, timeout=60,
                               env={**os.environ, "P4_PHI_APP_SESSIONS": os.path.join(self.base, "app")})
 
-    def test_print_work_fills_the_api_slots_then_the_max_plans_and_interactive_work_takes_only_the_max_plans(self):
+    def test_each_run_takes_a_slot_of_the_pool_its_runner_names_and_waits_when_that_pool_is_full(self):
         self.conf({"worker_slots": {"api": 2, "max": 2}})
         pick = phi.slot_assigner(self.home, "")
-        got = [pick("land", PRINT) for _ in range(5)]
+        got = [pick("land", API) for _ in range(3)]
         self.assertEqual([g and (g["pool"], g["profile"], g["mode"]) for g in got],
-                         [("api", "p4-workers", "print"), ("api", "p4-workers", "print"), ("max", "", "print"),
-                          ("max", "", "print"), None])
-        self.assertIn("the Max plan, still as -p", got[2]["profile_from"])
-        pick = phi.slot_assigner(self.home, "")
+                         [("api", "p4-workers", "print"), ("api", "p4-workers", "print"), None])
         team = {"mode": "interactive", "pool": "max", "team": True, "said": "team"}
-        self.assertEqual((pick("plan", team)["pool"], pick("plan", team)["mode"]), ("max", "interactive"))
-        self.assertIsNone(pick("plan", team), "interactive work has no other pool")
-        self.assertEqual(pick("land", PRINT)["pool"], "api", "the API slots are still free")
-        named = {"mode": "print", "pool": "max", "said": "print max"}
-        self.assertEqual(phi.slot_assigner(self.home, "")("x", named)["profile"], "")
+        self.assertEqual((pick("plan", team)["pool"], pick("land", MAX)["mode"]), ("max", "print"))
+        self.assertIsNone(pick("plan", team), "the Max plan's slots are taken")
 
     def test_a_land_of_a_plan_whose_section_names_no_runner_is_refused_whatever_worker_mode_holds(self):
         self.conf({"worker_mode": "print"})
@@ -3274,20 +3262,6 @@ class Slots(unittest.TestCase):
         got = phi.slot_assigner(self.home, "")("plan", team)
         self.assertEqual((got["mode"], got["pool"], got["profile"]), ("interactive", "max", ""))
         self.assertIn("Runner", got["mode_from"])
-
-    def test_a_sections_runner_of_print_decides_its_mode_and_pool_whatever_worker_mode_and_worker_profile_hold(self):
-        self.conf({"worker_mode": "interactive", "worker_slots": {"api": 1, "max": 2}})
-        printed = {"mode": "print", "pool": "", "team": False, "said": "print"}
-        got = phi.slot_assigner(self.home, "")("land", printed)
-        self.assertEqual((got["mode"], got["pool"]), ("print", "api"), "Runner: print never lands in a tab")
-        self.assertEqual(got["mode_from"], "the section's Runner: print")
-        pick = phi.slot_assigner(self.home, "")
-        api = {"mode": "print", "pool": "api", "team": False, "said": "print api"}
-        self.assertEqual((pick("land", api)["pool"], pick("land", api)), ("api", None), "print api waits for its pool")
-        self.conf({"worker_mode": "interactive", "worker_profile": "p4-bill"})
-        named = {"mode": "print", "pool": "max", "team": False, "said": "print max"}
-        got = phi.slot_assigner(self.home, "")("land", named)
-        self.assertEqual((got["mode"], got["pool"], got["profile"]), ("print", "max", ""))
 
     def test_an_interactive_worker_with_no_log_or_report_runs_an_hour_and_frees_its_slot_once_idle(self):
         from unittest import mock
@@ -3360,7 +3334,8 @@ class Slots(unittest.TestCase):
 
     def test_land_starts_every_ready_run_across_both_pools_shows_each_tab_and_waits_on_the_wave(self):
         self.conf({"worker_slots": {"api": 3, "max": 1}})
-        write(self.plan, FOUR.replace("Runner:** print api", "Runner:** print"))
+        write(self.plan, FOUR.replace("`src/p4.py`\n- **Runner:** print api", "`src/p4.py`\n- **Runner:** print max")
+              .replace("`src/p5.py`\n- **Runner:** print api", "`src/p5.py`\n- **Runner:** print max"))
         ran = self.run_phi("coworkers", self.plan, "--checkout", self.base, "--land")
         self.assertEqual(ran.returncode, 0, ran.stderr)
         out = ran.stdout
@@ -3383,7 +3358,8 @@ class Slots(unittest.TestCase):
         self.assertIn("still running: ", wave.stdout)
         again = self.run_phi("coworkers", self.plan, "--checkout", self.base, "--land")
         self.assertEqual(again.returncode, 0, again.stderr)
-        self.assertEqual(again.stdout.count("`mcp__terminal__open_terminal_tab` with "), 2, "pieces 5 and 6")
+        self.assertEqual(again.stdout.count("`mcp__terminal__open_terminal_tab` with "), 1, "piece 6, on the API credit")
+        self.assertIn("waits for a slot: ", again.stdout, "piece 5 waits for the Max plan's slot, not an API one")
         bal = self.run_phi("balance")
         self.assertIn("at once: ", bal.stdout)
 

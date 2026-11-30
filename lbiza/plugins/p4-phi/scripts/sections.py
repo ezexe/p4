@@ -35,6 +35,8 @@ RUNNERS = {"print api": ("print", "api"), "print max": ("print", "max"), "print"
 # a start carries out the `Runner:` line that states its pick, so one that states none, or no pool, is not started
 NO_VEHICLE = ("{what} names no vehicle: name one on a `Runner:` line, `print api`, `print max`, `interactive` or "
               "`team`, as the skill sub-agentic picks one under \"The vehicle\"")
+NO_POOL = ("{what} says `Runner: print`, which names no pool: name `print api` or `print max`, as the skill "
+           "sub-agentic picks one under \"The pool\"")
 EVIDENCE = re.compile(LINE % r"evidence")      # a landed section holds this line; progress.py reads it for the pane too
 # plan-planner, planner.md, "What a section holds": `**Assumed:**` stands after `**Observed:**`, with one line for
 # each thing the section takes to be so, or the one word `none`.
@@ -74,8 +76,9 @@ def _key(n):
 
 def runner_of(body):
     """The runner a section names on its `Runner:` line, as {"mode", "pool", "team", "said"} with its `Model:` and
-    `Effort:` lines as `level`, or {} where it names none: `print api`, `print max`, `print`, `interactive` or
-    `team`, read from the line's first words, so `Runner: print max, opus at high` names the Max plan."""
+    `Effort:` lines as `level`, or {} where it names none: `print api`, `print max`, `interactive` or `team`, read
+    from the line's first words, so `Runner: print max, opus at high` names the Max plan. A bare `print` is read with
+    no pool, for refusal() to refuse."""
     import plans
     m = RUNNER.search(body)
     out = {}
@@ -97,6 +100,8 @@ def refusal(runner, what="this draft"):
     it names a vehicle a start can carry out."""
     if not (runner or {}).get("mode"):
         return NO_VEHICLE.format(what=what)
+    if not runner.get("pool"):                     # bare `print`: a vehicle with no pool
+        return NO_POOL.format(what=what)
     return ""
 
 
