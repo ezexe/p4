@@ -94,6 +94,19 @@ class WorkerChoice(tp.Base):
         self.assertIn("mode interactive (the draft's Runner: interactive)", out)
         self.assertNotIn("fallback", out)
 
+    def test_draft_start_of_runner_team_on_a_draft_no_planners_sets_the_team_variable(self):
+        import glob
+        out = self.start(LAND, task="Review the writer from three sides.\nRunner: team\n")
+        self.assertIn("mode interactive (the draft's Runner: team)", out)
+        (start,) = glob.glob(os.path.join(self.t.p4, "phi", "tree", "**", "start-*"), recursive=True)
+        with open(start, encoding="utf-8") as f:
+            self.assertIn(coworker.TEAMS, f.read(), "its lead forms the team")
+        out = self.start(LAND, task="Fix the writer.\nRunner: interactive\n", did="drf-0123456790")
+        (later,) = [p for p in glob.glob(os.path.join(self.t.p4, "phi", "tree", "**", "start-*"), recursive=True)
+                    if p != start]
+        with open(later, encoding="utf-8") as f:
+            self.assertNotIn(coworker.TEAMS, f.read(), "Runner: interactive forms no team")
+
     def test_draft_start_with_no_runner_prints_the_facts_and_asks_for_one(self):
         out = self.start(TEAM, title="Review the ports table")
         self.assertIn("mode interactive (fallback: no Runner: line)", out)

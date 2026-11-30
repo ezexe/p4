@@ -1455,7 +1455,9 @@ def start_draft(home, s, did, base, task="", background=False):
     its report, the `mcp__terminal__run_in_terminal` call and the wait for its report. A draft with no parent is an
     orchestrator's and raises ValueError. `task` is a file of the task in the starter's own words, which the brief
     carries under `## The task`. With `background` a `print` worker is started by `coworker.start_background` and its
-    log's path printed, where every Terminal tab is held; an interactive worker is named as needing a tab."""
+    log's path printed, where every Terminal tab is held; an interactive worker is named as needing a tab. An
+    interactive planner, and a draft whose `Runner:` line says `team`, start with the team variable set, so the
+    session's lead forms the team."""
     import coworker
     phi = _phi()
     d = load_draft(home, s["sessionId"], did)
@@ -1480,7 +1482,7 @@ def start_draft(home, s, did, base, task="", background=False):
     else:
         done = plans.done_line(text) or "The task of the brief is done and its checks pass"
     one = coworker.worker(name, brief, done, base, home, s["sessionId"],
-                          team=planner and not headless,
+                          team=(planner or settings["team"]) and not headless,
                           mode="plan" if planner and not headless else coworker.LAND_MODE,
                           prompt=coworker.planner_task(d["title"], plan_file) if planner else "",
                           profile=settings["profile"], plan_file=plan_file, headless=headless, level=level)
