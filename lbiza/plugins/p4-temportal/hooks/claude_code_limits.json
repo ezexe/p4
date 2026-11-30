@@ -19,8 +19,8 @@
   {
     "repo": "ezexe/p4",
     "title": "p4-temportal: the session scratchpad is not linked into the store",
-    "behaviour": "A tool's write that reaches .claude/ through a link is refused as a sensitive file, in the default, accept-edits and auto modes, and a PreToolUse allow does not lift it.",
-    "source": "measured on Claude Code 2.1.331 in claude -p runs on 2026-11-30; protected paths at https://code.claude.com/docs/en/permission-modes.md",
+    "behaviour": "A tool's write that reaches .claude/ through a link is a protected-path write: prompted for in the default and accept-edits modes, denied in dontAsk, allowed in bypassPermissions, and prompted for where a classifier would decide. With no one to answer, as in claude -p, it is refused as a sensitive file, and a PreToolUse allow does not lift it.",
+    "source": "https://code.claude.com/docs/en/permission-modes.md, Protected paths, read on 2026-11-30; the refusal measured on Claude Code 2.1.331 in claude -p runs on 2026-11-30",
     "changes_when": "Claude Code lets a tool write through a link into .claude/, or exempts a folder of .claude/ a plugin names; links.py then holds the scratchpad as it holds a session's file history.",
     "terms": ["protected path", "resolves through a symlink"]
   }

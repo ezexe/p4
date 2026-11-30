@@ -162,7 +162,8 @@ class Gitignore(Base):
         tail = got[len(old):].splitlines()
         self.assertRegex(tail[0], r"^# seeded by p4-recall \d{4}-\d{2}-\d{2}$")
         self.assertEqual(tail[1:], ["temportal/projects/", "temportal/file-history/",
-                                    "temportal/session-env/", "temportal/tasks/", "temportal/debug/",
+                                    "temportal/session-env/", "temportal/tasks/", "temportal/teams/",
+                                    "temportal/debug/",
                                     "temportal/links.json", ".layout.lock", ".settings.lock", "claude-settings.json",
                                     "temportal/claude-code-watch.pending.json*", ".venv/", "*.pyc"])
         self.assertEqual(self.gitignore(), got, "a second run adds nothing")

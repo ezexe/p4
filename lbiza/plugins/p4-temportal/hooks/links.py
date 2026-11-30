@@ -8,6 +8,7 @@ anyone. A kind that is one file is moved there once its session is quiet.
   file-history   ~/.claude/file-history/<session>/      file-history/<session>/      session   a link
   session-env    ~/.claude/session-env/<session>/       session-env/<session>/       session   a link
   tasks          ~/.claude/tasks/session-<id>/          tasks/session-<id>/          session   a link
+  teams          ~/.claude/teams/session-<id>/          teams/session-<id>/          session   a link, once made
   debug          ~/.claude/debug/<session>.txt          debug/<session>.txt          session   a move
 
 <name> is short_name(<slug>): a slug is the project's whole path, and the store's path with it in full passes the 260
@@ -17,10 +18,17 @@ are the transcripts its folder holds, so what an earlier session left is held to
 Which folders a start links:
 
   the folder is this session's own                  -> always, so what Claude Code writes next lands in the store
+  it is this session's own, of a kind of ONCE_MADE  -> only once Claude Code made it and it holds files: a folder
+                                                       made ahead of a team would be a team Claude Code did not make
   it is another session's of this project, and it
   holds files                                       -> yes, unless that session wrote in it in the last QUIET_S
                                                        seconds or is busy
   it is another session's and holds nothing         -> no
+
+A prompt does a start's work again, by prompt(), where a folder of this session is no longer the link the start
+made, as after `~/.claude/projects` was deleted, and where Claude Code has since made a folder of ONCE_MADE. Deleting
+a folder that holds a link takes the link and leaves what the store holds: measured on Windows 11 on 2026-11-30, by a
+delete into the Recycle Bin. Claude Code then makes the folder again and writes on in it, until the next prompt.
 
 The state of one folder, by hold():
 
@@ -33,8 +41,14 @@ The state of one folder, by hold():
        `- it is renamed `<folder>.p4-moving`, the link takes its name, and the process let go of moves every file
           through the link -> moving
 
-Never linked: a folder the model's own tools write in. A tool's write that reaches `.claude/` through a link is
-refused as a sensitive file, which claude_code_limits.json holds for the session scratchpad.
+Never linked: a folder the model's own tools write in. `.claude` is a protected directory, and a tool's write that
+reaches it through a link is a protected-path write: https://code.claude.com/docs/en/permission-modes.md, "Protected
+paths", has it "Prompted" in the default and accept-edits modes, "Denied" in dontAsk and "Allowed" in
+bypassPermissions, and where a classifier would decide, "a write that the symlink check resolves to a protected path
+prompts you instead when the path Claude requested isn't itself protected". claude_code_limits.json holds what that
+is for the session scratchpad. A project's folder holds one such folder, `memory/`, until the key
+`autoMemoryDirectory` the keeper writes at a project's first start holds, from its second: a memory file the model
+writes in that first session goes through the link, by that rule.
 
 `store.py make` calls session() at each SessionStart, after the store is made. `store.py unkeep` calls release(), which
 moves everything back. Either switch of the `claude` section of p4.json turns it off: `keep` and `links`.
@@ -68,7 +82,11 @@ QUIET_S = 60                # another session's folder or file is moved only onc
 SESSION = re.compile(r"[0-9a-fA-F-]{8,64}")
 # Each kind of folder Claude Code keeps for one session, and its name there for the session's id.
 SESSION_KINDS = (("file-history", lambda sid: sid), ("session-env", lambda sid: sid),
-                 ("tasks", lambda sid: "session-" + sid[:8]))
+                 ("tasks", lambda sid: "session-" + sid[:8]), ("teams", lambda sid: "session-" + sid[:8]))
+# The kinds linked only once Claude Code made the folder. https://code.claude.com/docs/en/agent-teams.md: the team
+# config is `~/.claude/teams/{team-name}/config.json`, and a session's team is named `session-` and eight characters
+# of its id, as its task list is.
+ONCE_MADE = ("teams",)
 DEBUG = "debug"             # the kind that is one file for a session, `<session>.txt`
 
 
@@ -131,13 +149,18 @@ def live_busy(own):
 
 def recent(path, own=""):
     """True when `path`, or an entry of the folder `path` that is not `own`'s, changed in the last QUIET_S seconds, and
-    when it cannot be read."""
+    when it cannot be read. An entry that is a folder holding nothing is no session's write: Claude Code makes a
+    project's `memory/` at each start, ahead of the hooks."""
     now = time.time()
     try:
         if not os.path.isdir(path):
             return now - os.path.getmtime(path) < QUIET_S
         for e in os.scandir(path):
-            if not (own and e.name.startswith(own)) and now - e.stat().st_mtime < QUIET_S:
+            if own and e.name.startswith(own):
+                continue
+            if e.is_dir(follow_symlinks=False) and not os.listdir(e.path):
+                continue
+            if now - e.stat().st_mtime < QUIET_S:
                 return True
     except OSError:
         return True
@@ -225,6 +248,48 @@ def _carry(s, t):
     os.remove(s)
 
 
+def _timed(path):
+    """Each line of the `.jsonl` file `path` as (the time it was written, the line with its end): the time is the
+    line's own `timestamp` at its top level, as Claude Code writes a transcript's line, else the time of the line
+    above it, and for the lines ahead of the file's first time, that first time. A file with no time gives "" for
+    every line."""
+    ahead, last = [], ""
+    with open(path, "rb") as f:
+        for line in f:
+            line = line if line.endswith(b"\n") else line + b"\n"
+            try:
+                d = json.loads(line)
+                stamp = d.get("timestamp") if isinstance(d, dict) else None
+            except ValueError:
+                stamp = None
+            if isinstance(stamp, str) and stamp:
+                last = stamp
+                for a in ahead:
+                    yield last, a
+                ahead = []
+            if last:
+                yield last, line
+            else:
+                ahead.append(line)
+    for a in ahead:
+        yield "", a
+
+
+def _merge_lines(s, t, out):
+    """The lines of the `.jsonl` files `s` and `t` written into `out` in the order of their times, each file's own
+    order kept, and a line of `s` ahead of a line of `t` of the same time: with no time in either, the lines of `s`
+    come first, whole."""
+    a, b = _timed(s), _timed(t)
+    x, y = next(a, None), next(b, None)
+    while x is not None or y is not None:
+        if y is None or (x is not None and x[0] <= y[0]):
+            out.write(x[1])
+            x = next(a, None)
+        else:
+            out.write(y[1])
+            y = next(b, None)
+
+
 def _merge_file(s, t, later=False):
     """One file of a move, by what `t` already holds:
 
@@ -232,8 +297,11 @@ def _merge_file(s, t, later=False):
       everything `s` holds, and maybe more           -> `s` goes
       only the start of `s`                          -> `s` takes the name
       other lines, and `later`                       -> `s` was written after them: its lines come last
-      other lines, of a `.jsonl`                     -> they were written since, through a link: the lines of `s`
-                                                        come first
+      other lines, of a `.jsonl`                     -> two parts of one transcript: the lines of both in the order
+                                                        of their times, by _merge_lines. `t` holds the later part
+                                                        where a folder was set aside and written on through its
+                                                        link, and the earlier one where a link was deleted and
+                                                        Claude Code wrote on in a folder it made again
       anything else                                  -> `s` is kept beside it as `<name>.before-link`"""
     if not os.path.lexists(t):
         os.makedirs(os.path.dirname(t), exist_ok=True)
@@ -242,11 +310,16 @@ def _merge_file(s, t, later=False):
         os.remove(s)
     elif _starts(s, t):
         _carry(s, t)
-    elif later or t.endswith(".jsonl"):
+    elif later:
         with open(t + PART, "wb") as out:
-            for p in ((t, s) if later else (s, t)):
+            for p in (t, s):
                 with open(p, "rb") as f:
                     shutil.copyfileobj(f, out)
+        os.replace(t + PART, t)
+        os.remove(s)
+    elif t.endswith(".jsonl"):
+        with open(t + PART, "wb") as out:
+            _merge_lines(s, t, out)
         os.replace(t + PART, t)
         os.remove(s)
     else:
@@ -267,8 +340,13 @@ def merge(src, dst, first=()):
     remove the folders it emptied -> the number of files it could not move, which stay in `src`."""
     src, dst = _long(src), _long(dst)
     names = []
-    for d, _dirs, files in os.walk(src):
+    for d, dirs, files in os.walk(src):
         names += [os.path.relpath(os.path.join(d, n), src) for n in files]
+        for n in dirs:                                  # a folder that holds nothing is there after the move too
+            try:
+                os.makedirs(os.path.join(dst, os.path.relpath(os.path.join(d, n), src)), exist_ok=True)
+            except OSError:
+                pass
     names.sort(key=lambda r: (not any(f and r.startswith(f) for f in first), r))
     left = 0
     for r in names:
@@ -335,11 +413,21 @@ def session(payload, p4, let_go=None):
     if got == "moving" and began:
         lines.append(f"Claude Code's folder {p4conf.fwd(folder)} is now a link into the store, and what it held is "
                      f"moving to {p4conf.fwd(place)}")
+    if got == "moving" and own:
+        # This session's own transcript is moved here, while Claude Code waits on the hook and writes no line of it:
+        # the process let go of would join it to the lines written since while Claude Code writes more of them.
+        aside = os.path.join(folder + MOVING, own + ".jsonl")
+        try:
+            if os.path.isfile(aside):
+                _merge_file(_long(aside), _long(os.path.join(folder, own + ".jsonl")))
+        except OSError:
+            pass                                        # it stays in the set-aside folder, for the process let go of
     for sid in dict.fromkeys(([own] if own else []) + sids):
         for kind, link, name in session_folders(sid):
             mine = sid == own
-            if not mine and not p4conf.is_link(link) and not (os.path.isdir(link) and os.listdir(link)):
-                continue                                # another session's, and nothing in it
+            always = mine and kind not in ONCE_MADE
+            if not always and not p4conf.is_link(link) and not (os.path.isdir(link) and os.listdir(link)):
+                continue                                # nothing in it, and not a folder this session always has
             took(link, p4conf.sub(p4, kind, name), None if mine else (lambda: sid in busy_sids or recent(link)))
         due = due or (sid != own and os.path.isfile(debug_file(sid)))
     for link, target in list(new.items()):
@@ -353,6 +441,25 @@ def session(payload, p4, let_go=None):
     if due:
         let_go(["finish", p4, own])
     return lines
+
+
+def prompt(payload, p4, let_go=None):
+    """At UserPromptSubmit: session() again where a folder this session always has is no longer a link, as after
+    `~/.claude/projects` was deleted, or where Claude Code has since made a folder of ONCE_MADE that holds files ->
+    session()'s lines. A prompt that finds each in place reads no other session's folder."""
+    folder = project_folder(payload)
+    if folder is None or not on(p4):
+        return []
+    own = payload.get("session_id") if isinstance(payload.get("session_id"), str) else ""
+    mine = [(folder, True)]
+    if SESSION.fullmatch(own):
+        mine += [(link, kind not in ONCE_MADE) for kind, link, _name in session_folders(own)]
+    for link, always in mine:
+        if p4conf.is_link(link):
+            continue                                    # in place, or a link a person made to another place
+        if always or (os.path.isdir(link) and os.listdir(link)):
+            return session(payload, p4, let_go)
+    return []
 
 
 def finish(p4, own=""):

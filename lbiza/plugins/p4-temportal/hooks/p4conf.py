@@ -65,6 +65,7 @@ LAYOUT = {
     "file-history": "temportal/file-history",    # a session's checkpoints
     "session-env": "temportal/session-env",      # a session's environment files
     "tasks": "temportal/tasks",                  # a session's task list
+    "teams": "temportal/teams",                  # a session's agent team: its config and its inboxes
     "debug": "temportal/debug",                  # a session's debug log, moved once the session is quiet
 }
 # Each kind's earlier places in a store, oldest first. migrate_layout moves files from any of them. A kind with none

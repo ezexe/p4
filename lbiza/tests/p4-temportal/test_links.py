@@ -77,6 +77,10 @@ class Base(unittest.TestCase):
     def session(self):
         return links.session(self.payload, self.p4, let_go=self.let_go.append)
 
+    def prompt(self):
+        return links.prompt({**self.payload, "hook_event_name": "UserPromptSubmit"}, self.p4,
+                            let_go=self.let_go.append)
+
     def claude(self, kind, sid=SID):
         """Claude Code's folder of `kind` for the session `sid`."""
         return dict((k, link) for k, link, _name in links.session_folders(sid))[kind]
@@ -109,8 +113,10 @@ class Hold(Base):
         self.assertEqual(len(lines), 1)
         self.assertIn("is now a link into the store", lines[0])
         self.assertTrue(p4conf.is_link(self.folder))
-        self.assertEqual(os.listdir(self.place), [], "the move is the let-go process's")
-        write(os.path.join(self.folder, SID + ".jsonl"), "after\n")      # Claude Code writes on, through the link
+        self.assertEqual(os.listdir(self.place), [SID + ".jsonl"],
+                         "this session's transcript is moved before the start returns, the rest by the let-go process")
+        with open(os.path.join(self.folder, SID + ".jsonl"), "a", encoding="utf-8", newline="\n") as f:
+            f.write("after\n")                                           # Claude Code writes on, through the link
         self.assertEqual(self.session(), [], "a start that finds the move unfinished says nothing again")
         self.assertEqual(len(self.let_go), 2, "and lets the move go again")
         self.assertEqual(links.main(self.let_go[0]), 0)
@@ -126,6 +132,27 @@ class Hold(Base):
         self.assertEqual(self.session(), [])
         self.assertFalse(p4conf.is_link(self.folder))
         self.assertNotIn(p4conf.fwd(self.folder), links.read(self.p4))
+
+    def test_a_first_sessions_folder_is_linked_beside_the_empty_memory_folder_claude_code_just_made(self):
+        """Measured on 2026-11-30 on Claude Code 2.1.330: a project's first session found its folder holding its own
+        transcript and the `memory/` Claude Code had made a moment before, the start took that folder for another
+        session's write and left the project's folder as it was, and deleting `~/.claude/projects` then took the
+        session's first turn."""
+        write(os.path.join(self.folder, SID + ".jsonl"), "mine\n")
+        os.makedirs(os.path.join(self.folder, "memory"))
+        self.session()
+        self.assertTrue(p4conf.is_link(self.folder), "an empty folder is no session's write")
+        self.assertEqual(read(os.path.join(self.place, SID + ".jsonl")), "mine\n",
+                         "this session's transcript is in the store before the start returns")
+        write(os.path.join(self.folder, SID + ".jsonl"), "mine\nnext\n")     # Claude Code writes on, through the link
+        links.main(self.let_go[-1])
+        self.assertEqual(read(os.path.join(self.place, SID + ".jsonl")), "mine\nnext\n")
+
+    def test_a_folder_another_session_just_made_a_file_in_still_waits(self):
+        write(os.path.join(self.folder, SID + ".jsonl"), "mine\n")
+        write(os.path.join(self.folder, OTHER, "tool-results", "r.txt"), "live")
+        self.session()
+        self.assertFalse(p4conf.is_link(self.folder))
 
     def test_a_busy_session_holds_its_projects_folder_and_an_idle_one_does_not(self):
         live = os.path.join(self.home, "sessions", f"{os.getpid()}.json")
@@ -199,6 +226,62 @@ class Sessions(Base):
         write(os.path.join(self.claude("file-history", OTHER), "a@v1"), "one")
         self.session()
         self.assertFalse(p4conf.is_link(self.claude("file-history", OTHER)))
+
+
+class Teams(Base):
+    def test_a_teams_folder_is_linked_once_claude_code_made_it_and_none_is_made_for_a_session_with_no_team(self):
+        """agent-teams.md: the team of a session is `~/.claude/teams/session-` and eight characters of its id, with
+        its `config.json` and `inboxes/`. A folder made ahead of the team would be a team Claude Code did not make."""
+        team = self.claude("teams")
+        self.assertEqual(os.path.basename(team), "session-" + SID[:8])
+        self.session()
+        self.assertFalse(os.path.lexists(team), "no team: no folder")
+        self.assertEqual(self.prompt(), [])
+        self.assertFalse(os.path.lexists(team))
+        write(os.path.join(team, "config.json"), "{}")
+        write(os.path.join(team, "inboxes", "lead.json"), "[]")
+        self.prompt()
+        self.assertTrue(p4conf.is_link(team))
+        links.main(self.let_go[-1])
+        kept = os.path.join(self.t, "teams", "session-" + SID[:8])
+        self.assertEqual((read(os.path.join(kept, "config.json")), read(os.path.join(kept, "inboxes", "lead.json"))),
+                         ("{}", "[]"))
+        self.assertIn(p4conf.fwd(team), links.read(self.p4))
+
+
+class Prompt(Base):
+    def test_a_link_deleted_in_the_session_is_made_again_at_the_next_prompt_with_what_was_written_since(self):
+        """Deleting `~/.claude/projects` takes the link and leaves the store. Claude Code then makes the folder
+        again and writes the rest of the transcript there, where the next deletion would take it."""
+        one = '{"timestamp":"2026-11-30T15:00:00.000Z","n":1}\n'
+        two = '{"timestamp":"2026-11-30T15:05:00.000Z","n":2}\n'
+        self.session()
+        write(os.path.join(self.folder, SID + ".jsonl"), one)
+        history = self.claude("file-history")
+        hookio.drop_link(self.folder)
+        hookio.drop_link(history)
+        write(os.path.join(self.folder, SID + ".jsonl"), two)
+        self.prompt()
+        self.assertTrue(p4conf.is_link(self.folder))
+        self.assertTrue(p4conf.is_link(history))
+        self.assertEqual(read(os.path.join(self.place, SID + ".jsonl")), one + two,
+                         "the store's lines first, and whole before the prompt goes on")
+        self.assertEqual(read(os.path.join(self.folder, SID + ".jsonl")), one + two)
+
+    def test_a_prompt_that_finds_each_link_in_place_does_no_more(self):
+        self.session()
+        with mock.patch.object(links, "session") as again:
+            self.assertEqual(self.prompt(), [])
+        again.assert_not_called()
+
+    def test_a_prompt_links_nothing_where_a_switch_is_off_or_the_transcript_is_elsewhere(self):
+        p4conf.set_key(self.p4, "claude.links", False)
+        self.assertEqual(self.prompt(), [])
+        self.assertFalse(os.path.lexists(self.folder))
+        p4conf.set_key(self.p4, "claude.links", True)
+        self.payload["transcript_path"] = os.path.join(self.proj, "t.jsonl")
+        self.assertEqual(self.prompt(), [])
+        self.assertFalse(os.path.lexists(self.folder))
 
 
 class Debug(Base):
@@ -278,6 +361,23 @@ class MergeFile(Base):
         self.assertEqual((os.path.exists(s), read(t), read(t + links.BEFORE)), (False, "z", "a"),
                          "anything else: kept beside it")
 
+    def test_two_parts_of_one_transcript_are_merged_by_the_time_of_each_line(self):
+        """A transcript's line holds the time it was written under `timestamp`, at its top level. The part the store
+        holds is the earlier one after a link was deleted, and the later one after a folder was set aside."""
+        a = '{"timestamp":"2026-11-30T15:00:00.000Z","n":1}\n{"n":"no time of its own: it stays under the line above"}\n'
+        b = '{"message":{"timestamp":"2026-11-30T14:00:00.000Z"},"timestamp":"2026-11-30T15:05:00.000Z","n":2}\n'
+        c = '{"timestamp":"2026-11-30T15:09:00.000Z","n":3}\n'
+        s, t = self.pair(b, a)
+        self.assertEqual((os.path.exists(s), read(t)), (False, a + b), "the store held the earlier part")
+        s, t = self.pair(a, b)
+        self.assertEqual(read(t), a + b, "the folder held the earlier part")
+        s, t = self.pair(b, a + c)
+        self.assertEqual(read(t), a + b + c, "lines on both sides of it")
+        s, t = self.pair(b.rstrip("\n"), a)
+        self.assertEqual(read(t), a + b, "a last line with no end takes one, so no two lines run together")
+        s, t = self.pair('{"n":"head"}\n' + c, a)
+        self.assertEqual(read(t), a + '{"n":"head"}\n' + c, "a line ahead of a file's first time goes with that time")
+
 
 class LongPaths(Base):
     def test_a_file_whose_path_passes_260_characters_is_moved(self):
@@ -350,7 +450,8 @@ class Make(Base):
         self.assertTrue(p4conf.is_link(self.folder), r.stdout + r.stderr)
         for kind in ("file-history", "session-env", "tasks"):
             self.assertTrue(p4conf.is_link(self.claude(kind)), kind)
-        for path in ("links.json", "projects/x", "file-history/x", "session-env/x", "tasks/x", "debug/x.txt"):
+        for path in ("links.json", "projects/x", "file-history/x", "session-env/x", "tasks/x", "teams/x",
+                     "debug/x.txt"):
             ignored = subprocess.run(["git", "-C", self.p4, "check-ignore", "-q", "temportal/" + path])
             self.assertEqual(ignored.returncode, 0, f"the store's git holds nothing of what the links hold: {path}")
 

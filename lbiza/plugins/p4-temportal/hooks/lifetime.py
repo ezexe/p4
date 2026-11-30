@@ -10,8 +10,8 @@
   a plan directly in plan-planner/              once older than cleanupPeriodDays           Claude Code's settings
   a plan in complete/, todo/ or unplanned/      never by age                                nowhere
   projects/, file-history/, session-env/,       never by this script: Claude Code clears    Claude Code's settings
-  tasks/ and debug/, what links.py holds of     its own files by its own paths
-  ~/.claude
+  tasks/, teams/ and debug/, what links.py      its own files by its own paths
+  holds of ~/.claude
   plan-planner/, its three subfolders and       never whole: a cookie on one is refused     nowhere
   expires.json themselves
   notebook/ and src/, the folders of LEFT       never, in them or under them: a cookie      nowhere

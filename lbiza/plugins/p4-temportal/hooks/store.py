@@ -10,7 +10,8 @@
   settings  at ConfigChange of a local, project or user settings file: p4conf.watch checks the keys the record owns,
           never a block. Prints nothing.
   prompt  at UserPromptSubmit: a line for each change of Claude Code the changelog read found, once, as
-          additionalContext. Nothing when there is none.
+          additionalContext. Nothing when there is none. Before it, links.prompt makes again a link of this session
+          that is gone, as after a folder of `~/.claude` was deleted, and links a team's folder Claude Code has made.
 
   unkeep  takes out everything the settings keeper wrote, the keys and rules of a settings file and the import line of
           CLAUDE.local.md, deletes a file the keeper made and emptied, and sets `claude.keep` false in p4.json, so no
@@ -43,6 +44,7 @@ temportal/projects/
 temportal/file-history/
 temportal/session-env/
 temportal/tasks/
+temportal/teams/
 temportal/debug/
 temportal/links.json
 .layout.lock
@@ -204,16 +206,30 @@ def cmd_settings():
     return 0
 
 
+def _relink(payload, p4):
+    """links.prompt at a prompt: a link of this session that is gone is made again. A failure is one line."""
+    try:
+        return links.prompt(payload, p4)
+    except Exception as e:  # noqa: BLE001
+        return [f"the links failed: {type(e).__name__}: {e}"]
+
+
 def cmd_prompt():
-    """UserPromptSubmit: the pending watch lines, taken once as additionalContext."""
+    """UserPromptSubmit: a link of this session that is gone is made again, its lines a systemMessage, and the pending
+    watch lines are taken once as additionalContext."""
     payload = hookio.payload_from_stdin()
     p4 = _store_of(hookio.project_root(payload))
     if not os.path.isdir(p4):
         return 0
+    out = {}
+    said = _relink(payload, p4)
+    if said:
+        out["systemMessage"] = "p4-temportal: " + "; ".join(said) + "."
     lines = p4conf.claim_watch(p4)
     if lines:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
-                                                 "additionalContext": "\n".join(lines)}}))
+        out["hookSpecificOutput"] = {"hookEventName": "UserPromptSubmit", "additionalContext": "\n".join(lines)}
+    if out:
+        print(json.dumps(out))
     return 0
 
 
