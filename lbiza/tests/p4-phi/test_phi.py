@@ -3859,7 +3859,8 @@ class LandPlanner(unittest.TestCase):
     """`coworkers <section plan> --land --planner <name>`: the planner builds where the route says, else `-p` does."""
 
     TOP = ("# Top plan\n\n## Context\n\nNo planner.\n\n"
-           "## 1. Part 1\n\n- **Files:** `src/p1.py`\n- **Depends on:** none\n- **Done when:** MARK1\n")
+           "## 1. Part 1\n\n- **Files:** `src/p1.py`\n- **Runner:** interactive\n- **Depends on:** none\n"
+           "- **Done when:** MARK1\n")
 
     def setUp(self):
         import coworker

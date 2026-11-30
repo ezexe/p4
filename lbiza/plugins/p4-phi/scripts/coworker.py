@@ -393,7 +393,7 @@ def land(path, checkout, who, mode, home="", starter="", claim=False, windows=No
     its tab; a name that has a node already gets `started`, its node's folder, and nothing else. The worker has no
     worktree, no team (none spawns under -p), no p4 plugin and no `--add-dir`: its goal is its prompt, since no hooks module sets one. It
     starts in LAND_MODE, and `mode`, its starter's, is not read. With `settings`, a function of the title and brief
-    and the run's `Runner:` that returns phi.worker_settings' dict, or None where no pool has a slot for the run,
+    and the run's `Runner:` that returns phi.worker_settings' dict, or None where the pool it names has no free slot,
     each worker's profile and mode are its own and its entry holds them as `settings`; a run with None gets `waits`
     and no node. `profile` and `headless` are then not read. A section's `Model:` and `Effort:` lines set its
     worker's, and `Runner: team` an interactive worker's team."""
@@ -573,7 +573,6 @@ def worker(name, brief, done, checkout, home, starter, nums=(), windows=None, te
 
 
 PLANNER_PREFIX = "tp"                     # a section planner's name: tp-<section>-<n>-<mark>
-PLANNER_RUNNER = {"mode": "interactive", "pool": "max", "team": True, "said": "interactive"}
 
 
 def section_runs(path, checkout, home=""):
@@ -605,28 +604,39 @@ def section_runs(path, checkout, home=""):
 
 
 def section_plans(path, checkout, home, starter, settings, windows=None):
-    """One entry for each ready brief: the interactive planner that plans it, started once ezexe has the top plan,
-    as worker() makes it (a node, its brief, goal and start file, its pool settings), or `waits` where
-    `settings` (phi.slot_assigner's) has no slot for it, with no node claimed. Call it again, once a report is
-    there, to start what that frees."""
+    """One entry for each ready brief: the planner that plans it, started once ezexe has the top plan, as worker()
+    makes it (a node, its brief, goal and start file, its pool settings), or `waits` where `settings`
+    (phi.slot_assigner's) has no slot of the pool its brief names, with no node claimed. Each planner starts by the
+    `Runner:` line of its brief: `print api` or `print max` a headless planner, which writes its plan into the store's
+    plans folder, `interactive` or `team` an interactive one in plan mode with its team. A brief not yet started that
+    names no vehicle or no pool is refused with ValueError, and nothing is started. The approval of each plan stays
+    ezexe's whichever vehicle wrote it. Call it again, once a report is there, to start what that frees."""
     plan, checkout = os.path.abspath(path).replace("\\", "/"), checkout.replace("\\", "/")
     _quoted(plan, checkout, home)
     title, every = section_runs(plan, checkout, home)
     with open(plan, encoding="utf-8") as f:
         by = {s["n"]: s for s in sections.parse(f.read(), checkout)[1]}
+    refused = sections.refusals([by[r["n"]] for r in every if r["state"] in ("ready", "waiting")],
+                                "the brief of section {n}")
+    if refused:
+        raise ValueError("; ".join(refused) + f", in the plan {plan}: no planner is started")
     out = []
     try:
         for r in every:
             if r["state"] != "ready":
                 continue
-            st = settings(r["text"], PLANNER_RUNNER)
+            st = settings(r["text"], by[r["n"]]["runner"])
             if st is None:
                 out.append({"name": r["name"], "sections": [r["n"]], "waits": True})
                 continue
+            headless = st["mode"] == "print"
+            plan_file = (os.path.join(home, *p4conf.PLANS.split("/"), f"{r['name']}.md").replace("\\", "/")
+                         if headless else "")
             one = worker(r["name"], r["text"], "The plan of the brief is written and put to ezexe", checkout, home,
-                         starter, [r["n"]], windows, team=True, mode="plan",
-                         prompt=planner_task(sections.plan_name(title, by[r["n"]])),
-                         profile=st["profile"], headless=False, level=plans.own_level(r["text"]) or None)
+                         starter, [r["n"]], windows, team=not headless, mode="plan",
+                         prompt=planner_task(sections.plan_name(title, by[r["n"]]), plan_file),
+                         profile=st["profile"], plan_file=plan_file, headless=headless,
+                         level=plans.own_level(r["text"]) or None)
             one.update(settings=st, sections=[r["n"]])
             out.append(one)
     except Exception:

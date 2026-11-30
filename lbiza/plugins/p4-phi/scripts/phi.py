@@ -4414,9 +4414,11 @@ def main(argv=None):
                                 "terminal call that starts each: for after the approval, from a session in auto or "
                                 "bypass mode")
             p.add_argument("--plan-sections", action="store_true",
-                           help="the plan is a top plan of briefs: start one interactive team planner for each "
-                                "brief whose `Depends on:` hold no open plan, on the free Max slots; call again once "
-                                "a planner reported to start what that frees")
+                           help="the plan is a top plan of briefs: start one planner for each brief whose `Depends "
+                                "on:` hold no open plan, by the `Runner:` line of its brief, `print api` or `print "
+                                "max` a headless planner and `interactive` or `team` an interactive one, each on a "
+                                "free slot of the pool it names; call again once a planner reported to start what "
+                                "that frees")
             p.add_argument("--background", action="store_true",
                            help="with --land or --plan-sections: start each `-p` worker as a detached process that "
                                 "writes the same log and report, and print its log in place of the terminal calls; "
@@ -4757,10 +4759,15 @@ def main(argv=None):
                 print(slots_line(pick.slots))
                 for one in new:
                     print(f"planner `{one['name']}`: section {one['sections'][0]}, its report {one['report']}")
+                    headless = one["settings"]["mode"] == "print"
                     print(f"  pool {one['settings']['pool']}, " + worker_start(
-                        me.home, one["settings"], one["name"], safe_id(me.id), "plan", "", one["report"]))
+                        me.home, one["settings"], one["name"], safe_id(me.id), "plan",
+                        (one.get("log") or "") if headless else "", one["report"]))
                     print(chr(10).join(start_lines(one, checkout, a.background)))
-                    print(trust_line())
+                    if headless:
+                        print(f"  its plan {one['plan']}, which ezexe approves once the report is there")
+                    else:
+                        print(trust_line())
                     print(f"  continue it, where it ends with no report, in a Terminal-panel tab with "
                           f"`{one['resume_typed']}`")
                 for one in found:

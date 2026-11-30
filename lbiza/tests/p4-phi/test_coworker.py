@@ -40,7 +40,8 @@ TODAY = ('{"enabledPlugins": {"p4-phi@p4-marketplace": false, "p4-temportal@p4-m
          '"p4-skillex@p4-marketplace": false}}')
 PLANNER = "local_plan0001"
 TOP3 = ("# Top plan\n\n## Context\n\nNo planner.\n\n" + "".join(
-    f"## {k}. Part {k}\n\n- **Files:** `src/p{k}.py`\n- **Depends on:** none\n- **Done when:** MARK{k}\n\n"
+    f"## {k}. Part {k}\n\n- **Files:** `src/p{k}.py`\n- **Runner:** interactive\n- **Depends on:** none\n"
+    f"- **Done when:** MARK{k}\n\n"
     for k in (1, 2, 3)))
 
 
@@ -944,6 +945,36 @@ class SectionPlanners(unittest.TestCase):
         relay.forget(self.home)
         return found
 
+    def test_each_planner_starts_by_its_briefs_runner_and_a_brief_with_none_is_refused(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(TOP3.replace("Runner:** interactive", "Runner:** print api", 1)
+                    .replace("`src/p3.py`\n- **Runner:** interactive", "`src/p3.py`\n- **Runner:** print max"))
+        found = coworker.section_plans(self.path, "E:/repo", self.home, PLANNER,
+                                       lambda text, runner: phi.worker_settings(self.home, "", runner=runner),
+                                       windows=False)
+        by = {o["sections"][0]: "\n".join(o["lines"]) for o in found}
+        api, tab, mx = by["1"], by["2"], by["3"]
+        for headless in (api, mx):
+            self.assertIn("claude -p", headless)
+            self.assertNotIn(coworker.TEAMS, headless, "no team forms under -p")
+            self.assertNotIn("--permission-mode plan", headless)
+        self.assertIn("ANTHROPIC_PROFILE", api)
+        self.assertNotIn("ANTHROPIC_PROFILE", mx)
+        self.assertTrue(next(o for o in found if o["sections"] == ["1"])["plan"].endswith(".md"))
+        self.assertIn("--permission-mode plan", tab)
+        self.assertIn(coworker.TEAMS, tab)
+        self.assertNotIn("claude -p", tab)
+        other = os.path.join(self.base, "other.md")
+        with open(other, "w", encoding="utf-8") as f:
+            f.write(TOP3.replace("`src/p2.py`\n- **Runner:** interactive\n", "`src/p2.py`\n"))
+        home = os.path.join(self.base, "proj2", ".claude", "p4")
+        os.makedirs(home)
+        with self.assertRaises(ValueError) as e:
+            coworker.section_plans(other, "E:/repo", home, PLANNER,
+                                   lambda text, runner: phi.worker_settings(home, "", runner=runner), windows=False)
+        self.assertIn("the brief of section 2 names no vehicle", str(e.exception))
+        self.assertEqual(relay.nodes(home), {}, "no planner is started")
+
     def test_three_briefs_start_two_planners_on_two_slots_and_the_third_when_one_reports(self):
         first = self.start()
         self.assertEqual([o["sections"] for o in first if o.get("folder")], [["1"], ["2"]])
@@ -972,7 +1003,8 @@ class SectionPlanners(unittest.TestCase):
 
     def test_a_brief_waits_while_a_planner_it_depends_on_has_no_report(self):
         with open(self.path, "w", encoding="utf-8") as f:
-            f.write(TOP3.replace("`src/p3.py`\n- **Depends on:** none", "`src/p3.py`\n- **Depends on:** 1"))
+            f.write(TOP3.replace("`src/p3.py`\n- **Runner:** interactive\n- **Depends on:** none",
+                                 "`src/p3.py`\n- **Runner:** interactive\n- **Depends on:** 1"))
         first = self.start(3)
         self.assertEqual([o["sections"] for o in first if o.get("folder")], [["1"], ["2"]])
         self.assertEqual(self.runs()["3"]["state"], "waiting")
