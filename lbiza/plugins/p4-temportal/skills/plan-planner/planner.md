@@ -40,7 +40,6 @@ phi.py draft "<the words>", then phi.py draft --start <draft id>
 | Research | each reference found, the live page with its link and then the file and line, and what it recommends | |
 | `**Observed:**` | what the research saw, one line each, ending with the file and line, command and output, or page and quote that showed it | |
 | `**Assumed:**` | what is taken to be so beyond what was seen, one line each with why it could not be seen, or `none` | `sections.py`, `ASSUMED` |
-| `Docs read: <url or file:line>; Lib: <name>; Seam: <where>` | for a section that changes code, by the skill `lib-first` | |
 | a fence | every edit, a fenced block with its intent, `Documented:` its source and `Derivation:` why this approach | `sections.py`, `FENCE` |
 | `**Files:**` | the paths it writes, or `none` | `sections.py`, `starts.files_of` |
 | `**Depends on:**` | the section numbers that land before it, or `none` | `sections.py`, `DEPENDS` |

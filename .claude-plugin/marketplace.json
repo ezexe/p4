@@ -34,7 +34,7 @@
     {
       "name": "p4-skillex",
       "source": "./lbiza/plugins/p4-skillex",
-      "description": "The skills of p4 that no plugin's directive owns: lib-first, sub-agentic and native.",
+      "description": "The skills of p4 that no plugin's directive owns: sub-agentic and native.",
       "category": "productivity",
       "keywords": [
         "skills",

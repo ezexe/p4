@@ -20,7 +20,7 @@ read on 2026-11-24:
   transcripts and which `--resume` continues.
 - cli-reference.md: `--settings` takes "Path to a settings JSON file or an inline JSON string".
 The settings file turns p4's plugins off, but p4-temportal and p4-skillex for a planner: p4-temportal holds the
-skill plan-planner and p4-skillex the skills lib-first and sub-agentic that it cites, so no hook of p4-phi runs in
+skill plan-planner and p4-skillex the skill sub-agentic that it cites, so no hook of p4-phi runs in
 any coworker, and a lander runs no hook of p4 at all. The lead of the first read run this way, on 2026-11-23
 with p4-phi and p4-temportal off, led three teammates, where no `.claude` folder appeared. Neither has `--add-dir`:
 for a folder Claude Code has not seen it asks whether the folder is trusted, and a `claude -p` in auto mode read and

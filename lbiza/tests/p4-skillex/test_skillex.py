@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """test_skillex.py: p4-skillex, the plugin that holds the skills no plugin's directive owns.
 
-It holds lib-first, sub-agentic and native. Each is there with its name, none is left at an old path, and no file of
+It holds sub-agentic and native. Each is there with its name, none is left at an old path, and no file of
 the repository names one of them by the plugin that held it before, nor plan-planner by p4-skillex, which held it
 until p4-temportal took it back. The table of sub-agentic is held to the agents and the start levels of p4-phi.
 
@@ -20,13 +20,13 @@ PLUGINS = ROOT / "lbiza" / "plugins"
 SKILLEX = PLUGINS / "p4-skillex"
 PHI = PLUGINS / "p4-phi"
 TEMPORTAL = PLUGINS / "p4-temportal"
-SKILLS = ("lib-first", "sub-agentic", "native")
-OLD = ("lbiza/plugins/p4-phi/skills/lib-first", "lbiza/plugins/p4-phi/skills/sub-agentic",
+SKILLS = ("sub-agentic", "native")
+OLD = ("lbiza/plugins/p4-phi/skills/sub-agentic",
        "lbiza/plugins/p4-skillex/skills/plan-planner", ".claude/skills/native")
 # the old names, written in parts so that this file does not say them
-OLD_NAMES = re.compile("|".join((r"p4-phi:(lib-first|sub-agentic)", r"p4-skillex:" + "plan-planner",
+OLD_NAMES = re.compile("|".join((r"p4-phi:sub-agentic", r"p4-skillex:" + "plan-planner",
                                  r"\.claude/skills/" + "native",
-                                 r"p4-(phi|temportal)/skills/(lib-first|sub-agentic)",
+                                 r"p4-(phi|temportal)/skills/sub-agentic",
                                  r"p4-skillex/skills/" + "plan-planner",
                                  r"p4-skillex's skill (?:`|<code>)?" + "plan-planner")))
 FAMILY = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
@@ -142,10 +142,6 @@ class SubAgentic(unittest.TestCase):
             for kind in kinds:
                 self.assertEqual(levels[kind], {"model": FAMILY[model], "effort": effort}, kind)
                 self.assertIn(f"`{FAMILY[model]}` at `{effort}`", rows[role][1], role)
-
-    def test_lib_first_is_a_skill_that_each_code_writing_agent_of_p4_phi_preloads(self):
-        for name in ("writer", "integrator"):
-            self.assertRegex(head(PHI / "agents" / f"{name}.md"), r"(?m)^skills:\n  - p4-skillex:lib-first$", name)
 
 
 class Prose(unittest.TestCase):

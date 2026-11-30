@@ -15,7 +15,7 @@ claude plugin install p4-temportal@p4-marketplace
 claude plugin install p4-skillex@p4-marketplace
 ```
 
-p4-phi lists p4-skillex, which holds the skills `lib-first`, `sub-agentic` and `native`, in the `dependencies` of its `plugin.json`, so installing p4-phi installs it.
+p4-phi lists p4-skillex, which holds the skills `sub-agentic` and `native`, in the `dependencies` of its `plugin.json`, so installing p4-phi installs it.
 Each install is a copy in Claude Code's plugin cache, `~/.claude/plugins/cache/p4-marketplace/<plugin>/<version>/`, at user scope unless `--scope project` or `--scope local` says otherwise.
 Claude Code updates installed plugins only from a marketplace whose auto-update is on, and it is off by default for a marketplace like this one: turn it on in a session with `/plugin`, the **Marketplaces** tab, `p4-marketplace`, **Enable auto-update**, or update by hand with `claude plugin update <plugin>@p4-marketplace`.
 With auto-update on, a new version reaches the installed copy at the pass Claude Code runs after a session's first message, and by the docs a session that is running keeps the version it loaded until `/reload-plugins` or its next start.
@@ -31,7 +31,6 @@ Every behaviour below rests on a sentence of the Claude Code docs at `https://co
 | What the plugin does | The page | The sentence it rests on |
 | :- | :- | :- |
 | Decides whether to delegate, how many agents, and each one's type, model and effort by the skill `sub-agentic` of p4-skillex, whose table of roles each agent and each drafted start follows | `plugins/components.md`, "Skills", and `sub-agents.md`, "Choose a model" | A plugin's skill is "One `<name>/SKILL.md` per skill", and the model order puts "The `model` field in the subagent's definition" after the call's own `model` |
-| Has every session learn the documentation, reuse a library and build a generic piece before it writes code, by the skill `lib-first` of p4-skillex, which `p4-phi:writer` and `p4-phi:integrator` preload as `p4-skillex:lib-first` by their `skills` field | `sub-agents.md`, frontmatter fields, and `skills.md` | The `skills` field holds "Skills to preload into the subagent's context at startup", and "the `description` helps Claude decide when to load the skill automatically" |
 | Sends a search or a read across files to its own read-only subagent `p4-phi:finder`, the skill's evidence finder, with `model: haiku` and `effort: medium` in its file | `sub-agents.md`, "Built-in subagents" and "Choose a model" | The built-in Explore's model is "the parent conversation's model", so it runs small only while each call names a model; a definition's `model` field holds with nothing on the call |
 | Ships `p4-phi:writer` on `opus` at `medium` and `p4-phi:integrator` on `sonnet` at `high`, the skill's writer and integrator | `plugins/components.md`, "Agents" | "Each Markdown file under `agents/` defines one" and "The name form is `<plugin>:<name>`" |
 | Sends a review of a code change to the bundled skill `code-review`, run without `--fix` | `code-review-local.md`, "Let Claude start the review" and "What the review reads and edits" | "Claude can start `/code-review` on its own, without you typing the command" and "without `--fix`, the review's instructions ask Claude for a report only." |
