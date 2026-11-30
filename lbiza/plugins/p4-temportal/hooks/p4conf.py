@@ -87,6 +87,9 @@ LAYOUT = {
     # what links.py holds of `~/.claude`, each a folder Claude Code writes by its own path through a link
     "projects": "temportal/projects",            # a project's transcripts and tool results
     "file-history": "temportal/file-history",    # a session's checkpoints
+    "session-env": "temportal/session-env",      # a session's environment files
+    "tasks": "temportal/tasks",                  # a session's task list
+    "debug": "temportal/debug",                  # a session's debug log, moved once the session is quiet
 }
 # Each kind's earlier places in a store, oldest first: at the top of the store, and under recall/ for what an earlier
 # p4-phi kept there. migrate_layout moves files from any of them.
@@ -97,7 +100,8 @@ OLDER["scratchpad"].append("temportal/scratchpad")     # the notebook, before th
 # the plan files, from p4-temportal 0.3.32 to 0.3.54, which kept complete/ and todo/ under them from 0.3.52 on. A
 # folder named plans at the top of the store was never the plans' place and is not moved.
 OLDER["plans"] = ["temportal/plans"]
-OLDER["projects"] = OLDER["file-history"] = []    # no earlier place: a folder of that name at the store's top is not it
+for _kind in ("projects", "file-history", "session-env", "tasks", "debug"):
+    OLDER[_kind] = []                     # no earlier place: a folder of that name at the store's top is not it
 LAYOUT_LOCK = ".layout.lock"              # held while one hook moves the store; the others wait for it
 LAYOUT_CONFLICTS = ".layout-conflicts"    # inside the plugin's folder: the older of two differing copies
 

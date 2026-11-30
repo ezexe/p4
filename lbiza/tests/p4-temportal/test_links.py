@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""test_links.py: tests of p4-temportal's hooks/links.py, the folders of `~/.claude` linked into the store.
+"""test_links.py: tests of p4-temportal's hooks/links.py, what the store holds of `~/.claude`.
 
 Run: python -m pytest tests/p4-temportal/test_links.py
 
 Every test has a `~/.claude` of its own, by CLAUDE_CONFIG_DIR, so none reaches the real one. Checked: each state of
-hold(), each row of _merge_file(), the guard of a project's folder, the record, both switches, release(), and `store.py
-make` run as Claude Code runs it.
+hold(), each row of _merge_file(), which folders a start links, the guards, the debug logs' move, the record, both
+switches, release(), and `store.py make` run as Claude Code runs it.
 """
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,7 @@ class Base(unittest.TestCase):
         self.home = os.path.join(self.root, "home", ".claude")
         self.proj = os.path.join(self.root, "proj")
         self.p4 = os.path.join(self.proj, ".claude", "p4")
+        self.t = os.path.join(self.p4, "temportal")
         os.makedirs(self.p4)
         os.makedirs(os.path.join(self.home, "projects"))
         env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.home})
@@ -58,21 +60,26 @@ class Base(unittest.TestCase):
         self.addCleanup(env.stop)
         self.slug = links.slug_of(self.proj)
         self.folder = os.path.join(self.home, "projects", self.slug)
-        self.place = os.path.join(self.p4, "temportal", "projects", links.short_name(self.slug))
-        self.history = os.path.join(self.home, "file-history", SID)
+        self.place = os.path.join(self.t, "projects", links.short_name(self.slug))
         self.payload = {"hook_event_name": "SessionStart", "session_id": SID, "cwd": self.proj,
                         "transcript_path": os.path.join(self.folder, SID + ".jsonl")}
         self.let_go = []
 
     def tearDown(self):
-        # a link goes as a link, so the cleanup enters no store
-        for d in (self.folder, self.history, os.path.join(self.home, "file-history", OTHER)):
-            if p4conf.is_link(d):
-                hookio.drop_link(d)
+        # every link goes as a link, so the cleanup enters no store
+        for d, dirs, _files in os.walk(self.home):
+            for n in list(dirs):
+                if p4conf.is_link(os.path.join(d, n)):
+                    hookio.drop_link(os.path.join(d, n))
+                    dirs.remove(n)
         self.tmp.cleanup()
 
     def session(self):
         return links.session(self.payload, self.p4, let_go=self.let_go.append)
+
+    def claude(self, kind, sid=SID):
+        """Claude Code's folder of `kind` for the session `sid`."""
+        return dict((k, link) for k, link, _name in links.session_folders(sid))[kind]
 
 
 class Hold(Base):
@@ -81,12 +88,6 @@ class Hold(Base):
         self.assertTrue(p4conf.is_link(self.folder))
         write(os.path.join(self.folder, SID + ".jsonl"), "a\n")
         self.assertEqual(read(os.path.join(self.place, SID + ".jsonl")), "a\n")
-        self.assertTrue(p4conf.is_link(self.history), "the session's file history is linked at the same start")
-        write(os.path.join(self.history, "x@v1"), "one")
-        kept = os.path.join(self.p4, "temportal", "file-history", SID)
-        self.assertEqual(read(os.path.join(kept, "x@v1")), "one")
-        self.assertEqual(links.read(self.p4), {p4conf.fwd(self.folder): p4conf.fwd(self.place),
-                                               p4conf.fwd(self.history): p4conf.fwd(kept)})
         self.assertEqual(self.let_go, [], "nothing was there to move")
 
     def test_an_empty_folder_is_linked(self):
@@ -94,6 +95,7 @@ class Hold(Base):
         self.assertEqual(links.hold(self.folder, self.place), "linked")
         self.assertTrue(p4conf.is_link(self.folder))
         self.assertEqual(links.hold(self.folder, self.place), "held")
+        self.assertFalse(os.path.lexists(self.folder + links.SWAP), "the link's first name is gone")
 
     def test_a_folder_that_holds_files_is_set_aside_linked_and_moved_through_the_link(self):
         write(os.path.join(self.folder, OTHER + ".jsonl"), "old\n")
@@ -103,7 +105,7 @@ class Hold(Base):
         age(os.path.join(self.folder, OTHER))
         lines = self.session()
         aside = self.folder + links.MOVING
-        self.assertEqual(self.let_go, [["merge", aside, self.folder, SID]])
+        self.assertEqual(self.let_go, [["finish", self.p4, SID]])
         self.assertEqual(len(lines), 1)
         self.assertIn("is now a link into the store", lines[0])
         self.assertTrue(p4conf.is_link(self.folder))
@@ -123,20 +125,20 @@ class Hold(Base):
         write(os.path.join(self.folder, OTHER + ".jsonl"), "live\n")
         self.assertEqual(self.session(), [])
         self.assertFalse(p4conf.is_link(self.folder))
-        self.assertEqual(self.let_go, [])
         self.assertNotIn(p4conf.fwd(self.folder), links.read(self.p4))
 
-    def test_a_busy_session_of_the_folder_holds_the_move_and_an_idle_one_does_not(self):
-        write(os.path.join(self.folder, OTHER + ".jsonl"), "old\n")
-        age(os.path.join(self.folder, OTHER + ".jsonl"))
+    def test_a_busy_session_holds_its_projects_folder_and_an_idle_one_does_not(self):
         live = os.path.join(self.home, "sessions", f"{os.getpid()}.json")
         write(live, json.dumps({"pid": os.getpid(), "sessionId": OTHER, "cwd": self.proj, "status": "busy"}))
-        self.assertTrue(links.busy(self.folder, SID))
-        self.assertFalse(links.busy(self.folder, OTHER), "a session is never held by itself")
+        self.assertEqual(links.live_busy(SID), ({OTHER}, {self.slug.lower()}))
+        self.assertEqual(links.live_busy(OTHER), (set(), set()), "a session is never held by itself")
         write(live, json.dumps({"pid": os.getpid(), "sessionId": OTHER, "cwd": self.proj, "status": "idle"}))
-        self.assertFalse(links.busy(self.folder, SID))
-        write(live, json.dumps({"pid": os.getpid(), "sessionId": OTHER, "cwd": self.proj + "-2", "status": "busy"}))
-        self.assertFalse(links.busy(self.folder, SID), "a busy session of another project holds nothing here")
+        self.assertEqual(links.live_busy(SID), (set(), set()))
+        write(live, json.dumps({"pid": os.getpid(), "sessionId": OTHER, "cwd": self.proj, "status": "busy"}))
+        write(os.path.join(self.folder, OTHER + ".jsonl"), "old\n")
+        age(os.path.join(self.folder, OTHER + ".jsonl"))
+        self.session()
+        self.assertFalse(p4conf.is_link(self.folder), "the busy session's project folder waits")
 
     def test_a_link_to_another_place_and_a_file_are_left_as_they_are(self):
         elsewhere = os.path.join(self.root, "elsewhere")
@@ -159,9 +161,83 @@ class Hold(Base):
         self.assertEqual(read(os.path.join(self.place, OTHER + ".jsonl")), "old\n")
 
     def test_no_transcript_under_claude_codes_projects_folder_links_nothing(self):
-        self.assertEqual(links.kinds({"session_id": SID}), [])
-        self.assertEqual(links.kinds({"session_id": SID, "transcript_path": os.path.join(self.proj, "t.jsonl")}), [])
-        self.assertFalse(os.path.lexists(self.history))
+        self.assertIsNone(links.project_folder({"session_id": SID}))
+        self.assertIsNone(links.project_folder({"transcript_path": os.path.join(self.proj, "t.jsonl")}))
+        self.payload["transcript_path"] = os.path.join(self.proj, "t.jsonl")
+        self.assertEqual(self.session(), [])
+        self.assertFalse(os.path.lexists(self.claude("file-history")))
+
+
+class Sessions(Base):
+    def test_this_sessions_own_folders_are_linked_whether_they_hold_anything_or_not(self):
+        os.makedirs(self.claude("session-env"))              # Claude Code makes it before SessionStart, empty
+        self.session()
+        for kind, name in (("file-history", SID), ("session-env", SID), ("tasks", "session-" + SID[:8])):
+            link = self.claude(kind)
+            self.assertTrue(p4conf.is_link(link), kind)
+            write(os.path.join(link, "x"), kind)
+            self.assertEqual(read(os.path.join(self.t, kind, name, "x")), kind)
+        self.assertEqual(self.let_go, [])
+
+    def test_an_earlier_sessions_folder_is_linked_only_where_it_holds_files(self):
+        write(os.path.join(self.folder, OTHER + ".jsonl"), "old\n")
+        age(os.path.join(self.folder, OTHER + ".jsonl"))
+        kept = write(os.path.join(self.claude("file-history", OTHER), "a@v1"), "one")
+        age(os.path.join(self.claude("file-history", OTHER), "a@v1"))
+        os.makedirs(self.claude("session-env", OTHER))
+        self.session()
+        self.assertIsNone(kept)
+        self.assertTrue(p4conf.is_link(self.claude("file-history", OTHER)))
+        self.assertFalse(p4conf.is_link(self.claude("session-env", OTHER)), "it holds nothing: left as it is")
+        self.assertFalse(os.path.lexists(self.claude("tasks", OTHER)), "none is made for a session that had none")
+        links.main(self.let_go[-1])
+        self.assertEqual(read(os.path.join(self.t, "file-history", OTHER, "a@v1")), "one")
+
+    def test_an_earlier_sessions_folder_just_written_waits(self):
+        write(os.path.join(self.folder, OTHER + ".jsonl"), "old\n")
+        age(os.path.join(self.folder, OTHER + ".jsonl"))
+        write(os.path.join(self.claude("file-history", OTHER), "a@v1"), "one")
+        self.session()
+        self.assertFalse(p4conf.is_link(self.claude("file-history", OTHER)))
+
+
+class Debug(Base):
+    def log(self, sid):
+        return os.path.join(self.home, "debug", sid + ".txt")
+
+    def test_the_debug_log_of_a_quiet_session_of_the_project_is_moved_and_its_later_lines_come_after(self):
+        write(os.path.join(self.folder, OTHER + ".jsonl"), "old\n")
+        age(os.path.join(self.folder, OTHER + ".jsonl"))
+        write(self.log(OTHER), "first run\n")
+        age(self.log(OTHER))
+        write(self.log(SID), "this session, still written\n")
+        age(self.log(SID))
+        write(self.log("abcdef01-0000-0000-0000-000000000000"), "another project's\n")
+        age(self.log("abcdef01-0000-0000-0000-000000000000"))
+        self.session()
+        self.assertEqual(self.let_go[-1], ["finish", self.p4, SID])
+        links.main(self.let_go[-1])
+        kept = os.path.join(self.t, "debug", OTHER + ".txt")
+        self.assertEqual(read(kept), "first run\n")
+        self.assertFalse(os.path.exists(self.log(OTHER)))
+        self.assertTrue(os.path.exists(self.log(SID)), "this session's own log is still being written")
+        self.assertTrue(os.path.exists(self.log("abcdef01-0000-0000-0000-000000000000")))
+        write(self.log(OTHER), "resumed\n")                  # the session ran again in debug mode
+        age(self.log(OTHER))
+        links.finish(self.p4, SID)
+        self.assertEqual(read(kept), "first run\nresumed\n")
+
+    def test_a_log_just_written_or_of_a_busy_session_stays(self):
+        self.session()
+        write(os.path.join(self.folder, OTHER + ".jsonl"), "old\n")
+        write(self.log(OTHER), "live\n")
+        links.finish(self.p4, SID)
+        self.assertTrue(os.path.exists(self.log(OTHER)), "written in the last minute")
+        age(self.log(OTHER))
+        live = os.path.join(self.home, "sessions", f"{os.getpid()}.json")
+        write(live, json.dumps({"pid": os.getpid(), "sessionId": OTHER, "cwd": self.proj, "status": "busy"}))
+        links.finish(self.p4, SID)
+        self.assertTrue(os.path.exists(self.log(OTHER)), "its session is busy")
 
 
 class Names(Base):
@@ -176,7 +252,7 @@ class Names(Base):
 
 
 class MergeFile(Base):
-    def pair(self, old, new, name="f.jsonl"):
+    def pair(self, old, new, name="f.jsonl", **more):
         s, t = os.path.join(self.root, "s", name), os.path.join(self.root, "t", name)
         write(s, old)
         if new is None:
@@ -184,7 +260,7 @@ class MergeFile(Base):
                 os.remove(t)
         else:
             write(t, new)
-        links._merge_file(s, t)
+        links._merge_file(s, t, **more)
         return s, t
 
     def test_each_row_of_the_table(self):
@@ -196,7 +272,9 @@ class MergeFile(Base):
         self.assertEqual((os.path.exists(s), read(t)), (False, "a\nb\n"), "only its start: it takes the name")
         s, t = self.pair("a\n", "z\n")
         self.assertEqual((os.path.exists(s), read(t)), (False, "a\nz\n"), "other lines of a .jsonl: its lines first")
-        s, t = self.pair("a", "z", name="f.txt")
+        s, t = self.pair("a\n", "z\n", name="f.txt", later=True)
+        self.assertEqual((os.path.exists(s), read(t)), (False, "z\na\n"), "other lines, with `later`: its lines last")
+        s, t = self.pair("a", "z", name="g.txt")
         self.assertEqual((os.path.exists(s), read(t), read(t + links.BEFORE)), (False, "z", "a"),
                          "anything else: kept beside it")
 
@@ -213,7 +291,6 @@ class LongPaths(Base):
         with open(links._long(os.path.join(dst, deep)), encoding="utf-8") as f:
             self.assertEqual(f.read(), "deep")
         self.assertFalse(os.path.exists(src))
-        import shutil
         shutil.rmtree(links._long(dst))                 # by the long form, which the cleanup of the folder lacks
 
 
@@ -232,21 +309,31 @@ class Switches(Base):
 
 
 class Record(Base):
+    def test_the_record_holds_each_link_and_its_place(self):
+        self.session()
+        rec = links.read(self.p4)
+        self.assertEqual(rec[p4conf.fwd(self.folder)], p4conf.fwd(self.place))
+        self.assertEqual(len(rec), 4, "the project's folder and this session's three")
+        self.assertEqual(links.record_path(self.p4), os.path.join(self.t, "links.json"))
+
     def test_a_link_whose_place_in_the_store_is_gone_is_dropped_with_its_entry(self):
         self.session()
-        os.rmdir(os.path.join(self.p4, "temportal", "file-history", SID))
+        history = self.claude("file-history")
+        os.rmdir(os.path.join(self.t, "file-history", SID))
         self.payload["session_id"] = OTHER
         self.session()
-        self.assertFalse(os.path.lexists(self.history), "no dangling link is left in Claude Code's folder")
-        self.assertNotIn(p4conf.fwd(self.history), links.read(self.p4))
+        self.assertFalse(os.path.lexists(history), "no dangling link is left in Claude Code's folder")
+        self.assertNotIn(p4conf.fwd(history), links.read(self.p4))
 
     def test_release_makes_each_folder_a_folder_again_with_what_the_store_held(self):
         self.session()
         write(os.path.join(self.folder, SID + ".jsonl"), "a\n")
+        write(os.path.join(self.t, "debug", OTHER + ".txt"), "log\n")
         out = links.release(self.p4)
-        self.assertEqual(len(out), 2)
+        self.assertEqual(len(out), 5, "four folders and the debug logs")
         self.assertFalse(p4conf.is_link(self.folder))
         self.assertEqual(read(os.path.join(self.folder, SID + ".jsonl")), "a\n")
+        self.assertEqual(read(os.path.join(self.home, "debug", OTHER + ".txt")), "log\n")
         self.assertFalse(os.path.exists(os.path.join(self.place, SID + ".jsonl")))
         self.assertEqual(links.read(self.p4), {})
 
@@ -261,9 +348,10 @@ class Make(Base):
                            env=env, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(p4conf.is_link(self.folder), r.stdout + r.stderr)
-        self.assertTrue(p4conf.is_link(self.history))
-        for path in ("temportal/links.json", "temportal/projects/x", "temportal/file-history/x"):
-            ignored = subprocess.run(["git", "-C", self.p4, "check-ignore", "-q", path])
+        for kind in ("file-history", "session-env", "tasks"):
+            self.assertTrue(p4conf.is_link(self.claude(kind)), kind)
+        for path in ("links.json", "projects/x", "file-history/x", "session-env/x", "tasks/x", "debug/x.txt"):
+            ignored = subprocess.run(["git", "-C", self.p4, "check-ignore", "-q", "temportal/" + path])
             self.assertEqual(ignored.returncode, 0, f"the store's git holds nothing of what the links hold: {path}")
 
 

@@ -48,6 +48,9 @@ GITIGNORE = """# seeded once by p4-recall; your edits win
 temportal/notebook/.out/
 temportal/projects/
 temportal/file-history/
+temportal/session-env/
+temportal/tasks/
+temportal/debug/
 temportal/links.json
 phi/served/
 .layout.lock

@@ -10,8 +10,9 @@
   a file or folder with a cookie                at its expiry                               temportal/expires.json
   a plan directly in plan-planner/              once older than cleanupPeriodDays           Claude Code's settings
   a plan in complete/, todo/ or unplanned/      never by age                                ezexe's word
-  projects/ and file-history/, what links.py    never by this script: Claude Code clears    Claude Code's settings
-  holds of ~/.claude                            its own files by its own paths
+  projects/, file-history/, session-env/,       never by this script: Claude Code clears    Claude Code's settings
+  tasks/ and debug/, what links.py holds of     its own files by its own paths
+  ~/.claude
   the notebook, src/, plan-planner/, its three  never whole: a cookie on one is refused     nowhere
   subfolders and expires.json themselves
   anything else                                 never                                       nowhere
