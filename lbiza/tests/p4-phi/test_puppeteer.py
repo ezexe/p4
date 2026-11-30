@@ -235,7 +235,7 @@ class Linear(Base):
         t.stop(KID, "Port the flush", report="half way")
         ctx = context(t.say(TOP, "Fix the off-by-one in `src/export/flush.py` that drops the last row"))
         self.assertIn(f"its area has a live code owner, \"the flush port\" `{KID}`", ctx)
-        self.assertIn(f"Route it: SendMessage with `to` {KID}", ctx)
+        self.assertIn(f"SendMessage with `to` {KID}", ctx)
         self.assertIn(phi.RESTATE, ctx, "the route asks for the task restated, never the message quoted")
         self.assertNotIn("`mcp__ccd_session__start_session` with {", ctx, "no session is started for it")
 
@@ -473,7 +473,7 @@ class Linear(Base):
         worker = puppeteer.call_of({**draft, "parent": TOP})
         self.assertIs(worker["use_worktree"], False, "whatever a running writer edits")
         r = t.cli(TOP, "pioneer", did)
-        self.assertIn("Start it now: `mcp__ccd_session__start_session` with ", r.stdout)
+        self.assertIn("`mcp__ccd_session__start_session` with ", r.stdout)
         self.assertNotIn("queued", r.stdout + r.stderr)
         self.assertEqual(starts.state(t.p4), {}, "no start request is kept")
         text, _ = self.ledger()
@@ -981,6 +981,29 @@ class Terminal(Base):
         self.assertIn("an orchestrator's draft is started with the call the draft printed", r.stderr)
         self.assertEqual(t.cli(TOP, "draft", "--start", "drf-0000000000").returncode, 2)
 
+    def test_each_verdict_line_names_the_flow_and_prescribes_no_start(self):
+        t = self.t
+        t.say(TOP, TASK)
+        s = t.session(TOP)
+        draft = puppeteer.prompter(t.p4, s, RETRY, {"within": False, "routes": [], "paths": []}, t.proj)
+        owner = {"sessionId": KID, "title": "the flush port", "why": "it edits src/export/flush.py"}
+        texts = {
+            "orchestrator": puppeteer.verdict_text(t.p4, s, {**draft, "verdict": "start", "gate": ["x"]}),
+            "worker": puppeteer.verdict_text(t.p4, s, {**draft, "parent": TOP, "verdict": "start", "gate": ["x"]}),
+            "route": puppeteer.verdict_text(t.p4, s, {**draft, "verdict": "route", "gate": ["x"], "owner": owner}),
+            "here": puppeteer.verdict_text(t.p4, s, {**draft, "verdict": "here", "gate": ["the cap holds"]}),
+            "readings": puppeteer.readings_text(["buffer the rows", "write each row"]),
+        }
+        for kind, text in texts.items():
+            with self.subTest(kind):
+                for words in ('"Whether to delegate"', '"The vehicle"', "here in this session", "an in-session agent"):
+                    self.assertIn(words, text)
+                self.assertIsNone(re.search(r"(?:^|[.:;] )(?:Start|Route|Run|Make|Leave|Tell|Restate)\b|start none"
+                                            r"|Start no", text), text)
+        self.assertIn(f"draft --start {draft['id']}", texts["worker"])
+        self.assertIn(draft["id"], texts["route"])
+        self.assertIn(f"`{KID}`", texts["route"], "the live session that holds the files")
+
     def test_sections_prints_the_terminal_call_of_each_run_and_a_report_wait_needs_no_plan(self):
         t = self.t
         t.say(TOP, TASK)
@@ -1355,12 +1378,12 @@ class Parallel(Base):
         t.stop(TOP, TASK, report="planned")
         ctx = context(t.say(TOP, self.EITHER))
         self.assertIn("under-determined, with 2 distinct readings", ctx)
-        self.assertIn("run the plugin's workflow `/p4-phi:readings`", ctx)
+        self.assertIn("the plugin's workflow `/p4-phi:readings`", ctx)
         self.assertIn("the `Workflow` tool with `name` `p4-phi:readings`", ctx)
         self.assertEqual(self.args_in(ctx), {"words": "<the message, whole>", "readings": [
             "buffer the rows in memory until the table closes", "write each row straight to the store"]})
         self.assertNotIn("writes", ctx, "no reading is marked as one that writes")
-        self.assertIn("Start no session for it", ctx)
+        self.assertIn('"The vehicle"', ctx)
         self.assertNotIn("`mcp__ccd_session__start_session` with {", ctx, "no start_session call for a reading")
         self.assertNotIn("Result:", ctx, "no reading is asked for a Result line")
         self.assertFalse(os.path.exists(os.path.join(t.dir(TOP), "readings")), "no group of readings is kept")
@@ -1376,10 +1399,10 @@ class Parallel(Base):
         ctx = context(t.say(TOP, self.EITHER))
         after = ctx.split("After the run: ")[1]
         self.assertIn("`collapsed` carries its `result` on as the answer, with no question to ezexe", after)
-        self.assertIn("`forked` puts its one `question` to ezexe with `AskUserQuestion`", after)
+        self.assertIn("`forked` holds one `question` for ezexe, asked with `AskUserQuestion`", after)
         self.assertEqual(after.count("AskUserQuestion"), 1, "one question")
         self.assertIn("its `default` first", after)
-        self.assertIn("the chosen reading then goes on as an ordinary child session", after)
+        self.assertIn("the chosen reading then goes the course the flow picks", after)
         self.assertIn(f'{phi.commands()} draft "<the chosen reading>"', after)
         self.assertNotIn("source_branch", after)
         chosen = t.cli(TOP, "draft", "Make the narwhal exporter write each row of the flush straight to the store")
@@ -1390,7 +1413,7 @@ class Parallel(Base):
         t.say(TOP, TASK)
         r = t.cli(TOP, "draft", self.EITHER)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("run the plugin's workflow `/p4-phi:readings`", r.stdout)
+        self.assertIn("the plugin's workflow `/p4-phi:readings`", r.stdout)
         self.assertEqual(len(self.args_in(r.stdout)["readings"]), 2)
         self.assertNotIn("`mcp__ccd_session__start_session` with {", r.stdout)
 
@@ -1399,8 +1422,8 @@ class Parallel(Base):
         t.say(TOP, TASK)
         t.stop(TOP, TASK, report="planned")
         ctx = context(t.say(TOP, RETRY))
-        hint = ctx.split("If one draft would have to guess between distinct readings of the message")[1]
-        self.assertIn("run the plugin's workflow `/p4-phi:readings`", hint)
+        hint = ctx.split("Where one draft would have to guess between distinct readings of the message")[1]
+        self.assertIn("the plugin's workflow `/p4-phi:readings`", hint)
         self.assertEqual(self.args_in(hint), {"words": "<the message, whole>",
                                                "readings": ["<reading one>", "<reading two>"]})
         self.assertIn("After the run: ", hint)

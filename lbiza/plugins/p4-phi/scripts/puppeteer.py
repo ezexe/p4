@@ -1372,32 +1372,44 @@ def pioneer(home, s, d, read, net=True):
     return d
 
 
+# What picks the course of a piece of work: the flow of the skill sub-agentic, never a line of the hook. The hook says
+# what its gate found and names that flow; the outcomes it lists are the flow's, and it prescribes none of them.
+FLOW = ("\"Whether to delegate\" and \"The vehicle\" of the skill sub-agentic pick its course, among them here in "
+        "this session, an in-session agent, a terminal worker and a session of its own")
+
+
 def verdict_text(home, s, d):
-    """What the gate hands the session: the exact call, the exact message, or that no session is started."""
+    """What the gate hands the session: what it found, the draft's id, a live session that holds the files where there
+    is one, and the flow of the skill sub-agentic, FLOW, as what picks the course. It prescribes no start and no
+    route: it gives how each outcome is carried out where the flow picks it, the `draft --start` line of a terminal
+    worker, the start_session call of a session of its own, and for a file a live session holds the address book's
+    branch, that this session changes it."""
     phi = _phi()
-    head = (f"phi (p4-phi): routing read this message of ezexe's as work for a session of its own"
+    head = (f"phi (p4-phi): routing read this message of ezexe's as work"
             + (f", and it closely matches the registered route \"{d['route']}\"" if d.get("route") else "")
-            + f"; its start draft is \"{d['title']}\", draft {d['id']}; the gate found: "
-            + "; ".join(d["gate"]) + ". ")
+            + f"; its draft is \"{d['title']}\", draft {d['id']}; the gate found: " + "; ".join(d["gate"]) + ". ")
     tail = (" If the message is this session's own orchestration instead, a question, a decision or a message to pass "
-            "to another session, leave the draft and answer it here.")
+            "to another session, the draft is left as it is and the message is answered here.")
     if d["verdict"] == "route":
         o = d["owner"]
-        return (head + f"Route it: SendMessage with `to` {o['sessionId']}, holding {phi.RESTATE}, then tell ezexe in "
-                f"one line that \"{o['title']}\" has it. Start no session for it." + tail)
+        return (head + f"A live session holds its files, \"{o['title']}\" `{o['sessionId']}`, and by the address "
+                f"book a file a live session holds is changed by that session: that is the branch of the flow, "
+                f"{FLOW}, that sends the work there, by SendMessage with `to` {o['sessionId']}, holding "
+                f"{phi.RESTATE}." + tail)
     if d["verdict"] == "here":
-        return head + "No session is started for it." + tail
+        return (head + f"The cap holds, so of the outcomes of the flow, {FLOW}, here and an in-session "
+                "agent remain." + tail)
     if d.get("parent"):
-        return (head + f"Start it in the Terminal panel: run `{phi.commands()} draft --start {d['id']}`, which gives "
-                "the worker its node, writes its brief and start file there and prints the "
-                "`mcp__terminal__open_terminal_tab` call that shows its tab and the `mcp__terminal__run_in_terminal` "
-                "call that starts it there; make both, then wait for its report with the "
-                "`coworkers --wait --report` line it prints, as one background command." + tail)
-    return (head + "Start it now: `mcp__ccd_session__start_session` with "
-            + json.dumps(call_of(d), ensure_ascii=False) + ". It is an orchestrator under this session and stays "
-            "there. Its brief states the task by its title: before the call, restate the rest of the task under "
-            "that line as your own instruction to the new session, what it is to do and why, from its side, quoting "
-            "no message and saying nothing of who asked or how the request travelled." + tail)
+        return (head + f"{FLOW}. Where it picks a terminal worker, `{phi.commands()} draft --start {d['id']} --task "
+                "<file>` starts it, its task file naming the vehicle on a `Runner:` line: it gives the worker its "
+                "node, writes its brief and start file there and prints the `mcp__terminal__open_terminal_tab` call "
+                "that shows its tab, the `mcp__terminal__run_in_terminal` call that starts it there and the "
+                "`coworkers --wait --report` line that waits for its report." + tail)
+    return (head + f"{FLOW}. Where it picks a session of its own, that session is an orchestrator under this one and "
+            "stays there, and its call is `mcp__ccd_session__start_session` with "
+            + json.dumps(call_of(d), ensure_ascii=False) + ". Its brief states the task by its title, and the rest of "
+            "the task goes under that line as the instruction to the new session, what it is to do and why, from its "
+            "side, quoting no message and saying nothing of who asked or how the request travelled." + tail)
 
 
 TASK_CHARS_MOST = 20000            # of a task file draft --start puts into a worker's brief
@@ -1540,25 +1552,27 @@ def readings_run(texts):
     """How a session runs the readings workflow on `texts`: the tool, the workflow's name and the `args` it takes.
     The message is the session's to pass whole."""
     args = json.dumps({"words": "<the message, whole>", "readings": list(texts)}, ensure_ascii=False)
-    return (f"run the plugin's workflow `/{READINGS}`, the `Workflow` tool with `name` `{READINGS}` and `args` "
-            f"{args}; no reading changes a file")
+    return (f"the plugin's workflow `/{READINGS}` works them, by the `Workflow` tool with `name` `{READINGS}` and "
+            f"`args` {args}; no reading changes a file")
 
 
 def readings_after():
-    """The one line for after a readings run: what each state it returns asks of the session."""
+    """The one line for after a readings run: what each state it returns carries."""
     return (f"After the run: `collapsed` carries its `result` on as the answer, with no question to ezexe; `forked` "
-            f"puts its one `question` to ezexe with `AskUserQuestion`, an option for each of its `options` and its "
-            f"`default` first, and the chosen reading then goes on as an ordinary child session, by the call "
-            f"`{_phi().commands()} draft \"<the chosen reading>\"` prints.")
+            f"holds one `question` for ezexe, asked with `AskUserQuestion`, an option for each of its `options` and its "
+            f"`default` first, and the chosen reading then goes the course the flow picks, its draft made by "
+            f"`{_phi().commands()} draft \"<the chosen reading>\"`.")
 
 
 def readings_text(texts):
-    """What the session is handed for a message routing found under-determined: the workflow to run, in place of
-    one start_session call for each reading, and the line for after the run."""
+    """What the session is handed for a message routing found under-determined: the readings it found, the flow
+    that picks the course, FLOW, and the readings workflow as how the readings are worked where it picks that, with
+    the line for after the run. It prescribes no start."""
     lines = "\n".join(f"- reading {k}: \"{_short(t, 200)}\"" for k, t in enumerate(texts, 1))
     return (f"phi (p4-phi): this message of ezexe's is under-determined, with {len(texts)} distinct readings, and one "
-            f"draft would have to guess between them:\n{lines}\nStart no session for it: {readings_run(texts)}. The "
-            f"run works each reading in an agent of its own and compares what they came to. {readings_after()}")
+            f"draft would have to guess between them, so no draft is made:\n{lines}\n{FLOW}. Where the readings are "
+            f"worked first, {readings_run(texts)}; the run works each reading in an agent of its own and compares "
+            f"what they came to. {readings_after()}")
 
 
 # --- at a session's archive: what it left unfinished ------------------------------------------------------------------
@@ -1831,7 +1845,7 @@ def on_prompt(home, s, req, base):
     d = pioneer(home, s, prompter(home, s, req, read, base), read)
     parts.append(verdict_text(home, s, d))
     if d["verdict"] == "start":
-        parts.append(f"If one draft would have to guess between distinct readings of the message, start none of it: "
+        parts.append("Where one draft would have to guess between distinct readings of the message, "
                      + readings_run(["<reading one>", "<reading two>"]) + ". " + readings_after())
     return "\n\n".join(p for p in parts if p), d["verdict"]
 

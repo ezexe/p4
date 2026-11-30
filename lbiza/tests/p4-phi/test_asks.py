@@ -26,7 +26,7 @@ import relay  # noqa: E402
 from test_phi import CLI, KID, TOP, Tree, context, read, write  # noqa: E402
 
 TASK = "Make the narwhal exporter write its ports table to the store"
-DRAFT = "its start draft"             # whole beside the prompt, or the opening of the piece held for want of room
+DRAFT = "; its draft is "             # whole beside the prompt, or the opening of the piece held for want of room
 
 
 class Routing(unittest.TestCase):
