@@ -29,7 +29,7 @@ whose is the place Claude Code writes the kind in?
 | Kind | Claude Code's place | Whose | Written by | Held by | Under `temportal/` | State |
 |---|---|---|---|---|---|---|
 | Auto memory | `~/.claude/projects/<slug>/memory/` | project | Claude Code | the key `autoMemoryDirectory` | `memory/` | held |
-| Plans | `~/.claude/plans/` | project, by the key | Claude Code | the key `plansDirectory` | `plan-planner/` | held |
+| Plans, by the rules of the skill `plan-planner` | `~/.claude/plans/` | project, by the key | Claude Code | the key `plansDirectory` | `plan-planner/` | held |
 | Transcripts and tool results | `~/.claude/projects/<slug>/` | project | Claude Code | a link | `projects/<name>/` | held |
 | File history, the checkpoints of `/rewind` | `~/.claude/file-history/<session>/` | session | Claude Code | a link | `file-history/<session>/` | held |
 | Session environment | `~/.claude/session-env/<session>/` | session | Claude Code | a link | `session-env/<session>/` | held |

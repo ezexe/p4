@@ -7,7 +7,8 @@ For a planner, the readers of its plan and the one session that writes a plan wh
 ```
 phi.py draft "<the words>", then phi.py draft --start <draft id>
      the mode, first that is set: the session's workerMode, phi.json's worker_mode, the brief's `Runner:` line,
-     else interactive where the brief says its session starts in plan mode and names ExitPlanMode, else print
+     else by the brief's words: interactive where it asks for an agent team, where it says its session starts in
+     plan mode and that ezexe approves or names ExitPlanMode, or where it says ezexe steers or watches it or names an interactive tab or session; else print
 ├─ print → a headless planner: `claude -p` in bypassPermissions; its prompt names the plan file
 │          `.claude/p4/temportal/plan-planner/<name>.md` of the starter's store
 │          → write → read in rounds with three subagents → report → end; no ExitPlanMode
@@ -19,9 +20,9 @@ phi.py draft "<the words>", then phi.py draft --start <draft id>
 |---|---|
 | model and effort | the kind `plan`'s: Fable at the starter's own effort, with the brief's own `Model:` and `Effort:` lines laid over it |
 | settings file in its node | p4-phi off; p4-temportal and p4-skillex on, so this skill is in the session; `plansDirectory` naming the starter store's `plan-planner/`; `claudeMdExcludes` listing each `CLAUDE.local.md` above the checkout that imports the store |
-| its prompt | one line with no quote and no shell character, naming the plan's title and the brief file |
-| what it edits | the plan file and its report, nothing else |
-| what it starts | no worker: the session that started it lands the plan once ezexe approves it |
+| its prompt | one line with no quote and no shell character, naming the plan's title, the plan file for a headless planner, and the brief file |
+| what it edits | the plan file and its report, nothing else, until ezexe approves the plan |
+| what it starts | no worker: once ezexe approves the plan, the session that started it lands it, or an interactive planner builds it where `--land --planner` chose it, as `orchestrator.md` says |
 
 ## Writing the plan
 
@@ -47,10 +48,10 @@ phi.py draft "<the words>", then phi.py draft --start <draft id>
 | `**Depends on:**` | the section numbers that land before it, or `none` | `sections.py`, `DEPENDS` |
 | `**Checks:**` | the commands that prove it | `sections.py`, `CHECKS` |
 | `**Runner:**` | `print api`, `print max`, `print`, `interactive` or `team`, with `Model:` and `Effort:` lines where it needs others | `sections.py`, `RUNNERS` |
-| `**Evidence:**` | written once landed: the commit, links to the lines landed as `[path:N-M](../../../../path:N-M)` and each check's output | `sections.py`, `EVIDENCE`; `planclose.py`, `SHA` |
+| `**Evidence:**` | written once landed, as one line under the section's heading: the commit sha, the lines landed as `<path:line>` or as `[path:N-M](../../../../path:N-M)` links, and each check's result | `sections.py`, `EVIDENCE`; `planclose.py`, `SHA` |
 
 A fence, a comment and a sentence state as fact only what an Observed line holds, and one that rests on an Assumed line says so.
-The links of Evidence are written from `plan-planner/`, where `../../../../` is the project root, and keep that form when the plan moves.
+The links of Evidence are written from `plan-planner/`, where `../../../../` is the project root, and no code rewrites them when the plan moves.
 
 ### The plan's head and end
 
@@ -77,7 +78,8 @@ The links of Evidence are written from `plan-planner/`, where `../../../../` is 
 
 ### A prep
 
-A prep is research one session hands to the planner after it: it is written as that session's plan file with `PREP COMPLETE <subject>` on line 1 once whole, the planner reads it as findings to check and reads each source before a fence rests on it, and it closes with the plan it fed by `STATUS: COMPLETED <date>: prep for <plan file>` on line 2 and a move into `complete/`.
+A prep is research one session hands to the planner after it: it is written as that session's plan file with `PREP COMPLETE <subject>` on line 1 once whole, and the planner reads it as findings to check and reads each source before a fence rests on it.
+A prep has no close of its own: `phi.py plan close` is the one way into `complete/` and wants an audit, so a prep leaves `plan-planner/` by age, or parked or dropped on ezexe's word, as `The moves` of `SKILL.md` has it.
 
 ## Reading in rounds
 
@@ -148,7 +150,7 @@ A brief that asks for rounds until one is clean does not lengthen this read, and
 
 A session whose plan mode ended with no approval, as when its mode was changed from outside, edits only its plan file and asks ezexe to approve the plan before it edits any other file.
 
-## Not seen in this rework
+## Not measured
 
 - A teammate on a model other than the lead's: agent-teams.md says a teammate on the lead's model inherits its effort, and nothing was read for another model. See more: https://code.claude.com/docs/en/agent-teams.md
 - A teammate was seen once with no tool that fetches a page; no code of p4 shows it.

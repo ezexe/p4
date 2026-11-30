@@ -17,16 +17,18 @@ who are you?
 ├─ a reader of a plan: a teammate or subagent named fences, sources or checks, or one p4-phi:check
 │    └─ read by your lens, send one list → planner.md, "The lenses"
 ├─ a planner: your prompt says "Write the plan for ... by the skill plan-planner"
-│    ├─ it names the plan file and says the run is headless → planner.md, headless
-│    └─ it says plan mode and ExitPlanMode                  → planner.md, interactive
+│    ├─ it names the plan file and says the run is headless → planner.md, "How a planner starts", the print branch
+│    └─ it says plan mode and ExitPlanMode                  → planner.md, "How a planner starts", the interactive branch
 ├─ an orchestrator: your plan's sections are briefs → orchestrator.md, "Two levels"
-└─ a session ezexe is at, or a session no planner prompt started
-     about to write a plan or read one in rounds?
-     ├─ phi.py draft --start starts a planner → `phi.py draft "<the words>"`, then the `draft --start` line it prints;
-     │                                         wait for the planner's report, then put its plan to ezexe
-     └─ p4-phi is not installed, or draft --start is refused, or its planner does not start
-          └─ write the plan yourself and have it read by one reader → planner.md, "One reader"
-     about to land, close, park, drop, revive or read a plan? → the table below
+└─ a session ezexe is at, or any other session no planner prompt started
+     what are you about to do?
+     ├─ write a plan, or read one in rounds
+     │    p4-phi is installed?
+     │    ├─ yes → `phi.py draft "<the words>"`, then the `draft --start` line it prints, which starts a planner
+     │    │        ├─ the planner started → wait for its report; a headless planner's plan is then yours to put to ezexe
+     │    │        └─ the start is refused, or the planner does not start → as "no"
+     │    └─ no  → write the plan yourself and have it read as planner.md, "One reader", says
+     └─ hand to workers, land, close, park, drop, revive or read a plan → the table below
 ```
 
 | You are about to | Do | Rule in |
@@ -65,13 +67,16 @@ a plan directly in plan-planner/
 └─ otherwise it stays, and is cleared once older than cleanupPeriodDays
 a plan in todo/ or unplanned/
 └─ ezexe says revive it → its STATUS line taken out → plan-planner/
-a .md in complete/ whose bytes match no stamp of `plan close`
-└─ the sweep moves it back → plan-planner/, with an `Unclosed:` line
+a .md in complete/, at each retention sweep
+├─ complete/ holds no `.closed.jsonl` yet → the sweep stamps every plan there, and none moves
+├─ its `.closed.jsonl` cannot be read → none moves
+├─ its bytes match a stamp row of its name → it stays
+└─ they match none → the sweep moves it back → plan-planner/, with an `Unclosed:` line
 ```
 
 | Move | When | Line 2 of the plan | Who moves it |
 |---|---|---|---|
-| Close | every Evidence in, the audit written | `STATUS: COMPLETED <date>: <n> sections; audit <base>..<head>: <k> findings, <f> fixed, <a> answered`, written by the command | `phi.py plan close "<plan>" --checkout "<checkout>"`, alone; a hook of p4-phi refuses every other way into `complete/` |
+| Close | every Evidence in, the audit written | `STATUS: COMPLETED <date>: <n> sections; audit <base>..<head>: <k> findings, <f> fixed, <a> answered`, written by the command | `phi.py plan close "<plan>" --checkout "<checkout>"`, alone: p4-phi's hook `plan-guard` refuses each other way into `complete/` it can read, in a session p4-phi is on in, and Unclose takes back what it could not |
 | Park | ezexe's word | `STATUS: TODO <date>: <what landed>; <what did not>` | the session, by a plain move |
 | Drop | ezexe's word | `STATUS: UNPLANNED <date>: <why it stopped>` | the session, by a plain move |
 | Revive | ezexe's word | the STATUS line taken out | the session, back into `plan-planner/`; in plan mode it copies the content into its own plan file, the one file plan mode writes |
@@ -98,7 +103,7 @@ A plan revived in a worktree leaves its sorted copy in the main checkout's store
 | 3 | `-p` workers | each fix the audit confirms, one commit each, with its check run, as `orchestrator.md` lands a section |
 | 4 | that session | a finding that is no fault is answered in the plan with its reason |
 | 5 | that session | the record, under `## Audit`, as the block below |
-| 6 | that session | `phi.py plan close`, on the branch whose HEAD holds every Evidence and fix commit, before the PR is squash-merged; the squash sha then goes on the STATUS line's PR |
+| 6 | that session | `phi.py plan close`, on the branch whose HEAD holds every Evidence and fix commit, before the PR is squash-merged, since a squash puts new shas on main and a `fixed` sha would then be no ancestor of HEAD |
 
 ```text
 ## Audit
@@ -113,14 +118,15 @@ Audited: <date>: <base>..<head>, code-review and p4-phi:check
 
 - a section with a `Files:` line holds no `Evidence:`, or its Evidence names no commit;
 - the plan has no `## Audit`, or it no `Audited:` line with a `<base>..<head>` range;
-- base or head is no commit, or head does not contain a commit an Evidence line names;
+- base or head is no commit of the checkout, or opens with `-`;
+- a sha an Evidence line names is no commit of the checkout, or head does not contain it;
 - a finding is `open`, states no outcome, is answered with no reason or is fixed with no sha;
-- a `fixed` sha is no commit or is no ancestor of the checkout's HEAD;
+- a `fixed` sha opens with `-`, is no commit of the checkout or is no ancestor of its HEAD;
 - the audit lists no finding and no `- Finding: none`;
 - the plan is in `complete/` already.
 
 Past the gate the command writes line 2, moves the plan into `complete/` under its title's name and appends a stamp row of that name and the hash of the bytes written to `complete/.closed.jsonl`.
 
-## Not seen in this rework
+## Not measured
 
 - `.claude` is a protected path, and Claude Code exempts from it the session's own plan file alone, so a write to another file of `plan-planner/` waits on ezexe. No code of p4 shows it.

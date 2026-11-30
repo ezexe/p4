@@ -11,19 +11,24 @@ the plan is a top plan of briefs?
 └─ no
      a Terminal panel is there?
      ├─ yes → phi.py coworkers "<plan>" --checkout "<checkout>" --land
-     │        prints, for each run whose dependencies are met, a node with its start file, brief and report,
-     │        and the terminal call that starts its worker in bypassPermissions
-     │        → start each → phi.py coworkers --wait --report <each report> → it returns at the first through
-     │        → --land again: it starts what that frees, and once every section holds Evidence it prints the
-     │          `plan close` line → the merge row → Close, in SKILL.md
-     └─ no  → one p4-phi:integrator subagent a run, on sonnet at medium, in parallel where runs share no file
+     │        prints, for each run whose dependencies are met and that has a slot, a node with its start file, brief
+     │        and report, and the terminal call that starts its worker in bypassPermissions;
+     │        a run with no slot is printed as waiting for one
+     │        → start each → phi.py coworkers --wait --report <each report>, which returns at the first of:
+     │             ├─ done: a report is there → write its sections' Evidence into the plan from it
+     │             ├─ ended: a worker ended with no report → continue it with its resume file, and wait again
+     │             └─ long: no report is there after an hour → look at the terminal tab
+     │        → --land again: it starts what that frees, names each run that reported and holds no Evidence, and
+     │          once every section holds Evidence prints the `plan close` line → the merge row → Close, in SKILL.md
+     └─ no  → one p4-phi:integrator subagent a run, on sonnet at high, in parallel where runs share no file
 ```
 
 | To | Do |
 |---|---|
 | start a run again whose worker reported and its section holds no Evidence | `--land --rerun <N>` |
+| continue a worker that ended with no report | its `resume-<name>` file, by the line `--land` printed for it, in a Terminal tab |
 | start `-p` workers where every terminal tab is held | `--land --background` |
-| have the planner that wrote a section plan build it | `--land --planner <name>`: it builds where the Max plan is not low and a Max slot is free, else `-p` workers do |
+| have the planner that wrote a section plan build it | `--land --planner <name>`: it builds where `build_in_planner` is on, the Max plan is not low and a Max slot is free, else `-p` workers do |
 | print an approved plan's starts and write their nodes from the folder you are in | `phi.py sections "<plan>"`, the same as `coworkers --land` with the checkout left out |
 
 ## Cutting a plan into sections
@@ -32,7 +37,7 @@ Each section is the brief of one worker, so the cutting is decided while the pla
 
 | Rule | |
 |---|---|
-| a section stands alone | its objective, `**Files:**`, `**Checks:**` and a `Done when:` line, so a worker with that section and the Context can land it |
+| a section stands alone | its objective, `**Files:**`, `**Checks:**` and a `Done when:` line, so a worker with that section and the Context can land it; no code reads `Done when:`, and the worker's brief says done as every fence landed and its `Checks:` passing |
 | a section's size | at least one code change with its own test, at most about three code files with their tests; a docs-only edit joins the section it documents |
 | a section that changes no file | no `**Files:**` line or `**Files:** none`, and no worker: the Context and the Distribution are such sections |
 | one file, two sections | in one section, or the later states `**Depends on:**` the earlier |
@@ -80,7 +85,7 @@ and no intents, research, fences or Evidence of its own
 
 ### A planner that builds
 
-A planner that `--land --planner` chose builds its sections in the one checkout with no worktree, commits only by `phi.py commit`, one commit a section, pushes, merges and raises no version, writes each section's Evidence into its plan as one line `**Evidence:** <commit sha>, <path:line>, <the check's result>` under the section's heading, and once every check passes writes `report-<name>-built.md` and ends its turn.
+A planner that `--land --planner` chose builds its sections in the one checkout with no worktree, commits only by `phi.py commit`, one commit a section, pushes, merges and raises no version, writes each section's Evidence into its plan as the one line `planner.md`, "What a section holds", shapes, and once every check passes writes `report-<name>-built.md` and ends its turn.
 
 ## Who decides
 
@@ -88,6 +93,6 @@ A planner that `--land --planner` chose builds its sections in the one checkout 
 - ezexe is asked four things only: a change to what a plan is meant to do, the approval of a new plan, spend beyond the pools, and an action outside the repo that cannot be undone.
 - A report states the decision made, and holds no line asking whether ezexe wants something.
 
-## Not seen in this rework
+## Not measured
 
 - A worker spends about four turns, fifteen seconds and eight cents before it does anything, and the runs of 76 and 88 turns ran alone for twenty minutes, by 16 workers measured on 2026-11-24; the measure is in no file of the repository, and it is why a section holds one code change at least and about three code files at most.

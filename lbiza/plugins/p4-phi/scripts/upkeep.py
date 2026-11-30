@@ -1085,8 +1085,9 @@ def plan_act(d, k, ks, name, hand):
         d["tried"][key] = n + 1
     return (key, "plan", True,
             f"plan: {name} is finished and landed, and its plan `{plan}` still lies among the plans being worked. "
-            f"Close it first, as p4-temportal's skill `plan-planner` says under `Close`: STATUS on line 2, "
-            f"then the move into `complete` under its title's name. The plan in `complete` is the record ezexe goes "
+            f"Close it first, as p4-temportal's skill `plan-planner` says under `Close`: the audit, then "
+            f"`phi.py plan close`, which alone writes STATUS on line 2 and moves it into `complete` under its "
+            f"title's name. The plan in `complete` is the record ezexe goes "
             f"back to. Its closing message and its archive follow.{left_words(n)}")
 
 
