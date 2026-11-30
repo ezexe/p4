@@ -39,7 +39,6 @@ SEED_MARKER = "# seeded by p4-recall"
 # stores this plugin inherits
 SEED_MARKER_RE = re.compile(r"(?i)^#\s*seeded (once )?by (p4-recall|the vlds plugin)\b")
 GITIGNORE = """# seeded once by p4-recall; your edits win
-temportal/notebook/.out/
 temportal/projects/
 temportal/file-history/
 temportal/session-env/

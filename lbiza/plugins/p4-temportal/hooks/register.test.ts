@@ -433,7 +433,7 @@ test('what a sweep moved or cleared is a line of the transcript, and a quiet swe
   mock.env(on, { CLAUDE_PLUGIN_DATA: DATA })
   const clock = mock.clock(on)
   const moved = 'moved memory/ to temportal/memory/.'
-  const cleared = 'cleared expired files: 1, notebook/page.html.'
+  const cleared = 'cleared expired files: 1, pages/page.html.'
   const seen = machine(on, { tick: () => (seen.ran.length === 1 ? { said: [moved, cleared], wait_s: 60 } : QUIET) })
 
   await $.session.start(START)
@@ -577,7 +577,7 @@ test('the start registers /lifetime with its four commands as the hint, and the 
 test('/lifetime list and now run lifetime.py with that command and answer what it printed', async ($, on) => {
   mock.env(on, { CLAUDE_PLUGIN_DATA: DATA })
   const clock = mock.clock(on)
-  const listed = 'cookie  notebook/page.html  expires 2026-11-26T07:30+00:00\ncache   notebook/.out/  max_age_days=14'
+  const listed = 'cookie  pages/page.html  expires 2026-11-26T07:30+00:00\ncache   .layout-conflicts/  max_age_days=30'
   const seen = machine(on, { says: args => ({ out: args[0] === 'list' ? `${listed}\n` : 'nothing has expired\n' }) })
 
   const list = await $.command.run({ command: 'lifetime', args: 'list', ...TYPED })
@@ -603,7 +603,7 @@ test('/lifetime set takes a quoted path as one word, and the sweep after it sets
     says: () => {
       hasCookie = true
 
-      return { out: 'notebook/a page.html: expires 2026-11-19T08:05\n' }
+      return { out: 'pages/a page.html: expires 2026-11-19T08:05\n' }
     },
   })
 
@@ -611,10 +611,10 @@ test('/lifetime set takes a quoted path as one word, and the sweep after it sets
   await clock.settle()
   expect(seen.ran).toEqual([['tick']])
 
-  const set = await $.command.run({ command: 'lifetime', args: 'set "notebook/a page.html" 5m', ...TYPED })
+  const set = await $.command.run({ command: 'lifetime', args: 'set "pages/a page.html" 5m', ...TYPED })
   await clock.settle()
-  expect(set.text).toBe('notebook/a page.html: expires 2026-11-19T08:05')
-  expect(seen.ran).toEqual([['tick'], ['set', 'notebook/a page.html', '5m'], ['tick']])
+  expect(set.text).toBe('pages/a page.html: expires 2026-11-19T08:05')
+  expect(seen.ran).toEqual([['tick'], ['set', 'pages/a page.html', '5m'], ['tick']])
 
   await clock.advance(299_999)
   expect(seen.ran.length).toBe(3)
@@ -628,19 +628,19 @@ test('/lifetime clear takes one path, in single quotes too', async ($, on) => {
   const clock = mock.clock(on)
   const seen = machine(on, { says: () => ({ out: 'cleared\n' }) })
 
-  const bare = await $.command.run({ command: 'lifetime', args: 'clear notebook/page.html', ...TYPED })
-  const quoted = await $.command.run({ command: 'lifetime', args: "clear 'notebook/a page.html'", ...TYPED })
+  const bare = await $.command.run({ command: 'lifetime', args: 'clear pages/page.html', ...TYPED })
+  const quoted = await $.command.run({ command: 'lifetime', args: "clear 'pages/a page.html'", ...TYPED })
   await clock.settle()
 
   expect([bare.text, quoted.text]).toEqual(['cleared', 'cleared'])
-  expect(seen.ran).toEqual([['clear', 'notebook/page.html'], ['clear', 'notebook/a page.html']])
+  expect(seen.ran).toEqual([['clear', 'pages/page.html'], ['clear', 'pages/a page.html']])
 })
 
 test('an ask that fits none of the four commands is answered with the usage, and nothing runs', async ($, on) => {
   mock.env(on, { CLAUDE_PLUGIN_DATA: DATA })
   const clock = mock.clock(on)
   const seen = machine(on, {})
-  const asks = ['', 'help', 'tick', 'tick --let-go', 'sweep', 'list all', 'set notebook/page.html', 'clear', 'now now']
+  const asks = ['', 'help', 'tick', 'tick --let-go', 'sweep', 'list all', 'set pages/page.html', 'clear', 'now now']
   const asked: (string | undefined)[] = []
 
   for (const args of asks) asked.push((await $.command.run({ command: 'lifetime', args, ...TYPED })).text)
@@ -1191,19 +1191,19 @@ test('a set by the tool takes a path and a lifetime, and the sweep after it sets
     says: () => {
       hasCookie = true
 
-      return { out: 'notebook/a page.html: expires 2026-11-19T08:05\n' }
+      return { out: 'pages/a page.html: expires 2026-11-19T08:05\n' }
     },
   })
   await $.session.start(START)
   await clock.settle()
 
-  const set = await $.tool.call({ tool: TOOL, command: 'set', path: 'notebook/a page.html', lifetime: '5m' } as never)
+  const set = await $.tool.call({ tool: TOOL, command: 'set', path: 'pages/a page.html', lifetime: '5m' } as never)
   await clock.settle()
   const after = seen.ran.map(args => [...args])
   await clock.advance(300_000)
 
-  expect(set).toEqual({ result: 'notebook/a page.html: expires 2026-11-19T08:05' })
-  expect(after).toEqual([['tick'], ['set', '--', 'notebook/a page.html', '5m'], ['tick']])
+  expect(set).toEqual({ result: 'pages/a page.html: expires 2026-11-19T08:05' })
+  expect(after).toEqual([['tick'], ['set', '--', 'pages/a page.html', '5m'], ['tick']])
   expect(seen.ran.at(-1)).toEqual(['tick'])
   expect(seen.ran.length).toBe(4)
 })
@@ -1219,11 +1219,11 @@ test('a call that fits none of the four commands is refused with what the tool t
   const answers = [
     await $.tool.call({ tool: TOOL } as never),
     await $.tool.call({ tool: TOOL, command: 'sweep' } as never),
-    await $.tool.call({ tool: TOOL, command: 'set', path: 'notebook/a.md' } as never),
+    await $.tool.call({ tool: TOOL, command: 'set', path: 'pages/a.md' } as never),
     await $.tool.call({ tool: TOOL, command: 'set', path: '  ', lifetime: '7d' } as never),
     await $.tool.call({ tool: TOOL, command: 'clear' } as never),
-    await $.tool.call({ tool: TOOL, command: 'clear', path: 'notebook/a.md', lifetime: '7d' } as never),
-    await $.tool.call({ tool: TOOL, command: 'now', path: 'notebook/a.md' } as never),
+    await $.tool.call({ tool: TOOL, command: 'clear', path: 'pages/a.md', lifetime: '7d' } as never),
+    await $.tool.call({ tool: TOOL, command: 'now', path: 'pages/a.md' } as never),
     await $.tool.call({ tool: TOOL, command: 'list', path: 7 } as never),
   ]
   await clock.settle()
@@ -1343,7 +1343,7 @@ test('a start hands every SessionStart command hook the settings of each source,
         autoMemoryDirectory: '~/notes',
         model: 'opus',
         apiKeyHelper: '/bin/secret',
-        env: { P4_SCRATCHPAD_ASKS: '1', ANTHROPIC_AUTH_TOKEN: 'secret' },
+        env: { P4_TEMPORTAL_SETTINGS: '0', ANTHROPIC_AUTH_TOKEN: 'secret' },
         enabledPlugins: { 'p4-temportal@p4-marketplace': true, 'other@market': true },
         permissions: { allow: ['Bash(ls *)'], additionalDirectories: ['~/beside'] },
       },

@@ -5,19 +5,23 @@
   memory/                                       never, and a lifetime on it is refused      nowhere
   a folder with a cache rule                    at the rule's max_age_days, then the        p4.json, temportal.cache
                                                 oldest files past its max_mb
-  notebook/.out/                                at 14 days or past 500 MB, by default       p4.json, temportal.cache
   .layout-conflicts/                            at 30 days, by default                      p4.json, temportal.cache
   a file or folder with a cookie                at its expiry                               temportal/expires.json
   a plan directly in plan-planner/              once older than cleanupPeriodDays           Claude Code's settings
-  a plan in complete/, todo/ or unplanned/      never by age                                ezexe's word
+  a plan in complete/, todo/ or unplanned/      never by age                                nowhere
   projects/, file-history/, session-env/,       never by this script: Claude Code clears    Claude Code's settings
   tasks/ and debug/, what links.py holds of     its own files by its own paths
   ~/.claude
-  the notebook, src/, plan-planner/, its three  never whole: a cookie on one is refused     nowhere
-  subfolders and expires.json themselves
+  plan-planner/, its three subfolders and       never whole: a cookie on one is refused     nowhere
+  expires.json themselves
+  notebook/ and src/, the folders of LEFT       never, in them or under them: a cookie      nowhere
+  that an earlier copy kept there               there is refused and no cache rule applies
   anything else                                 never                                       nowhere
 
 A cache rule whose path resolves to memory/, in any letter case, or to a folder outside temportal/ clears nothing.
+Nor does one whose path is a folder of LEFT or lies under one, such as the rule on `notebook/.out` an earlier copy
+wrote by default: the rule stays in p4.json as it is, and `list` prints it as never applied. A cookie an earlier
+copy set on a file there stays in expires.json as it is, past its expiry too, and `list` prints it as refused.
 A set-aside copy younger than an hour is never cleared, since the same start's layout move set it aside, and its age
 starts at the later of its own time and its folder's. The set-aside folder is not cleared when it is a link or
 resolves to any other place.
@@ -28,21 +32,21 @@ has written `plansDirectory`. Claude Code's own cleanup clears a plan in `~/.cla
 same age, by sweep_plans: the days the hooks module read from Claude Code's own merge of the settings and handed
 after `--cleanup-days`, the key as the settings files hold it where none is handed, and 30 where no file sets it.
 Where the period cannot be told, as with a settings file that cannot be read, no plan is cleared by age, as Claude
-Code pauses its own sweep there. A cache rule on `plan-planner` in p4.json stands in place of that age, an empty one keeps
-every plan, and a plan file takes a cookie as any other file does. The key holds from the session after the one
+Code pauses its own sweep there. A cache rule on `plan-planner` in p4.json stands in place of that age, an empty one
+keeps every plan, and a plan file takes a cookie as any other file does. The key holds from the session after the one
 whose start wrote it, so `tick` copies the plan files the hooks module names with `--plan` and `--plan-edited` from
 Claude Code's own folder into plans/, by keep_plans, and leaves each original.
 
-The skill plan-planner sorts a plan into a subfolder of that folder: complete/ once it is finished, todo/ once
-ezexe parks it and unplanned/ once ezexe drops it, while a plan being worked stays directly in the folder. The age
-clears only the files directly in the folder, where plan mode writes them, so a sorted plan stays until ezexe's
-word moves it, and no subfolder of the three takes a cookie whole. A plan is sorted under the name its title
-makes, which sorted_name tells, and keeps plan mode's name where it has no title, so plans sorted before
-p4-temportal 0.3.71 hold plan mode's names. keep_plans copies no plan whose name or title name one of them holds,
-and carry_over moves a plan of the main checkout's store into the place a worktree moved it to. A plan sorted
-where a place of a plan holds its name is named `<stem>.<n>.md`, which NUMBERED tells. Plan mode gives every plan
-of one session the same file name, and a worked plan newer than the sorted plans of its name or title is the
-session's next plan: carry_over carries it and takes no sorted plan away.
+That folder has three subfolders for a sorted plan, complete/, todo/ and unplanned/, and the skill plan-planner
+closes a finished plan into complete/, while a plan being worked stays directly in the folder. The age clears only
+the files directly in the folder, where plan mode writes them, so no age reaches a sorted plan, and no subfolder of
+the three takes a cookie whole. A plan is sorted under the name its title makes, which sorted_name tells, and keeps
+plan mode's name where it has no title, so plans sorted before p4-temportal 0.3.71 hold plan mode's names.
+keep_plans copies no plan whose name or title name one of them holds, and carry_over moves a plan of the main
+checkout's store into the place a worktree moved it to. A plan sorted where a place of a plan holds its name is
+named `<stem>.<n>.md`, which NUMBERED tells. Plan mode gives every plan of one session the same file name, and a
+worked plan newer than the sorted plans of its name or title is the session's next plan: carry_over carries it and
+takes no sorted plan away.
 
 The folder is temportal/plan-planner since p4-temportal 0.3.55 and was temportal/plans before, which p4conf's layout
 move takes into the new folder once, with its complete/ and todo/ and the cookies and cache rules set on it, and the
@@ -52,28 +56,23 @@ starts with the layout move, which takes such a file into the new folder again, 
 staying and the older set aside in temportal/.layout-conflicts/plans/, so no plan is lost.
 
 A session in a git worktree has a store of its own, `<worktree>/.claude/p4`, since what a session writes by a
-path from its folder lands there: its plans, its notebook and its saved code, which carry_over copies into the main
-checkout's store at each sweep. Three more things are settled for such a session. p4.json is read from the main
-checkout's store, by hookio.settings_store, since it holds what ezexe turned on for the project, so the cache rules
-and `temportal.compact_at` are the project's in every worktree and none is written into a worktree's store. A cookie
+path from its folder lands there: its plans, which carry_over copies into the main checkout's store at each sweep.
+Three more things are settled for such a session. p4.json is read from the main checkout's store, by
+hookio.settings_store, since it holds the project's settings, so the cache rules and `temportal.compact_at` are the
+project's in every worktree and none is written into a worktree's store. A cookie
 stays in the worktree's own expires.json, where it names the worktree's file, and carry_cookies copies it into the
 main checkout's expires.json with the file it names, marked with the worktree it came from, so the copy there is
 cleared at the same time and not kept for good. And the sweep of a worktree session clears the main checkout's
 store too, after its own, so what was carried there is cleared when it is due though no session runs in the main
 checkout itself.
 
-No lifetime ends with a session. A file that goes when its session goes belongs in that session's scratchpad
-directory, which Claude Code makes for the session and deletes with its transcript, by
-https://code.claude.com/docs/en/claude-directory.md, "Session scratchpad directory": "Scratchpad files last as long as
-the session's transcript".
+No lifetime ends with a session: `set <path> session` is refused.
 
 A file the store's git tracks is removed with its removal staged, so its last version stays in the history, and an
 ignored or untracked file is deleted. The retention sweep stages those removals and no other change, so an edit
 pending elsewhere in the store stays unstaged.
 
 A link under temportal/ is removed as a link: `remove` unlinks it without entering it, so the files it reaches stay.
-Each session's scratchpad directory is Claude Code's own, under the system temp directory, and no lifetime here
-clears it.
 
 The hooks module, register.ts, runs the retention sweep inside Claude Code: at a session's start, on its timer while
 the session runs, and at the session's end.
@@ -122,10 +121,8 @@ import hookio  # noqa: E402 - the hook input and link helpers p4-temportal's scr
 
 EXPIRES = "expires.json"
 NEVER = ("memory",)                     # folders no lifetime ever clears
-NOTEBOOK = p4conf.rel("scratchpad").split("/", 1)[-1]    # the notebook's folder under temportal/
 PLANS = p4conf.PLANS.split("/", 1)[-1]  # the plan files under temportal/, where plansDirectory points Claude Code
-# the categories of plan-planner under that folder: a finished plan, a parked one and a dropped one, which no age
-# clears and no session reads unless ezexe names the file
+# the subfolders of that folder for a sorted plan: a finished one, a parked one and a dropped one, which no age clears
 COMPLETE, TODO, UNPLANNED = "complete", "todo", "unplanned"
 SHELVES = (COMPLETE, TODO, UNPLANNED)
 # a plan sorted as `<stem>.<n>.md`, since a place of a plan already held its title name or the name plan mode gives
@@ -135,11 +132,13 @@ NUMBERED = re.compile(r"(?P<stem>.+)\.[0-9]+\.md", re.I)
 TITLE = re.compile(r"#[ \t]+(?P<title>.*)")    # a plan's title: its first heading line, `# ...`
 TITLE_BYTES = 4096                      # how much of a plan file sorted_name reads to find that line
 TITLE_CHARS = 60                        # the longest a title name's stem may be
-# the notebook, saved code, plans, the finished and parked plans and the cookies, which no cookie clears whole
-WHOLE = (NOTEBOOK, "src", PLANS, *(f"{PLANS}/{shelf}" for shelf in SHELVES), EXPIRES)
+# folders an earlier p4-temportal kept under temportal/ and this one does not: a store that still holds one keeps it,
+# and nothing is cleared in one or under it, by no cookie and by no cache rule
+LEFT = ("notebook", "src")
+# the plans, the sorted plans and the cookies, which no cookie clears whole
+WHOLE = (PLANS, *(f"{PLANS}/{shelf}" for shelf in SHELVES), EXPIRES)
 UNITS = {"m": 60, "h": 3600, "d": 86400, "w": 7 * 86400}
-NO_SESSION = ("no lifetime ends with a session: a file that goes when its session goes belongs in that session's "
-              "scratchpad directory, which Claude Code deletes with its transcript")
+NO_SESSION = "no lifetime ends with a session"
 FRESH_S = 3600                          # a set-aside copy this young came with this start's move: no rule clears it
 NAME = "p4-temportal: "                 # what a line of the sweep starts with, which `now` prints and `tick` leaves off
 LEAST_WAIT_S = 60.0                     # the module's timer never sweeps sooner after a sweep than this
@@ -217,6 +216,11 @@ def never(rel):
     return rel.split("/")[0].lower() in NEVER
 
 
+def left(rel):
+    """True where `rel` is a folder of LEFT or lies under one."""
+    return rel.split("/")[0].lower() in LEFT
+
+
 def read_expires(p4):
     try:
         with open(os.path.join(home(p4), EXPIRES), encoding="utf-8") as f:
@@ -240,23 +244,25 @@ def write_expires(p4, d):
 
 def refusal(p4, path):
     """(rel, None) for a path under temportal/ that may take a cookie, else (rel or None, the reason it may not):
-    outside temportal/, inside memory/, or one of WHOLE. `set` and the retention sweep both
-    ask it, so an entry of expires.json written by hand clears nothing `set` would refuse."""
+    outside temportal/, inside memory/, in or under a folder of LEFT, or one of WHOLE. `set` and the retention sweep
+    both ask it, so an entry of expires.json written by hand clears nothing `set` would refuse."""
     rel = rel_in(p4, path)
     if rel is None:
         return None, f"{path} is not under {home(p4)}"
     if never(rel):
         return rel, f"{rel} is in {rel.split('/')[0]}/, which is never cleared"
+    if left(rel):
+        return rel, f"{rel} is in {rel.split('/')[0]}/, which p4-temportal no longer keeps and never clears"
     if rel.lower() in WHOLE:
-        return rel, (f"{rel} takes no cookie: {NOTEBOOK}/, src/, {PLANS}/, "
-                     + "".join(f"{PLANS}/{shelf}/, " for shelf in SHELVES)[:-2] + f" and {EXPIRES} are never cleared whole")
+        return rel, f"{rel} takes no cookie: it is never cleared whole"
     return rel, None
 
 
 def set_cookie(p4, path, lifetime, now=None):
     """Give `path`, a file or folder under temportal/, an expiry -> (rel, expiry). A relative `path` is read from
     temportal/, and the command line makes it absolute from the working folder first. Raises ValueError for a path
-    outside temportal/, inside memory/, that is one of WHOLE or that does not exist, and for a
+    outside temportal/, inside memory/, in or under a folder of LEFT, that is one of WHOLE or that does not exist,
+    and for a
     lifetime it cannot read."""
     rel, why = refusal(p4, path)
     if why:
@@ -349,7 +355,8 @@ def _prune_empty(d, keep):
 
 
 def sweep_cache(p4, now=None, removed=None):
-    """Clear by each cache rule in the folder its key resolves to under temportal/, and by the rule of
+    """Clear by each cache rule in the folder its key resolves to under temportal/, memory/ and the folders of LEFT
+    apart, and by the rule of
     .layout-conflicts in the folder of that name that _conflicts_dir finds, where _files reads a copy's age from its
     folder too -> [(folder from temportal/, files cleared)]. Each file
     removed is added to `removed` when it is a list."""
@@ -363,7 +370,7 @@ def sweep_cache(p4, now=None, removed=None):
         named = os.path.normpath(key.strip("/")).replace("\\", "/")      # the key as written, no link followed
         if lc in (rel, named):
             places = [(lc, _conflicts_dir(p4), True)]
-        elif rel and not never(rel):
+        elif rel and not never(rel) and not left(rel):
             places = [(rel, os.path.join(home(p4), *rel.split("/")), False)]
         else:
             continue
@@ -458,8 +465,8 @@ def cleanup_days(root, handed=None):
 
 
 def own_rule(p4):
-    """True where temportal.cache holds an entry for plans/, of any shape: the age of the plans is then ezexe's
-    word, and an entry with no limit keeps every plan."""
+    """True where temportal.cache holds an entry for plans/, of any shape: the age of the plans is then that
+    entry's, and an entry with no limit keeps every plan."""
     return any((rel_in(p4, key.strip("/")) or "").lower() == PLANS for key in rules(p4, warn=False))
 
 
@@ -470,9 +477,8 @@ def sweep_plans(p4, days, now=None, removed=None):
     a cache rule's folder is. Each file removed is added to `removed` when it is a list.
 
     Only the files directly in plans/ are cleared by age, which is where plan mode writes them: Claude Code's own
-    cleanup clears "Plan files written during plan mode", by claude-directory.md, "Cleaned up automatically". A plan
-    plan-planner sorted into complete/, todo/ or unplanned/ is kept until ezexe's word moves it, so no age reaches
-    those folders, nor anything else below plans/."""
+    cleanup clears "Plan files written during plan mode", by claude-directory.md, "Cleaned up automatically". No age
+    reaches a plan sorted into complete/, todo/ or unplanned/, nor anything else below plans/."""
     if days is None or own_rule(p4) or rel_in(p4, PLANS) != PLANS:
         return 0
     gone = _clear(os.path.join(home(p4), PLANS), {"max_age_days": days}, time.time() if now is None else now,
@@ -619,9 +625,9 @@ def keep_plans(root, made, edited=()):
     created is copied where the store holds none of its name, and any of the two kinds is copied over the store's
     file of its name where it is the newer, so a resumed session's edit reaches the copy. A file that was only
     edited and that the store holds no copy of is left alone: another project's session may have made it. A plan
-    whose name complete/, todo/ or unplanned/ holds is never copied, since plan-planner sorted it there and only
-    ezexe's word revives it, and nor is one whose title name, by sorted_name, one of them holds, as it is or
-    numbered: plan-planner sorts a plan under that name, and the original here still holds plan mode's."""
+    whose name complete/, todo/ or unplanned/ holds is never copied, so a sorted plan is not copied back beside
+    itself, and nor is one whose title name, by sorted_name, one of them holds, as it is or numbered: a plan is
+    sorted under that name, and the original here still holds plan mode's."""
     p4 = store_of(root)
     target = p4conf.settings_file(root)
     want = p4conf.plans_dir(p4, target)
@@ -645,7 +651,7 @@ def keep_plans(root, made, edited=()):
             continue
         kept = os.path.join(to, name)
         if any(os.path.lexists(os.path.join(to, shelf, name)) for shelf in SHELVES):
-            continue                                    # closed or parked: only ezexe's word brings it back
+            continue                                    # sorted: a name a subfolder holds is never copied back
         titled = sorted_name(path)
         if titled and _shelf_copies(to, titled):
             continue                                    # sorted under its title name, where plan-planner sorts a plan
@@ -666,26 +672,25 @@ def keep_plans(root, made, edited=()):
             f"folder into {p4conf.PLANS}/, where plansDirectory keeps this project's plans from the next session on."]
 
 
-CARRIED = (PLANS, NOTEBOOK, "src")      # what a worktree's store keeps for the project: plans, notebook, saved code
-OUT = ".out"                            # the notebook's own folder of logs and build output, which is not carried
+CARRIED = (PLANS,)                      # what a worktree's store keeps for the project: its plans
 
 
 def carry_over(root):
     """Copy what a session in a git worktree kept for the project into the main checkout's store -> the lines saying
     so. A worktree session's store is `<worktree>/.claude/p4`, since the start hooks take the store from the
     session's root, and a new worktree holds the main checkout's settings file, whose `plansDirectory` is a path
-    from the project root. So its plans, its notebook and its saved code lie in the worktree and go when the
-    worktree is removed. settings-reference.md, `plansDirectory`: Claude Code stores plans in `~/.claude/plans`
-    instead where "the path resolves outside the project root", so the key cannot name the main checkout's folder
-    from a worktree, and the files are carried instead.
+    from the project root. So its plans lie in the worktree and go when the worktree is removed.
+    settings-reference.md, `plansDirectory`: Claude Code stores plans in `~/.claude/plans` instead where "the path
+    resolves outside the project root", so the key cannot name the main checkout's folder from a worktree, and the
+    files are carried instead.
 
     Every sweep carries, the one at a session's start, the timer's and the last one, so a session that is killed has
     lost at most what it wrote since the sweep before. A file is copied where the main checkout's store holds none
-    of its name or an older one, and nothing is ever removed on either side. Links, the notebook's `.out` and a
-    folder's own git are left where they are. Nothing is carried where the main checkout has no store. The cookie
+    of its name or an older one, and nothing but an older copy of a plan that moved is removed, as below. Links and
+    a folder's own git are left where they are. Nothing is carried where the main checkout has no store. The cookie
     of a carried file goes with it, by carry_cookies.
 
-    A plan has four places by plan-planner: the plans folder while it is worked, and its complete/, todo/ and
+    A plan has four places: the plans folder while it is worked, and its complete/, todo/ and
     unplanned/ once sorted. Plan mode gives every plan of one session the same name, so a name alone does not
     tell one plan from the next, and a plan is sorted under its title name, so a worked plan and its sorted copy
     may hold two names. _other_places says which copies in the main checkout's store are this plan's, by name and
@@ -708,7 +713,7 @@ def carry_over(root):
         if p4conf.is_link(top) or not os.path.isdir(top):
             continue
         for folder, dirs, files in os.walk(top):
-            dirs[:] = [d for d in dirs if d not in (OUT, ".git") and not p4conf.is_link(os.path.join(folder, d))]
+            dirs[:] = [d for d in dirs if d != ".git" and not p4conf.is_link(os.path.join(folder, d))]
             for file in files:
                 path = os.path.join(folder, file)
                 kept = os.path.join(there, os.path.relpath(path, here))
@@ -733,8 +738,8 @@ def carry_over(root):
                         moved.append(other)
     said = []
     if carried:
-        said.append(f"carried {carried} file{'s' if carried > 1 else ''} of this worktree's plans, notebook and "
-                    "saved code into the main checkout's store, where they stay when the worktree is removed.")
+        said.append(f"carried {carried} file{'s' if carried > 1 else ''} of this worktree's plans into the main "
+                    "checkout's store, where they stay when the worktree is removed.")
     if moved:
         if _own_repo(store_of(main)):
             _stage_removals(store_of(main), moved)
@@ -846,8 +851,8 @@ def carry_cookies(here, there, root):
     clears the worktree's file by it. Its copy in the main checkout's expires.json clears the carried copy of that
     file at the same time, which would otherwise stay for good once the worktree is removed.
 
-    A cookie is carried where it holds an expiry, names a file or folder of CARRIED outside the notebook's `.out`,
-    and the main checkout's store holds what it names. The entry written there is marked with the worktree's
+    A cookie is carried where it holds an expiry, names a file or folder of CARRIED outside a folder's own git, and
+    the main checkout's store holds what it names. The entry written there is marked with the worktree's
     folder under FROM. An entry the main checkout holds that no worktree marked, or that another worktree marked,
     is somebody else's word and stays as it is. An entry this worktree marked is taken out again where the
     worktree's cookie is gone and its file is still there, which is a cookie `clear` removed. Where the file is
@@ -857,7 +862,7 @@ def carry_cookies(here, there, root):
     changed = 0
     for rel, v in own.items():
         parts = rel.split("/")
-        carried = parts[0] in CARRIED and OUT not in parts and ".git" not in parts
+        carried = parts[0] in CARRIED and ".git" not in parts
         if not carried or not isinstance(v, dict) or "expires" not in v:
             continue
         if not os.path.lexists(os.path.join(home(there), *parts)):
@@ -941,6 +946,8 @@ def listing(p4, now=None, days=None, is_told=False):
     for rel, rule in sorted(rules(p4, warn=False).items()):
         lines.append(f"cache   {rel}/  " + (", ".join(f"{k}={v}" for k, v in rule.items()) if isinstance(rule, dict)
                      else f"not an object, so never applied: {json.dumps(rule)}"))
+        if left(rel_in(p4, rel.strip("/")) or ""):
+            lines[-1] += f", never applied: no cache rule clears under {' or '.join(name + '/' for name in LEFT)}"
     if not own_rule(p4) and days is not None:
         lines.append(f"cache   {PLANS}/  max_age_days={_days(days)}, the {CLEANUP_KEY} at which Claude Code clears "
                      f"a plan in its own folder, since no cache rule names {PLANS}/")

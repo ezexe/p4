@@ -153,13 +153,15 @@ class Gitignore(Base):
             return f.read()
 
     def test_gitignore_missing_seeded_lines_are_appended_under_a_marker(self):
-        old = "# seeded once by p4-recall; your edits win\ntemportal/scratchpad/.out/\n__pycache__/\n*.png\n*.jpg\n" \
+        """The line on the notebook's .out that an earlier copy seeded stays in a store's file as it is, and is seeded
+        no more."""
+        old = "# seeded once by p4-recall; your edits win\ntemportal/notebook/.out/\n__pycache__/\n*.png\n*.jpg\n" \
               "*.zip\n*.gz\n# mine\nbuild/\n"
         got = self.gitignore(old)
         self.assertTrue(got.startswith(old), "what was there is untouched and in its order")
         tail = got[len(old):].splitlines()
         self.assertRegex(tail[0], r"^# seeded by p4-recall \d{4}-\d{2}-\d{2}$")
-        self.assertEqual(tail[1:], ["temportal/notebook/.out/", "temportal/projects/", "temportal/file-history/",
+        self.assertEqual(tail[1:], ["temportal/projects/", "temportal/file-history/",
                                     "temportal/session-env/", "temportal/tasks/", "temportal/debug/",
                                     "temportal/links.json", ".layout.lock", ".settings.lock", "claude-settings.json",
                                     "temportal/claude-code-watch.pending.json*", ".venv/", "*.pyc"])
@@ -171,7 +173,8 @@ class Gitignore(Base):
                              "ezexe's edits win.\n*.wav\ntemportal/links.json\n")
         self.assertIn("\n# seeded by p4-recall ", got)
         self.assertTrue(got.endswith("*.gz\n"))
-        self.assertIn("temportal/notebook/.out/\n", got)
+        self.assertIn("temportal/projects/\n", got)
+        self.assertNotIn("notebook", got)
         self.assertEqual(got.count("temportal/links.json\n"), 1, "a line the file already holds is never appended again")
 
     def test_gitignore_without_marker_is_ezexes(self):

@@ -38,34 +38,14 @@ class Layout(unittest.TestCase):
             d.pop(p4conf.WRITTEN, None)
         return d
 
-    def test_every_setting_scratchpad_reads_has_its_default(self):
-        """Each key temportal's scratchpad.py maps to a constant is in DEFAULTS, at the constant's own value, so a
-        store's p4.json is never told it holds an unknown key."""
-        import ast
-        import re
-        text = (PLUGINS / "p4-temportal" / "hooks" / "scratchpad.py").read_text(encoding="utf-8")
-        tree = ast.parse(text)
-        consts = {t.id: n.value for n in tree.body if isinstance(n, ast.Assign) for t in n.targets
-                  if isinstance(t, ast.Name)}
-        pairs = re.findall(r'"(\w+)": "([A-Z_]+)"', text[text.index('p4conf.configure(globals(), p4, "scratchpad"'):])
-        mapped = dict(pairs[:len(pairs)])
-        self.assertTrue(mapped, "scratchpad.configure maps its keys")
-        for key, const in mapped.items():
-            if const in consts:
-                want = ast.literal_eval(consts[const])
-                have = p4conf.DEFAULTS["scratchpad"][key]
-                self.assertEqual(set(have) if isinstance(want, (set, frozenset)) else have, want, key)
-            else:
-                self.assertIn(key, p4conf.DEFAULTS["scratchpad"], key)
-
-    def test_a_src_at_the_top_moves_under_temportal_at_a_start(self):
-        """A store with src/ at the top, one of its files differing from temportal/src/'s, is moved by a start:
-        the older copy is set aside in temportal/.layout-conflicts/src/ and the move is committed."""
+    def test_a_memory_at_the_top_moves_under_temportal_at_a_start(self):
+        """A store with memory/ at the top, one of its files differing from temportal/memory/'s, is moved by a start:
+        the older copy is set aside in temportal/.layout-conflicts/memory/ and the move is committed."""
         import subprocess
         import time
         git = lambda *a: subprocess.run(["git", "-C", self.p4, *a], capture_output=True, text=True, check=True).stdout
-        top, new = os.path.join(self.p4, "src", "x.md"), p4conf.sub(self.p4, "src", "x.md")
-        other = os.path.join(self.p4, "src", "y.md")
+        top, new = os.path.join(self.p4, "memory", "x.md"), p4conf.sub(self.p4, "memory", "x.md")
+        other = os.path.join(self.p4, "memory", "y.md")
         for f, text, age in ((top, "old", 100), (new, "new", 0), (other, "y", 0)):
             os.makedirs(os.path.dirname(f), exist_ok=True)
             with open(f, "w", encoding="utf-8") as h:
@@ -75,18 +55,18 @@ class Layout(unittest.TestCase):
         git("add", "-A")
         git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "before")
         lines = p4conf.migrate_layout(self.p4)
-        self.assertTrue(any("src" in l for l in lines), lines)
-        self.assertNotIn("src", os.listdir(self.p4))
+        self.assertTrue(any("memory" in l for l in lines), lines)
+        self.assertNotIn("memory", os.listdir(self.p4))
         with open(new, encoding="utf-8") as h:
             self.assertEqual(h.read(), "new")
-        self.assertTrue(os.path.isfile(p4conf.sub(self.p4, "src", "y.md")))
-        aside = os.path.join(self.p4, "temportal", p4conf.LAYOUT_CONFLICTS, "src", "x.md")
+        self.assertTrue(os.path.isfile(p4conf.sub(self.p4, "memory", "y.md")))
+        aside = os.path.join(self.p4, "temportal", p4conf.LAYOUT_CONFLICTS, "memory", "x.md")
         with open(aside, encoding="utf-8") as h:
             self.assertEqual(h.read(), "old")
-        self.assertEqual(git("status", "--porcelain", "--", "src", "temportal/src"), "")
+        self.assertEqual(git("status", "--porcelain", "--", "memory", "temportal/memory"), "")
         self.assertIn("layout", git("log", "-1", "--format=%s"))
 
-    def store(self, places=("src",), n=20):
+    def store(self, places=("memory",), n=20):
         """A git store with `n` tracked files in each earlier place -> a git function on it."""
         import subprocess
         git = lambda *a: subprocess.run(["git", "-C", self.p4, *a], capture_output=True, text=True, check=True).stdout
@@ -97,7 +77,7 @@ class Layout(unittest.TestCase):
                 with open(f, "w", encoding="utf-8") as h:
                     h.write(str(i))
         with open(os.path.join(self.p4, ".gitignore"), "w", encoding="utf-8") as h:
-            h.write("src/*.tmp\n")
+            h.write("memory/*.tmp\n")
         git("init", "-q")
         git("add", "-A")
         git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "before")
@@ -124,12 +104,12 @@ class Layout(unittest.TestCase):
         nothing left to move and still commits it."""
         git = self.store()
         self.cut("_commit_journal")
-        self.assertNotIn("src", os.listdir(self.p4), "the renames were done")
+        self.assertNotIn("memory", os.listdir(self.p4), "the renames were done")
         self.assertNotEqual(git("status", "--porcelain"), "", "and not committed")
         p4conf.migrate_layout(self.p4)
         self.assertEqual(git("status", "--porcelain"), "")
         self.assertIn("layout", git("log", "-1", "--format=%s"))
-        self.assertEqual(len(git("ls-files", "temportal/src").split()), 20)
+        self.assertEqual(len(git("ls-files", "temportal/memory").split()), 20)
         self.assertFalse(os.path.exists(p4conf._pending_path(self.p4)))
 
     def test_a_commit_that_returns_without_committing_keeps_the_record(self):
@@ -156,30 +136,30 @@ class Layout(unittest.TestCase):
         rewrite, between the cut start and the next, stay uncommitted."""
         git = self.store()
         self.cut("_commit_journal")
-        moved = p4conf.sub(self.p4, "src", "a3.md")
+        moved = p4conf.sub(self.p4, "memory", "a3.md")
         with open(moved, "w", encoding="utf-8") as h:
             h.write("edited after the move")
         with open(os.path.join(self.p4, ".gitignore"), "a", encoding="utf-8") as h:
             h.write("edited.tmp\n")
         p4conf.migrate_layout(self.p4)
         self.assertIn("layout", git("log", "-1", "--format=%s"))
-        self.assertEqual(git("show", "HEAD:temportal/src/a3.md"), "3")
-        self.assertEqual(git("show", "HEAD:.gitignore"), "temportal/src/*.tmp\n")
-        self.assertEqual(sorted(git("status", "--porcelain").split()), [".gitignore", "M", "M", "temportal/src/a3.md"])
+        self.assertEqual(git("show", "HEAD:temportal/memory/a3.md"), "3")
+        self.assertEqual(git("show", "HEAD:.gitignore"), "temportal/memory/*.tmp\n")
+        self.assertEqual(sorted(git("status", "--porcelain").split()), [".gitignore", "M", "M", "temportal/memory/a3.md"])
 
     def test_a_start_cut_in_its_renames_is_finished_and_committed_at_the_next(self):
-        git = self.store(places=("src", "memory"))
+        git = self.store(places=("memory", "temportal/plans"))
         self.cut("_move", at=2)
         self.assertNotIn("memory", os.listdir(self.p4), "the first place moved")
-        self.assertIn("src", os.listdir(self.p4), "the second not")
+        self.assertIn("plans", os.listdir(os.path.join(self.p4, "temportal")), "the second not")
         p4conf.migrate_layout(self.p4)
         self.assertEqual(git("status", "--porcelain"), "")
-        self.assertEqual(len(git("ls-files", "temportal/src", "temportal/memory").split()), 40)
-        self.assertEqual(git("ls-files", "src", "memory"), "")
+        self.assertEqual(len(git("ls-files", "temportal/plan-planner", "temportal/memory").split()), 40)
+        self.assertEqual(git("ls-files", "memory", "temportal/plans"), "")
 
     def test_a_failed_ignore_check_commits_no_untracked_file_and_keeps_the_record(self):
         git = self.store()
-        with open(os.path.join(self.p4, "src", "cache.bin"), "w", encoding="utf-8") as h:
+        with open(os.path.join(self.p4, "memory", "cache.bin"), "w", encoding="utf-8") as h:
             h.write("never tracked")
         real = p4conf.subprocess.run
 
@@ -195,23 +175,23 @@ class Layout(unittest.TestCase):
         self.assertTrue(os.path.isfile(p4conf._pending_path(self.p4)))
         self.assertNotIn("layout", git("log", "-1", "--format=%s"))
         p4conf.migrate_layout(self.p4)
-        self.assertIn("temportal/src/cache.bin", git("ls-files", "temportal/src").split())
+        self.assertIn("temportal/memory/cache.bin", git("ls-files", "temportal/memory").split())
 
     def test_an_edit_to_gitignore_before_the_start_stays_out_of_the_layout_commit(self):
         git = self.store()
         with open(os.path.join(self.p4, ".gitignore"), "a", encoding="utf-8") as h:
             h.write("mine.tmp" + chr(10))
         p4conf.migrate_layout(self.p4)
-        self.assertEqual(git("show", "HEAD:.gitignore"), "temportal/src/*.tmp" + chr(10))
+        self.assertEqual(git("show", "HEAD:.gitignore"), "temportal/memory/*.tmp" + chr(10))
         self.assertEqual(git("status", "--porcelain"), " M .gitignore" + chr(10))
         with open(os.path.join(self.p4, ".gitignore"), encoding="utf-8") as h:
-            self.assertEqual(h.read(), "temportal/src/*.tmp" + chr(10) + "mine.tmp" + chr(10))
+            self.assertEqual(h.read(), "temportal/memory/*.tmp" + chr(10) + "mine.tmp" + chr(10))
 
     def test_a_record_with_a_half_written_last_line_is_still_committed(self):
         git = self.store()
         self.cut("_commit_journal")
         with open(p4conf._pending_path(self.p4), "a", encoding="utf-8") as h:
-            h.write('{"m": ["src/a1')
+            h.write('{"m": ["memory/a1')
         p4conf.migrate_layout(self.p4)
         self.assertFalse(os.path.exists(p4conf._pending_path(self.p4)))
         self.assertEqual(git("status", "--porcelain"), "")
@@ -231,59 +211,7 @@ class Layout(unittest.TestCase):
         self.cut("_commit_journal")
         p4conf.migrate_layout(wt)
         self.assertEqual(git("status", "--porcelain"), "")
-        self.assertEqual(len(git("ls-files", "temportal/src").split()), 20)
-
-    def test_the_notebook_moves_out_of_temportal_scratchpad(self):
-        """B8 of ezexe/p4#131: the notebook's place is temportal/notebook, so a store's temportal/scratchpad moves there
-        at its next start, its .gitignore line follows, and the cache rule a load wrote follows the new key."""
-        old = os.path.join(self.p4, "temportal", "scratchpad", "plan.md")
-        os.makedirs(os.path.dirname(old))
-        Path(old).write_text("the plan\n", encoding="utf-8")
-        Path(self.p4, ".gitignore").write_text("temportal/scratchpad/.out/\n", encoding="utf-8")
-        d = json.loads(json.dumps(p4conf.DEFAULTS))
-        old_cache = {"scratchpad/.out": {"max_age_days": 14, "max_mb": 500}, ".layout-conflicts": {"max_age_days": 30}}
-        d["temportal"]["cache"] = old_cache
-        d[p4conf.WRITTEN] = {"temportal.cache": {"v": old_cache, "gen": 2}}
-        with open(p4conf.path(self.p4), "w", encoding="utf-8") as f:
-            json.dump(d, f)
-        p4conf.migrate_layout(self.p4, commit=False)
-        self.assertEqual(Path(self.p4, "temportal", "notebook", "plan.md").read_text(encoding="utf-8"), "the plan\n")
-        self.assertFalse(os.path.exists(os.path.join(self.p4, "temportal", "scratchpad")))
-        self.assertEqual(Path(self.p4, ".gitignore").read_text(encoding="utf-8"), "temportal/notebook/.out/\n")
-        self.assertEqual(p4conf.rel("scratchpad"), "temportal/notebook")
-        cache = p4conf.load(self.p4)["temportal"]["cache"]
-        self.assertIn("notebook/.out", cache)
-        self.assertNotIn("scratchpad/.out", cache)
-
-    def test_the_notebook_move_sets_aside_an_ignored_file_and_carries_its_lifetimes(self):
-        """An ignored file of the same name in both places is set aside, never deleted; the cookies and cache rules set
-        on scratchpad/ paths are set on notebook/ ones; temportal/'s own set-aside folder stays where it is."""
-        import subprocess
-        subprocess.run(["git", "-C", self.p4, "init", "-q"], capture_output=True)
-        Path(self.p4, ".gitignore").write_text("*.log\n", encoding="utf-8")
-        old = os.path.join(self.p4, "temportal", "scratchpad")
-        new = os.path.join(self.p4, "temportal", "notebook")
-        for d, text, when in ((old, "the old log\n", 1000000), (new, "the new log\n", 2000000)):
-            os.makedirs(d, exist_ok=True)
-            Path(d, "run.log").write_text(text, encoding="utf-8")
-            os.utime(os.path.join(d, "run.log"), (when, when))
-        Path(old, "plan.md").write_text("the plan\n", encoding="utf-8")
-        kept = os.path.join(self.p4, "temportal", p4conf.LAYOUT_CONFLICTS, "memory", "x.md")
-        os.makedirs(os.path.dirname(kept))
-        Path(kept).write_text("set aside before\n", encoding="utf-8")
-        Path(self.p4, "temportal", "expires.json").write_text(json.dumps({"scratchpad/plan.md": "2030-01-01"}),
-                                                               encoding="utf-8")
-        with open(p4conf.path(self.p4), "w", encoding="utf-8") as f:
-            json.dump({"temportal": {"cache": {"scratchpad/big": {"max_mb": 10}}}}, f)
-        p4conf.migrate_layout(self.p4, commit=False)
-        self.assertEqual(Path(new, "run.log").read_text(encoding="utf-8"), "the new log\n", "the newer stays")
-        aside = [os.path.join(d, n) for d, _, ns in os.walk(os.path.join(self.p4, "temportal",
-                                                                          p4conf.LAYOUT_CONFLICTS)) for n in ns]
-        self.assertTrue([a for a in aside if Path(a).read_text(encoding="utf-8") == "the old log\n"], aside)
-        self.assertTrue(os.path.isfile(kept), "temportal's own set-aside folder stays in temportal/")
-        self.assertEqual(json.loads(Path(self.p4, "temportal", "expires.json").read_text(encoding="utf-8")),
-                         {"notebook/plan.md": "2030-01-01"})
-        self.assertIn("notebook/big", p4conf.load(self.p4)["temportal"]["cache"])
+        self.assertEqual(len(git("ls-files", "temportal/memory").split()), 20)
 
     def test_a_held_layout_lock_is_given_up_within_a_hook_timeout(self):
         import time
@@ -293,16 +221,32 @@ class Layout(unittest.TestCase):
         self.assertFalse(p4conf._take(lock))
         self.assertLess(time.monotonic() - t, 10, "recall gives up the lock within its own 10-second hook timeout")
 
-    def test_configure_sets_only_values_that_differ_from_the_default(self):
-        with open(p4conf.path(self.p4), "w", encoding="utf-8") as f:
-            json.dump({"scratchpad": {"repo_uses_max": 9, "ignorable_ext": ["log"]}}, f)
-        g = {"REPO_USES_MAX": 5, "REPO_USES_LINES": 3}
-        p4conf.configure(g, self.p4, "scratchpad", {"repo_uses_max": "REPO_USES_MAX", "repo_uses_lines": "REPO_USES_LINES"})
-        self.assertEqual(g, {"REPO_USES_MAX": 9, "REPO_USES_LINES": 3},
-                         "repo_uses_lines at its default leaves the patched 3")
-        g = {"IGNORABLE_EXT": {"log", "tmp"}}
-        p4conf.configure(g, self.p4, "scratchpad", {"ignorable_ext": "IGNORABLE_EXT"})
-        self.assertEqual(g["IGNORABLE_EXT"], {"log"})
+    def test_the_notebook_and_saved_code_of_an_earlier_store_stay_where_they_are(self):
+        """A store an earlier copy kept a notebook and saved code in: the layout move takes memory/ from the top and
+        temportal/plans, and leaves every notebook and src folder, at the top and in temportal/, with each file and
+        each .gitignore line that names one."""
+        left = ["scratchpad/a.md", "src/b.py", "temportal/scratchpad/c.md", "temportal/notebook/d.md",
+                "temportal/notebook/.out/run.log", "temportal/src/e.py"]
+        moved = {"memory/m.md": "temportal/memory/m.md", "temportal/plans/p.md": "temportal/plan-planner/p.md"}
+        for rel in [*left, *moved]:
+            f = Path(self.p4, rel)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(rel, encoding="utf-8")
+        ignore = "temportal/notebook/.out/\ntemportal/scratchpad/.out/\nsrc/*.tmp\nscratchpad/x\n"
+        Path(self.p4, ".gitignore").write_text(ignore, encoding="utf-8")
+        before = {rel: os.path.getmtime(os.path.join(self.p4, rel)) for rel in left}
+        lines = p4conf.migrate_layout(self.p4, commit=False)
+        self.assertEqual(len(lines), 2, lines)
+        self.assertFalse(any("notebook" in l or "scratchpad" in l or "src" in l for l in lines), lines)
+        for rel in left:
+            self.assertEqual(Path(self.p4, rel).read_text(encoding="utf-8"), rel)
+            self.assertEqual(os.path.getmtime(os.path.join(self.p4, rel)), before[rel], rel)
+        for old, new in moved.items():
+            self.assertFalse(os.path.exists(os.path.join(self.p4, old)), old)
+            self.assertEqual(Path(self.p4, new).read_text(encoding="utf-8"), old)
+        self.assertEqual(Path(self.p4, ".gitignore").read_text(encoding="utf-8"), ignore)
+        self.assertEqual(p4conf.migrate_layout(self.p4, commit=False), [], "and nothing is left to move")
+
 
 
 def _git(cwd, *args):
@@ -612,12 +556,12 @@ class ClaudeSettings(unittest.TestCase):
     def test_set_key_keeps_every_other_setting_and_a_later_load_never_moves_it(self):
         p4 = os.path.join(self.project, ".claude", "p4")
         os.makedirs(p4)
-        p4conf.set_key(p4, "scratchpad.repo_uses_max", 5)
-        p4conf.set_key(p4, "scratchpad.asks", True)
+        p4conf.set_key(p4, "temportal.cache", {"x": {"max_age_days": 5}})
+        p4conf.set_key(p4, "temportal.compact_at", 50)
         for _ in range(2):
             got = p4conf.load(p4)
-        self.assertIs(got["scratchpad"]["asks"], True)
-        self.assertEqual(got["scratchpad"]["repo_uses_max"], 5)
+        self.assertEqual(got["temportal"]["compact_at"], 50)
+        self.assertEqual(got["temportal"]["cache"]["x"], {"max_age_days": 5})
 
     def test_the_users_autoMemoryEnabled_is_never_touched(self):
         """autoMemoryEnabled is ezexe's switch: a local `false` stays after two checks and the record never names it,
@@ -1049,7 +993,7 @@ class Watcher(unittest.TestCase):
             p4conf.watch(self.project, {"source": "startup", "hook_event_name": "SessionStart"})
             with open(local, encoding="utf-8") as f:
                 self.assertNotIn("env", json.load(f), "every setting at its default: no variable")
-            _write(p4conf.path(p4), {"scratchpad": {"repo_uses_max": 5}})
+            _write(p4conf.path(p4), cache(5))
             p4conf.watch(self.project, {"source": "startup", "hook_event_name": "SessionStart"})
             with open(local, encoding="utf-8") as f:
                 self.assertNotIn("env", json.load(f))
@@ -1083,7 +1027,7 @@ class WatcherFiles(unittest.TestCase):
             os.environ.pop("CLAUDE_PROJECT_DIR", None)
             p4conf.watch(main, start)
             p4conf.watch(wt, start)
-            _write(p4conf.path(p4), {"scratchpad": {"repo_uses_max": 5}})
+            _write(p4conf.path(p4), cache(5))
             for project in (main, wt):
                 p4conf.watch(project, start)
                 got = json.loads(Path(project, ".claude", "settings.local.json").read_text(encoding="utf-8"))
@@ -1111,9 +1055,27 @@ LEFT_TO_THE_APP = ("disableAllHooks", "disableSkillShellExecution")
 WRITTEN_BESIDE_IT = {"autoMemoryDirectory": {"plansDirectory": PLANS}}
 
 
+VAR = "P4_TEMPORTAL_CACHE"                 # the variable of temportal.cache, the one setting DEFAULTS holds
+
+
+def cache(days):
+    """A p4.json whose temportal.cache holds a rule of `days` on the folder x."""
+    return {"temportal": {"cache": {"x": {"max_age_days": days}}}}
+
+
+def var(days):
+    """The text of VAR for that rule."""
+    return json.dumps(cache(days)["temportal"]["cache"])
+
+
+def held(p4, **how):
+    """The days of the rule on x as load answers them, None where no rule on x holds."""
+    return p4conf.load(p4, **how)["temportal"]["cache"].get("x", {}).get("max_age_days")
+
+
 class SettingsVariables(unittest.TestCase):
-    """Every p4 setting a project changes from its default is a P4_* variable under `env` of the project's local
-    settings file, read ahead of p4.json."""
+    """A P4_* variable a person set is read ahead of p4.json, and one an earlier keeper wrote under `env` of the
+    project's local settings file is taken out and passed over."""
 
     setUp = ClaudeSettings.setUp
     local = ClaudeSettings.local
@@ -1150,17 +1112,17 @@ class SettingsVariables(unittest.TestCase):
         older switch that shares a name means what its setting means."""
         import re
         keys = p4conf.env_keys()
-        leaves = {k for k, _v in p4conf._leaves(p4conf.DEFAULTS)} - set(p4conf.ENV_SKIP)
-        self.assertEqual(set(keys) - set(p4conf.ENV_SET_ONLY), leaves)
+        leaves = {k for k, _v in p4conf._leaves(p4conf.DEFAULTS)}
+        self.assertEqual(set(keys), leaves)
         names = [p4conf.env_name(k) for k in keys]
+        self.assertEqual(names, [VAR])
         self.assertEqual(len(names), len(set(names)), "two settings share a name")
         self.assertTrue(all(re.fullmatch(r"P4_[A-Z0-9_]+", n) for n in names), names)
         older = set()
         for path in PLUGINS.rglob("*.py"):
             if path.name != "p4conf.py" and not path.name.startswith("test_"):
                 older |= set(re.findall(r"P4_[A-Z0-9_]+", path.read_text(encoding="utf-8", errors="replace")))
-        self.assertEqual(older & set(names), {"P4_SCRATCHPAD_ASKS"})
-        self.assertEqual(set(p4conf.ENV_SET_ONLY), set(), "p4-temportal reads no key only when it is set, as a variable")
+        self.assertEqual(older & set(names), set())
 
     def test_a_variable_wins_over_p4_json_and_a_bad_one_falls_back_to_it(self):
         """A variable that fits its key wins over p4.json; an empty one is unset; one that does not fit is passed
@@ -1169,80 +1131,64 @@ class SettingsVariables(unittest.TestCase):
         import contextlib
         import io
         from unittest import mock
-        p4 = self.store({"scratchpad": {"repo_uses_max": 5}})
-        cases = [("7", 7), ("", 5), ("deep", 5), ("1.5", 5), ("true", 5)]
+        p4 = self.store(cache(5))
+        cases = [(var(7), 7), ("", 5), ("deep", 5), ("1.5", 5), ("true", 5), ('{"x": 7}', 5)]
         for text, want in cases:
             err = io.StringIO()
-            with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_MAX": text}), contextlib.redirect_stderr(err):
-                self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], want, f"P4_SCRATCHPAD_REPO_USES_MAX={text!r}")
+            with mock.patch.dict(os.environ, {VAR: text}), contextlib.redirect_stderr(err):
+                self.assertEqual(held(p4), want, f"{VAR}={text!r}")
             self.assertEqual(bool(err.getvalue()), want == 5 and text != "", err.getvalue())
-        with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_LINES": "30",
-                                          "P4_SCRATCHPAD_ASKS": "yes",
-                                          "P4_TEMPORTAL_CACHE": '{"x": {"max_age_days": 1}}'}):
+        with mock.patch.dict(os.environ, {VAR: var(1)}):
             got = p4conf.load(p4, warn=False)
-        self.assertEqual(got["scratchpad"]["repo_uses_lines"], 30)
-        self.assertIs(got["scratchpad"]["asks"], False, "yes is no bool: the default")
         self.assertEqual(got["temportal"]["cache"],
                          {**p4conf.DEFAULTS["temportal"]["cache"], "x": {"max_age_days": 1}})
         with open(p4conf.path(p4), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["scratchpad"]["repo_uses_max"], 5, "p4.json keeps its own value")
-        with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_MAX": "7"}):
-            self.assertEqual(p4conf.load(p4, env=False)["scratchpad"]["repo_uses_max"], 5)
-
-    def test_a_constant_a_variable_set_goes_back_once_the_variable_is_gone(self):
-        """A process that runs hooks in turn keeps its module globals: configure puts back a constant a variable
-        set, so the next run without the variable gets the code's own value, as scratchpad.py's ASKS does."""
-        from unittest import mock
-        p4 = self.store({})
-        g = {"ASKS": False, "REPO_USES_MAX": 200}
-        names = {"asks": "ASKS", "repo_uses_max": "REPO_USES_MAX"}
-        with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_ASKS": "1", "P4_SCRATCHPAD_REPO_USES_MAX": "9"}):
-            p4conf.configure(g, p4, "scratchpad", names)
-        self.assertEqual((g["ASKS"], g["REPO_USES_MAX"]), (True, 9))
-        p4conf.configure(g, p4, "scratchpad", names)
-        self.assertEqual((g["ASKS"], g["REPO_USES_MAX"]), (False, 200))
+            self.assertEqual(json.load(f)["temportal"]["cache"]["x"], {"max_age_days": 5},
+                             "p4.json keeps its own value")
+        with mock.patch.dict(os.environ, {VAR: var(7)}):
+            self.assertEqual(held(p4, env=False), 5)
 
     def test_a_changed_setting_writes_no_variable_and_the_entry_a_keeper_wrote_goes(self):
         """A setting p4.json changes writes no variable, and each P4_* entry a keeper before 17 wrote goes at the
         next start: its text is kept in p4past, its key in hand, and the record holds keeper 17."""
         from unittest import mock
-        p4 = self.store({"scratchpad": {"repo_uses_max": 5}})
-        self.legacy(p4, P4_SCRATCHPAD_REPO_USES_MAX="5")
+        p4 = self.store(cache(5))
+        self.legacy(p4, **{VAR: var(5)})
         p4conf.keep_settings(self.project)
         self.assertNotIn("env", self.read(self.local()))
         rec = json.loads(Path(self.record()).read_text(encoding="utf-8"))
         local = os.path.abspath(self.local()).replace("\\", "/")
-        self.assertEqual(rec["p4past"][local], {"P4_SCRATCHPAD_REPO_USES_MAX": ["5"]})
-        self.assertIn("env.P4_SCRATCHPAD_REPO_USES_MAX", rec["hand"][local])
+        self.assertEqual(rec["p4past"][local], {VAR: [var(5)]})
+        self.assertIn("env." + VAR, rec["hand"][local])
         self.assertEqual(rec["kept"][local], {"keeper": p4conf.KEEPER})
-        self.assertNotIn("env.P4_SCRATCHPAD_REPO_USES_MAX", rec.get("files", {}).get(local, {}))
-        with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_MAX": "5"}):
-            self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], 5, "p4's text is passed over, p4.json's 5 holds")
-            _write(p4conf.path(p4), {"scratchpad": {"repo_uses_max": 7}})
-            self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], 7, "still passed over where the environment holds it")
+        self.assertNotIn("env." + VAR, rec.get("files", {}).get(local, {}))
+        with mock.patch.dict(os.environ, {VAR: var(5)}):
+            self.assertEqual(held(p4), 5, "p4's text is passed over, p4.json's 5 holds")
+            _write(p4conf.path(p4), cache(7))
+            self.assertEqual(held(p4), 7, "still passed over where the environment holds it")
         p4conf.keep_settings(self.project)
         self.assertNotIn("env", self.read(self.local()), "a setting changed in p4.json writes no entry")
 
     def test_a_keeper_of_16_run_after_this_one_writes_no_entry_back(self):
         """A session of the version before writes by its _keep_key, which finds the key in hand: the entry this
         keeper took out stays out."""
-        p4 = self.store({"scratchpad": {"repo_uses_max": 5}})
-        self.legacy(p4, P4_SCRATCHPAD_REPO_USES_MAX="5")
+        p4 = self.store(cache(5))
+        self.legacy(p4, **{VAR: var(5)})
         p4conf.keep_settings(self.project)
         rec = json.loads(Path(self.record()).read_text(encoding="utf-8"))
         local = os.path.abspath(self.local()).replace("\\", "/")
         data, owned, gone = self.read(self.local()), {}, list(rec["hand"][local])
         new = json.loads(json.dumps(data))
-        p4conf._keep_key(p4, self.project, new, "env.P4_SCRATCHPAD_REPO_USES_MAX", "5", owned, gone, False)
+        p4conf._keep_key(p4, self.project, new, "env." + VAR, "5", owned, gone, False)
         self.assertEqual(new, data, "the key is in hand: nothing is written")
     def test_ezexes_own_keys_and_variables_stay_untouched(self):
         """enabledPlugins, autoMemoryEnabled, every permission key, ezexe's own variables and a P4_* variable set by
         hand are left as they are, and the record never names them."""
-        self.store({"scratchpad": {"repo_uses_max": 5, "repo_uses_lines": 6, "repo_uses_min_name": 4}})
+        self.store(cache(5))
         mine = {"enabledPlugins": {"p4-temportal@p4-marketplace": False}, "autoMemoryEnabled": False,
                 "permissions": {"allow": ["Bash(npm test)"], "ask": ["Bash(git push *)"], "deny": ["Read(./.env)"],
                                 "defaultMode": "acceptEdits", "additionalDirectories": ["D:/x"]},
-                "env": {"FOO": "1", "P4_SCRATCHPAD_REPO_USES_LINES": "4"}}
+                "env": {"FOO": "1", VAR: var(4)}}
         _write(self.local(), mine)
         for _ in range(2):
             p4conf.keep_settings(self.project, platform="win32")
@@ -1252,7 +1198,7 @@ class SettingsVariables(unittest.TestCase):
         self.assertEqual(got["permissions"], mine["permissions"])
         self.assertEqual(got["env"], mine["env"], "no entry of p4's is added")
         rec = json.dumps(json.loads(Path(self.record()).read_text(encoding="utf-8"))["files"])
-        for k in ("enabledPlugins", "autoMemoryEnabled", "FOO", "P4_SCRATCHPAD_REPO_USES_LINES", "defaultMode", "deny"):
+        for k in ("enabledPlugins", "autoMemoryEnabled", "FOO", VAR, "defaultMode", "deny"):
             self.assertNotIn(k, rec)
     def reference(self):
         kept = {}
@@ -1274,7 +1220,7 @@ class SettingsVariables(unittest.TestCase):
         self.assertEqual(got, self.reference())
         self.assertEqual(list(got), list(self.reference()))
         self.store({"claude": {"attribution.commit": REFERENCE["attribution"]["commit"]},
-                    "scratchpad": {"repo_uses_max": 5}})
+                    **cache(5)})
         p4conf.keep_settings(self.project, platform="win32")
         self.assertEqual(self.read(self.local()), self.reference())
     def test_the_keeper_never_writes_the_two_defaults(self):
@@ -1301,29 +1247,29 @@ class SettingsVariables(unittest.TestCase):
         p4.json reaches the next hook while a session still holds the entry for the old value; a variable a person
         set wins."""
         from unittest import mock
-        p4 = self.store({"scratchpad": {"repo_uses_max": 5}})
-        self.legacy(p4, P4_SCRATCHPAD_REPO_USES_MAX="5")
-        with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_MAX": "5"}):
-            _write(p4conf.path(p4), {"scratchpad": {"repo_uses_max": 7}})
-            self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], 7, "edited, the keeper not run yet")
+        p4 = self.store(cache(5))
+        self.legacy(p4, **{VAR: var(5)})
+        with mock.patch.dict(os.environ, {VAR: var(5)}):
+            _write(p4conf.path(p4), cache(7))
+            self.assertEqual(held(p4), 7, "edited, the keeper not run yet")
             p4conf.keep_settings(self.project)
             self.assertNotIn("env", self.read(self.local()))
-            self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], 7, "the session still holds p4's old 5")
+            self.assertEqual(held(p4), 7, "the session still holds p4's old 5")
             _write(p4conf.path(p4), {})
-            self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], 200, "removed, and still held by the session")
-        with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_MAX": "9"}):
-            self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], 9, "a person's value wins")
+            self.assertIsNone(held(p4), "removed, and still held by the session")
+        with mock.patch.dict(os.environ, {VAR: var(9)}):
+            self.assertEqual(held(p4), 9, "a person's value wins")
     def test_an_entry_a_person_wrote_with_p4s_value_is_never_taken_or_removed(self):
         """A P4_* entry a person wrote, holding p4's value or another, is never recorded as p4's and never taken
         out; a setting changed in p4.json writes no entry."""
-        self.store({"scratchpad": {"repo_uses_max": 5}})
-        _write(self.local(), {"env": {"P4_SCRATCHPAD_REPO_USES_MAX": "5", "P4_SCRATCHPAD_REPO_USES_MIN_NAME": "9"}})
+        self.store(cache(5))
+        _write(self.local(), {"env": {VAR: var(5), "P4_ANOTHER": "9"}})
         p4conf.keep_settings(self.project)
         owned = json.loads(Path(self.record()).read_text(encoding="utf-8")).get("files") or {}
-        self.assertNotIn("P4_SCRATCHPAD_REPO_USES_MAX", json.dumps(owned))
+        self.assertNotIn(VAR, json.dumps(owned))
         self.store({})
         p4conf.keep_settings(self.project)
-        self.assertEqual(self.read(self.local())["env"], {"P4_SCRATCHPAD_REPO_USES_MAX": "5", "P4_SCRATCHPAD_REPO_USES_MIN_NAME": "9"})
+        self.assertEqual(self.read(self.local())["env"], {VAR: var(5), "P4_ANOTHER": "9"})
     def test_a_value_is_checked_as_its_reader_takes_it(self):
         """Each variable is checked against what its reader takes, items included; temportal.cache merges over the
         default rules as p4.json does; and a value that cannot be read at all falls back, never raising."""
@@ -1331,70 +1277,53 @@ class SettingsVariables(unittest.TestCase):
         import io
         from unittest import mock
         p4 = self.store({})
-        bad = {"P4_SCRATCHPAD_IGNORABLE_EXT": "[1,2]",
-               "P4_SCRATCHPAD_REPO_USES_LINES": '"high"', "P4_SCRATCHPAD_ASKS": "loud",
-               "P4_SCRATCHPAD_TMP": "all", "P4_SCRATCHPAD_REPO_USES_MAX": "[" * 20000,
-               "P4_TEMPORTAL_CACHE": '{"x": {"max_age_days": "a"}}'}
+        bad = ["[1,2]", '"high"', "loud", '{"x": 5}', '{"x": {"max_age_days": "a"}}', '{"x": {"max_age_days": true}}',
+               "[" * 20000]
         plain = json.dumps(p4conf.load(p4, write=False, env=False), sort_keys=True)
-        for name, text in bad.items():
-            with mock.patch.dict(os.environ, {name: text}), contextlib.redirect_stderr(io.StringIO()):
+        for text in bad:
+            with mock.patch.dict(os.environ, {VAR: text}), contextlib.redirect_stderr(io.StringIO()):
                 got = p4conf.load(p4, write=False)
-            self.assertEqual(json.dumps(got, sort_keys=True), plain, name)
-        with mock.patch.dict(os.environ, {"P4_TEMPORTAL_CACHE": '{"x": {"max_age_days": 1}}',
-                                          "P4_SCRATCHPAD_REPO_USES_LINES": "7"}):
+            self.assertEqual(json.dumps(got, sort_keys=True), plain, text[:40])
+        with mock.patch.dict(os.environ, {VAR: var(1)}):
             got = p4conf.load(p4, write=False)
         self.assertEqual(got["temportal"]["cache"],
                          {**p4conf.DEFAULTS["temportal"]["cache"], "x": {"max_age_days": 1}})
-        self.assertEqual(got["scratchpad"]["repo_uses_lines"], 7)
 
-    def test_the_raw_readers_read_a_variable_as_p4conf_does(self):
-        """scratchpad's asks read a person's variable as load does: 1, 0, true and false alike."""
-        from unittest import mock
-        hooks = str(PLUGINS / "p4-temportal" / "hooks")
-        sys.path.insert(0, hooks)
-        try:
-            import scratchpad
-            for text, want in (("true", True), ("1", True), ("false", False), ("0", False)):
-                with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_ASKS": text}):
-                    scratchpad.configure({}, write=False, root=self.project)
-                    self.assertIs(scratchpad.asks_on(), want, text)
-        finally:
-            sys.path.remove(hooks)
     def test_a_variable_set_elsewhere_is_read_and_no_entry_is_written(self):
         """A variable set in the shell or in a settings file wins over p4.json, and the keeper writes no entry of its
         own beside it."""
         from unittest import mock
-        p4 = self.store({"scratchpad": {"repo_uses_max": 5, "repo_uses_lines": 4, "repo_uses_min_name": 4}})
-        _write(os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "settings.json"), {"env": {"P4_SCRATCHPAD_REPO_USES_LINES": "6"}})
-        with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_MAX": "8"}):
+        p4 = self.store(cache(5))
+        _write(os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "settings.json"), {"env": {VAR: var(6)}})
+        with mock.patch.dict(os.environ, {VAR: var(8)}):
             p4conf.keep_settings(self.project)
             self.assertNotIn("env", self.read(self.local()))
-            self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], 8, "the shell's value holds")
+            self.assertEqual(held(p4), 8, "the shell's value holds")
     def test_a_text_a_person_changed_or_deleted_mid_session_stays_p4s(self):
         """An entry a keeper wrote that a person then changes leaves the record and stays in the file as the
         person's; the text p4 wrote is still passed over, and the person's own text wins."""
         from unittest import mock
-        p4 = self.store({"scratchpad": {"repo_uses_max": 7}})
-        self.legacy(p4, P4_SCRATCHPAD_REPO_USES_MAX="5")
+        p4 = self.store(cache(7))
+        self.legacy(p4, **{VAR: var(5)})
         d = self.read(self.local())
-        d["env"]["P4_SCRATCHPAD_REPO_USES_MAX"] = "6"
+        d["env"][VAR] = var(6)
         _write(self.local(), d)
         p4conf.keep_settings(self.project)
-        self.assertEqual(self.read(self.local())["env"], {"P4_SCRATCHPAD_REPO_USES_MAX": "6"}, "a person's: left as it is")
-        with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_MAX": "5"}):
-            self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], 7)
-        with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_MAX": "6"}):
-            self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], 6, "the person's own text wins")
+        self.assertEqual(self.read(self.local())["env"], {VAR: var(6)}, "a person's: left as it is")
+        with mock.patch.dict(os.environ, {VAR: var(5)}):
+            self.assertEqual(held(p4), 7)
+        with mock.patch.dict(os.environ, {VAR: var(6)}):
+            self.assertEqual(held(p4), 6, "the person's own text wins")
     def test_a_malformed_record_falls_back_to_p4_json(self):
         """A record edited by hand into another shape never makes a load or a keep raise: no variable can then be
         told from p4's own, so p4.json alone holds."""
         from unittest import mock
-        p4 = self.store({"scratchpad": {"repo_uses_max": 5}})
-        for rec in ('{"files": "x"}', '{"files": {"f": {"env.P4_SCRATCHPAD_REPO_USES_MAX": {"v": [1]}}}}',
-                    '{"files": {"f": []}}', '{"p4past": {"f": {"P4_SCRATCHPAD_REPO_USES_MAX": "5"}}}', "[1]", "{not json"):
+        p4 = self.store(cache(5))
+        for rec in ('{"files": "x"}', '{"files": {"f": {"env." + VAR: {"v": [1]}}}}',
+                    '{"files": {"f": []}}', '{"p4past": {"f": {VAR: var(5)}}}', "[1]", "{not json"):
             _write(self.record(), rec)
-            with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_MAX": "9"}):
-                self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], 5, rec)
+            with mock.patch.dict(os.environ, {VAR: var(9)}):
+                self.assertEqual(held(p4), 5, rec)
                 p4conf.keep_settings(self.project)
 
     def test_a_record_part_of_any_other_shape_never_stops_the_keeper_or_the_watcher(self):
@@ -1442,15 +1371,15 @@ class SettingsVariables(unittest.TestCase):
         """While the record is malformed no variable can be told from p4's own: the keeper leaves every env entry as
         it is, and load reads p4.json alone."""
         from unittest import mock
-        p4 = self.store({"scratchpad": {"repo_uses_max": 5}})
-        self.legacy(p4, P4_SCRATCHPAD_REPO_USES_MAX="5")
+        p4 = self.store(cache(5))
+        self.legacy(p4, **{VAR: var(5)})
         rec = json.loads(Path(self.record()).read_text(encoding="utf-8"))
         rec["p4past"] = "x"
         _write(self.record(), rec)
-        with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_MAX": "5"}):
+        with mock.patch.dict(os.environ, {VAR: var(5)}):
             p4conf.keep_settings(self.project)
-            self.assertEqual(self.read(self.local())["env"], {"P4_SCRATCHPAD_REPO_USES_MAX": "5"})
-            self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], 5)
+            self.assertEqual(self.read(self.local())["env"], {VAR: var(5)})
+            self.assertEqual(held(p4), 5)
 
 class WriteDuringARead(unittest.TestCase):
     """The other side of a read during a replace. A file is written whole to a temp file and moved over the old one with
@@ -1506,9 +1435,9 @@ class WriteDuringARead(unittest.TestCase):
         # p4.json's own writer, whose file every hook of every session reads
         asked, patch = self.refused(3)
         with patch:
-            p4conf._write(self.folder, {"scratchpad": {"asks": True}})
+            p4conf._write(self.folder, {"temportal": {"compact_at": 50}})
         self.assertEqual(len(asked), 4)
-        self.assertEqual(p4conf.read_json(p4conf.path(self.folder)), {"scratchpad": {"asks": True}})
+        self.assertEqual(p4conf.read_json(p4conf.path(self.folder)), {"temportal": {"compact_at": 50}})
         self.assertEqual(self.temps(), [])
 
     def test_a_write_that_stays_refused_says_so_once_its_wait_is_over_and_leaves_no_temp(self):
@@ -1740,7 +1669,7 @@ class ImportLine(unittest.TestCase):
             p4conf.watch(self.project, self.start)
             self.assertEqual(keeper.call_count, 1, "and not again at every start")
             # a setting changed, another file naming autoMemoryDirectory
-            p4conf.set_key(self.p4, "scratchpad.asks", True)
+            p4conf.set_key(self.p4, "temportal.compact_at", 50)
             _write(os.path.join(self.tmp, "config", "settings.json"), {"autoMemoryDirectory": "D:/elsewhere"})
             p4conf.watch(self.project, self.start)
             p4conf.watch(self.project, self.start)
@@ -1795,7 +1724,7 @@ if __name__ == "__main__":
 
 
 class Defaults(unittest.TestCase):
-    """DEFAULTS of this file, the `scratchpad` and `temportal` sections, and the section it keeps as it finds it."""
+    """DEFAULTS of this file, the `temportal` section, and what a store holds that this file does not read."""
 
     def setUp(self):
         self.p4 = tempfile.mkdtemp()
@@ -1809,10 +1738,10 @@ class Defaults(unittest.TestCase):
 
     def test_gen_is_raised_with_every_change_of_defaults(self):
         """DEFAULTS is pinned to its GEN: a change of a default fails here until GEN is raised and the pin below
-        updated. 17 came with the defaults of p4.json held by the plugin that reads them: this file's are the
-        `scratchpad` and `temportal` sections."""
+        updated. 17 came with the defaults of p4.json held by the plugin that reads them, and 19 with the
+        `temportal` section alone."""
         import hashlib
-        pins = {17: "73bbe645123f7f3b", 18: "743a3f814e2a2907"}     # append only: one more for each GEN from 17 on
+        pins = {17: "73bbe645123f7f3b", 18: "743a3f814e2a2907", 19: "37bfaaf3ca1d5557"}     # append only: one more for each GEN from 17 on
         got = hashlib.sha256(json.dumps(p4conf.DEFAULTS, sort_keys=True).encode()).hexdigest()[:16]
         self.assertEqual(p4conf.GEN, max(pins))
         self.assertEqual(pins[p4conf.GEN], got, "DEFAULTS changed: raise GEN and pin it")
@@ -1831,8 +1760,48 @@ class Defaults(unittest.TestCase):
         self.assertIn("nobody", err.getvalue())
         on_disk = self.read()
         self.assertEqual(on_disk["nobody"], held["nobody"])
-        self.assertEqual(on_disk["scratchpad"], p4conf.DEFAULTS["scratchpad"], "its own defaults are written")
-        self.assertEqual(on_disk["temportal"], p4conf.DEFAULTS["temportal"])
+        self.assertEqual(on_disk["temportal"], p4conf.DEFAULTS["temportal"], "its own defaults are written")
+
+    # what a load of p4-temportal 0.3.102 wrote: the group `scratchpad`, and the cache rule on the notebook's .out
+    OLD_GROUP = {"asks": False, "ignorable_ext": ["log", "tmp"], "ignorable_dirs": ["bin"], "repo_uses_min_name": 6,
+                 "repo_uses_max": 200, "repo_uses_lines": 10}
+    OLD_CACHE = {"notebook/.out": {"max_age_days": 14, "max_mb": 500}, ".layout-conflicts": {"max_age_days": 30}}
+
+    def old_store(self, cache, by_hand=False):
+        """A p4.json as GEN 18 left it, its record included, with `cache` as temportal.cache: written by load, or
+        set by hand, which the record then holds no entry for."""
+        written = {f"scratchpad.{k}": {"v": v, "gen": 18} for k, v in self.OLD_GROUP.items()}
+        if not by_hand:
+            written["temportal.cache"] = {"v": cache, "gen": 18}
+        held = {"scratchpad": self.OLD_GROUP, "temportal": {"cache": cache}, p4conf.WRITTEN: written}
+        with open(p4conf.path(self.p4), "w", encoding="utf-8") as f:
+            json.dump(held, f)
+
+    def test_a_store_that_holds_the_scratchpad_group_loads_and_keeps_it(self):
+        """A p4.json an earlier copy wrote, with the group `scratchpad` and the cache rule `notebook/.out`, loads with
+        no error and no line on stderr, twice, and the file keeps the group as it held it."""
+        import contextlib
+        import io
+        self.old_store(self.OLD_CACHE)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            for _ in range(2):
+                got = p4conf.load(self.p4)
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(got["scratchpad"], self.OLD_GROUP)
+        self.assertEqual(self.read()["scratchpad"], self.OLD_GROUP, "kept in the file as it was")
+        self.assertEqual(p4conf.env_overrides({"P4_SCRATCHPAD_ASKS": "1"}), {}, "and its variable is read no more")
+
+    def test_the_notebook_cache_rule_load_wrote_goes_and_one_set_by_hand_stays(self):
+        """The rule on `notebook/.out` leaves a store's temportal.cache where load wrote the section, so the retention
+        sweep clears nothing there any more, and stays where a hand changed the section, which is ezexe's own."""
+        self.old_store(self.OLD_CACHE)
+        self.assertEqual(p4conf.load(self.p4)["temportal"]["cache"], p4conf.DEFAULTS["temportal"]["cache"])
+        self.assertNotIn("notebook/.out", self.read()["temportal"]["cache"])
+        by_hand = {**self.OLD_CACHE, "notebook/.out": {"max_age_days": 3}}
+        self.old_store(by_hand, by_hand=True)
+        self.assertEqual(p4conf.load(self.p4)["temportal"]["cache"], by_hand)
+        self.assertEqual(self.read()["temportal"]["cache"], by_hand)
 
 
 class Names(unittest.TestCase):

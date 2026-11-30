@@ -13,7 +13,7 @@ command when the test process starts with P4_INPROC=0. It knows:
                                            0, with its rule that detaches a clean lookup-record, run here to its end
                                            with its output dropped. `lookup-check` runs as the plugin's hooks module
                                            runs it, for a call its own tests passed: the script alone
-  sh <hooks>/run-hook.sh <part> ...        p4-temportal's runner: memory, scratchpad or lifetime, as
+  sh <hooks>/run-hook.sh <part> ...        p4-temportal's runner: memory, compact or store, as
                                            `${CLAUDE_PLUGIN_ROOT}/hooks/<script> ...`, exit 0
   <python> [flags] <script>.py ...         a script of a prepared folder: its `if __name__ == "__main__":` block, with
                                            flags among -I, -E, -s, -S, -B, -u and -X utf8
@@ -51,7 +51,7 @@ import warnings
 REAL_RUN = subprocess.run
 ENABLED = os.environ.get("P4_INPROC", "1") != "0"
 PY_FLAGS = {"-I", "-E", "-s", "-S", "-B", "-u", "-3"}
-TEMPORTAL_PARTS = {"memory": "p4_memory.py", "scratchpad": "scratchpad.py", "lifetime": "lifetime.py"}
+TEMPORTAL_PARTS = {"memory": "p4_memory.py", "compact": "compact.py", "store": "store.py"}
 KNOWN_KW = {"input", "capture_output", "text", "encoding", "errors", "universal_newlines", "env", "cwd", "timeout",
             "check", "stdin", "stdout", "stderr", "close_fds"}
 STATS = {"calls": 0, "seconds": 0.0, "kinds": {}}     # read by a profiler: what ran here instead of a process
@@ -275,7 +275,7 @@ def plan(args, env=None, cwd=None):
         runner = os.path.join(here, argv[1])
         hooks, base, rest = os.path.dirname(runner), os.path.basename(runner), argv[2:]
         if runner not in _RUNNERS:
-            _RUNNERS[runner] = base == "run-hook.sh" and os.path.isfile(os.path.join(hooks, "scratchpad.py"))
+            _RUNNERS[runner] = base == "run-hook.sh" and os.path.isfile(os.path.join(hooks, "store.py"))
         temportal = _RUNNERS[runner]
         if temportal and (rest[:1] or [""])[0] not in TEMPORTAL_PARTS:
             return "unknown-part", None, rest

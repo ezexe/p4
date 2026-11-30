@@ -1,7 +1,7 @@
 """
 p4conf.py: p4-temportal's reader of `<project>/.claude/p4/p4.json`, the store's layout, the settings keeper and the watch.
 
-It reads the `scratchpad` and `temportal` sections of p4.json, and the `claude` section where a store sets it. A key it
+It reads the `temportal` section of p4.json, and the `claude` section where a store sets it. A key it
 does not read is kept as it is found and named on stderr. `load(p4)` returns DEFAULTS with the file merged over them. It writes the file when it is
 missing, when it lacks a key of DEFAULTS and when a default an older generation of this file wrote has changed, keeping
 every value set by hand: WRITTEN records what it wrote. One limit: a value set by hand that equals the value load
@@ -39,20 +39,8 @@ import time
 FILE = "p4.json"
 
 DEFAULTS = {
-    "scratchpad": {
-        "asks": False,                   # repo-uses, the start line on code the repo uses; P4_SCRATCHPAD_ASKS wins
-        # the extensions and folder names the notebook moves into its .out/
-        "ignorable_ext": ["log", "out", "tmp", "dump", "pid", "o", "obj", "pdb", "ilk", "exe", "dll", "lib", "so",
-                          "dylib", "a", "class", "pyc", "pyo", "tlog", "binlog", "etl", "trace", "lastbuildstate"],
-        "ignorable_dirs": ["bin", "build", "obj", "logs", "out", "dist", "target", "node_modules", "__pycache__",
-                           ".cache", "cmake-build-debug", "cmake-build-release", "x64", "debug", "release"],
-        "repo_uses_min_name": 6,         # a basename shorter than this matches too much to call it a use
-        "repo_uses_max": 200,            # candidate names one git grep carries
-        "repo_uses_lines": 10,           # lines printed at most; the rest counted on one more
-    },
     "temportal": {                       # lifetimes under .claude/p4/temportal/, read by p4-temportal's lifetime.py
         "cache": {                       # a rule per folder, relative to temportal/, and memory/ is never cleared
-            "notebook/.out": {"max_age_days": 14, "max_mb": 500},     # the logs, build output and binaries moved here
             ".layout-conflicts": {"max_age_days": 30},                 # the older copies a layout move set aside
         },
     },
@@ -62,16 +50,15 @@ DEFAULTS = {
 OPEN = ("temportal.cache",)
 
 # Keys read when a project sets them and never written by default, so a later change to the code's own value reaches
-# every store: kept as set, never called unknown.
-READ_WHEN_SET = ("temportal.compact_at", "claude", "recall")
+# every store: kept as set, never called unknown. `recall` and `scratchpad` are groups an earlier copy wrote by default
+# and no code reads: a store that still holds one keeps it as it is.
+READ_WHEN_SET = ("temportal.compact_at", "claude", "recall", "scratchpad")
 
-# Where each kind of file lives in the store. p4-temportal keeps the auto memory, the notebook, saved code, the plans
-# and the folders links.py holds in temportal/. p4.json and the store's own git files stay at the top: .git, .github,
+# Where each kind of file lives in the store. p4-temportal keeps the auto memory, the plans and the folders links.py
+# holds in temportal/. p4.json and the store's own git files stay at the top: .git, .github,
 # .gitignore and .gitattributes.
 LAYOUT = {
     "memory": "temportal/memory",
-    "scratchpad": "temportal/notebook",
-    "src": "temportal/src",
     "plans":"temportal/plan-planner",   # the plan files, where plansDirectory points Claude Code, by plan-planner
     # what links.py holds of `~/.claude`, each a folder Claude Code writes by its own path through a link
     "projects": "temportal/projects",            # a project's transcripts and tool results
@@ -80,15 +67,13 @@ LAYOUT = {
     "tasks": "temportal/tasks",                  # a session's task list
     "debug": "temportal/debug",                  # a session's debug log, moved once the session is quiet
 }
-# Each kind's earlier places in a store, oldest first, the first at the top of the store. migrate_layout moves files
-# from any of them.
-OLDER = {k: [k] for k in LAYOUT}
-OLDER["scratchpad"].append("temportal/scratchpad")     # the notebook, before the session scratchpad left the store
+# Each kind's earlier places in a store, oldest first. migrate_layout moves files from any of them. A kind with none
+# has no earlier place: a folder of its name at the store's top is not it.
+OLDER = {k: [] for k in LAYOUT}
+OLDER["memory"] = ["memory"]              # at the top of the store
 # the plan files, from p4-temportal 0.3.32 to 0.3.54, which kept complete/ and todo/ under them from 0.3.52 on. A
 # folder named plans at the top of the store was never the plans' place and is not moved.
 OLDER["plans"] = ["temportal/plans"]
-for _kind in ("projects", "file-history", "session-env", "tasks", "debug"):
-    OLDER[_kind] = []                     # no earlier place: a folder of that name at the store's top is not it
 LAYOUT_LOCK = ".layout.lock"              # held while one hook moves the store; the others wait for it
 LAYOUT_CONFLICTS = ".layout-conflicts"    # inside temportal/: the older of two differing copies
 
@@ -288,13 +273,13 @@ def _own_repo(p4):
 
 
 def migrate_layout(p4, commit=True):
-    """Move what lies in an earlier place of the layout into temportal/: memory/, scratchpad/, src/ and plans/ at the
-    top, temportal/scratchpad/ and temportal/plans/. .gitignore and .gitattributes are rewritten to match, and when
-    `p4` is a git repository of its own the move is committed alone. After a move, and at a store's first start, when
-    it has no RECORD yet, keep_settings brings Claude Code's settings in the project's local file to what the store
-    wants. Returns the lines to print, none when there was nothing to move. Cheap when there is nothing: one lstat
-    call per earlier place in OLDER, one more for a move an earlier start renamed and did not commit, and one for the
-    record."""
+    """Move what lies in an earlier place of the layout into its place of today: memory/ at the top of the store
+    into temportal/memory/, and temportal/plans/ into temportal/plan-planner/. .gitignore and .gitattributes are
+    rewritten to match, and when `p4` is a git repository of its own the move is committed alone. After a move, and
+    at a store's first start, when it has no RECORD yet, keep_settings brings Claude Code's settings in the
+    project's local file to what the store wants. Returns the lines to print, none when there was nothing to move.
+    Cheap when there is nothing: one lstat call per earlier place in OLDER, one more for a move an earlier start
+    renamed and did not commit, and one for the record."""
     lines = _migrate_layout(p4, commit)
     if os.path.isdir(p4):
         project = session_project(p4)
@@ -591,9 +576,6 @@ def _moves(p4, places, lines, done):
         if os.path.lexists(src):
             line += ", some files left for the next start"
         lines.append(line)
-    if any(LAYOUT.get(k) == "temportal/notebook" and r == "temportal/scratchpad" for k, olds in OLDER.items()
-           for r in olds if r in done):
-        _carry_notebook(p4)
     if "temportal/plans" in done:
         _carry_keys(p4, "plans", LAYOUT["plans"].split("/", 1)[1])
     # a move keeps each file's own time, so a set-aside copy older than its cache rule would be cleared by the
@@ -604,13 +586,6 @@ def _moves(p4, places, lines, done):
                 os.utime(p)
             except OSError:
                 pass
-
-
-def _carry_notebook(p4):
-    """After the notebook moved from temportal/scratchpad to temportal/notebook: each cookie of
-    temportal/expires.json and each cache rule of p4.json's temportal.cache set on a scratchpad/ path is set on
-    the same notebook/ path."""
-    _carry_keys(p4, "scratchpad", "notebook")
 
 
 def _carry_keys(p4, old, new):
@@ -678,9 +653,10 @@ WRITTEN = "_written"
 # back. 16 came with the removal of the group `recall`, which a store that still
 # holds it keeps, since READ_WHEN_SET names it. 17 came with the defaults of p4.json held by the plugin that reads
 # them, each in a file of its own.
-# 18 came with the default `scratchpad.tmp` gone, which only p4-temportal 0.3.9 and older read, and with the keeper's
-# switch `claude.links`.
-GEN = 18
+# 18 came with the keeper's switch `claude.links`. 19 came with the group `scratchpad` and the cache rule
+# `notebook/.out` gone from the defaults: a store keeps the group as it holds it, since READ_WHEN_SET names it, and the
+# rule goes from a store's temportal.cache where load wrote that section and no hand changed it.
+GEN = 19
 
 
 def _leaves(d, prefix=""):
@@ -804,96 +780,31 @@ def set_key(p4, dotted, value):
     return value
 
 
-def _at(d, dotted):
-    for part in dotted.split("."):
-        d = d.get(part, {}) if isinstance(d, dict) else {}
-    return d
-
-
-def apply(module_globals, values, names, defaults=None):
-    """Set module constants from a section: names maps a setting to the constant it replaces. A value equal to its
-    default leaves the constant as the code has it, since a test or a caller may have set it. A set-typed constant
-    takes the list as a set."""
-    for key, const in names.items():
-        if key not in values or const not in module_globals:
-            continue
-        if defaults is not None and key in defaults and values[key] == defaults[key]:
-            continue
-        cur = module_globals[const]
-        module_globals[const] = set(values[key]) if isinstance(cur, (set, frozenset)) else values[key]
-
-
-def configure(module_globals, p4, dotted, names, write=True):
-    """apply() from the section of p4.json at `dotted`, such as "scratchpad", with the P4_* variables of person_env
-    ahead of it; returns that section. A constant a variable set goes back to the value it had before once the
-    variable is gone, since a process that runs hooks in turn keeps its module globals."""
-    values = _at(load(p4, write=write), dotted)
-    from_env = {k.split(".")[-1] for k in person_env(p4, warn=False) if k.rsplit(".", 1)[0] == dotted}
-    saved = module_globals.get("_P4_ENV_SAVED") or {}
-    for key, const in names.items():
-        if const in saved:
-            module_globals[const] = saved.pop(const)    # the code's own value, before any variable set it
-        if key in from_env and const in module_globals:
-            saved[const] = module_globals[const]
-    if saved:
-        module_globals["_P4_ENV_SAVED"] = saved
-    else:
-        module_globals.pop("_P4_ENV_SAVED", None)
-    apply(module_globals, values, names, _at(DEFAULTS, dotted))
-    return values
-
-
 # --- p4's settings as P4_* variables ----------------------------------------------------------------------------------
-# Every setting of DEFAULTS that steers behaviour has a variable: P4_ and its dotted path in upper case with each dot
-# an underscore, such as P4_SCRATCHPAD_ASKS for scratchpad.asks, apart from the names of ENV_NAMES. p4.json stays p4's own source. p4 writes no variable: a person's, in the shell or in a settings
-# file, is read ahead of p4.json. Until KEEPER 17 the keeper mirrored each setting a store changed from its default
-# under `env` of the project's local settings file, and Claude Code puts that block into the environment of every hook
-# of a session, by env-vars.md, but a running session keeps the environment it started with, so a variable an earlier
-# keeper wrote can be older than p4.json: load passes over every text the ownership record says p4 wrote, now or
-# before, in `files` and `p4past`, and reads a variable ahead of p4.json only when a person set or changed it.
-# Decoding, by env_value: empty is unset; for a key that takes a bool, 1, 0, true and false in any case;
-# else JSON, and the text itself for a key that takes a string. A value is checked as the key's reader in p4 takes it,
-# by ENV_SCHEMA or the default's type, with the items of a list or an object, and anything that does not fit, or fails
-# to read at all, is passed over with one stderr line, so the setting falls back to p4.json's value, which is the
-# default unless the store changed it. A reader's own range check then keeps the default for a value out of range. A section of OPEN, temportal.cache, is merged over its default rules as p4.json's is. A variable
-# only ever applies to the store of the session's own project, by env_applies.
+# Every setting of DEFAULTS has a variable: P4_ and its dotted path in upper case with each dot an underscore, which
+# is P4_TEMPORTAL_CACHE for temportal.cache, the one setting DEFAULTS holds. p4.json stays p4's own source. p4 writes
+# no variable: a person's, in the shell or in a settings file, is read ahead of p4.json. Until KEEPER 17 the keeper
+# mirrored each setting a store changed from its default under `env` of the project's local settings file, and Claude
+# Code puts that block into the environment of every hook of a session, by env-vars.md, but a running session keeps
+# the environment it started with, so a variable an earlier keeper wrote can be older than p4.json: load passes over
+# every text the ownership record says p4 wrote, now or before, in `files` and `p4past`, and reads a variable ahead of
+# p4.json only when a person set or changed it.
+# Decoding, by env_value: empty is unset, else JSON that holds the lifetime rules of temportal.cache by folder.
+# Anything that does not fit, or fails to read at all, is passed over with one stderr line, so the setting falls back
+# to p4.json's value, which is the default unless the store changed it. The rules are merged over the default rules as
+# p4.json's are. A variable only ever applies to the store of the session's own project, by env_applies.
 ENV_PREFIX = "P4_"
-ENV_SKIP = ()                             # the keys of DEFAULTS that are a record and no setting: none
-ENV_SET_ONLY = ()                         # the keys read from a variable only when it is set: none
-# A name the rule would give that an older variable of other meaning already has: none of the keys this file reads.
-ENV_NAMES = {}
-# What a key's reader takes where its default does not say: "num" a number, "strs" a list of strings, "rules" the
-# lifetime rules of temportal.cache by folder.
-ENV_SCHEMA = {
-    "temportal.cache": "rules",
-}
-# The strings a key's reader knows.
-ENV_CHOICES = {}
 _BAD = object()
 _WARNED = set()
 
 
 def env_name(key):
-    return ENV_NAMES.get(key) or ENV_PREFIX + key.upper().replace(".", "_")
+    return ENV_PREFIX + key.upper().replace(".", "_")
 
 
 def env_keys():
-    """{dotted key: its default, or _NONE for a key read only when set}, in the order of DEFAULTS."""
-    out = {k: v for k, v in _leaves(DEFAULTS) if k not in ENV_SKIP}
-    out.update({k: _NONE for k in ENV_SET_ONLY})
-    return out
-
-
-def _spec(key, default):
-    if key in ENV_SCHEMA:
-        return ENV_SCHEMA[key]
-    if isinstance(default, bool):
-        return bool
-    if isinstance(default, float):
-        return "num"
-    if isinstance(default, list):
-        return "strs"
-    return type(default)
+    """{dotted key: its default} of every setting that has a variable, in the order of DEFAULTS."""
+    return dict(_leaves(DEFAULTS))
 
 
 def _num(v):
@@ -901,44 +812,21 @@ def _num(v):
                                                                                            float("-inf"))
 
 
-def _fits(key, v, default):
-    """True when `v` is what the reader of `key` takes, with its items."""
-    if v is None:
-        return default is None
-    spec = _spec(key, default)
-    if spec is bool:
-        return isinstance(v, bool)
-    if spec is int:
-        return isinstance(v, int) and not isinstance(v, bool)
-    if spec == "num":
-        return _num(v)
-    if spec is str:
-        return isinstance(v, str) and (key not in ENV_CHOICES or v in ENV_CHOICES[key])
-    if spec == "strs":
-        return isinstance(v, list) and all(isinstance(x, str) for x in v)
-    if spec == "rules":
-        return isinstance(v, dict) and all(isinstance(r, dict) and all(isinstance(k, str) and _num(n)
-                                                                      for k, n in r.items()) for r in v.values())
-    return False
+def _fits(v):
+    """True when `v` is lifetime rules by folder, as the reader of temportal.cache takes them: an object of objects
+    whose values are numbers."""
+    return isinstance(v, dict) and all(isinstance(r, dict) and all(isinstance(k, str) and _num(n)
+                                                                  for k, n in r.items()) for r in v.values())
 
 
-def env_value(key, text, default=_NONE):
-    """The value the variable's `text` gives `key`: _NONE when it is empty, _BAD when it does not fit the key or
-    cannot be read."""
+def env_value(text):
+    """The value a variable's `text` gives its key: _NONE when it is empty, _BAD when it does not fit or cannot be
+    read."""
     if text is None or text == "":
         return _NONE
     try:
-        if _spec(key, default) is bool and text.strip().lower() in ("0", "1", "true", "false"):
-            return text.strip().lower() in ("1", "true")
-        try:
-            v = json.loads(text)
-        except ValueError:
-            v = text
-        if _fits(key, v, default):
-            return v
-        if _fits(key, text, default):
-            return text                                 # a string key's text that reads as JSON of another type
-        return _BAD
+        v = json.loads(text)
+        return v if _fits(v) else _BAD
     except Exception:  # noqa: BLE001 — a variable never breaks a hook, whatever it holds
         return _BAD
 
@@ -954,7 +842,7 @@ def env_overrides(environ=None, warn=True):
     out = {}
     for key, default in env_keys().items():
         name = env_name(key)
-        v = env_value(key, environ.get(name), default)
+        v = env_value(environ.get(name))
         if v is _BAD:
             if warn and (name, environ.get(name)) not in _WARNED:
                 _WARNED.add((name, environ.get(name)))
@@ -2062,8 +1950,7 @@ WATCHED = {
     "blockReadsOutsideWorkingDirectories": "ezexe/p4#246", "blockWritesOutsideWorkingDirectories": "ezexe/p4#246",
     "additionalDirectories": "ezexe/p4#246", "settings.local.json": "ezexe/p4#246", "attribution": "ezexe/p4#246",
     "includeCoAuthoredBy": "ezexe/p4#246", "cleanupPeriodDays": "ezexe/p4#131",
-    "desktopSessionCleanupPeriodDays": "ezexe/p4#131", "enableArtifact": "ezexe/p4#131",
-    "scratchpad_dir": "ezexe/p4#131", "CLAUDE_PID": "ezexe/p4#246", "ConfigChange": "ezexe/p4#246",
+    "desktopSessionCleanupPeriodDays": "ezexe/p4#131", "CLAUDE_PID": "ezexe/p4#246", "ConfigChange": "ezexe/p4#246",
     "SessionStart": "ezexe/p4#246",
 }
 

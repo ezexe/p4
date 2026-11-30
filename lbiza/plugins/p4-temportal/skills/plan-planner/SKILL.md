@@ -1,54 +1,42 @@
 ---
 name: plan-planner
-description: Where a plan sits in the store's .claude/p4/temportal/plan-planner and who reads each place, how a plan moves, what a section and the plan's head and Loop log hold, how a plan is read in rounds by the lenses fences, sources and checks, a prep, and the four things ezexe is asked. Invoke BEFORE writing, reading in rounds, closing, parking, dropping, reviving or reading a plan. Never the repo root, the scratchpad or an ad-hoc directory.
+description: Where a plan sits in the store's .claude/p4/temportal/plan-planner, how a plan is closed and named, what a section and the plan's head and Loop log hold, how a plan is read in rounds by the lenses fences, sources and checks, and a prep. Invoke BEFORE writing, reading in rounds, closing or finding a plan. Never the repo root, the scratchpad or an ad-hoc directory.
 ---
 
 # plan-planner
 
-One job: a plan is written, read in rounds and moved in p4-temportal's folder `.claude/p4/temportal/plan-planner/`, the folder p4-temportal's settings keeper names in `plansDirectory`.
+One job: a plan is written, read in rounds and closed in p4-temportal's folder `.claude/p4/temportal/plan-planner/`, the folder p4-temportal's settings keeper names in `plansDirectory`.
 
 ```
 what are you about to do with a plan?
 ├─ write one              → "Writing a plan", then "Reading in rounds"
 ├─ read one in rounds     → "Reading in rounds"
-├─ build one              → only once ezexe approved it, as "Who decides"
-├─ close, park, drop or revive one → "The moves"
-└─ read one               → only the files directly in plan-planner/, as "The places"
+├─ close one              → "The close"
+└─ find one               → "The places"
 ```
 
 ## The places
 
-| Place | What sits there | Who reads it |
-|---|---|---|
-| `.claude/p4/temportal/plan-planner/<plan>.md` | a plan being worked | every session working on it |
-| `.claude/p4/temportal/plan-planner/complete/<plan>.md` | a plan closed | only the session ezexe directs to that file |
-| `.claude/p4/temportal/plan-planner/todo/<plan>.md` | a plan ezexe parked | only the session ezexe directs to that file |
-| `.claude/p4/temportal/plan-planner/unplanned/<plan>.md` | a plan ezexe dropped | only the session ezexe directs to that file |
+| Place | What sits there |
+|---|---|
+| `.claude/p4/temportal/plan-planner/<plan>.md` | a plan being worked |
+| `.claude/p4/temportal/plan-planner/complete/<plan>.md` | a plan closed |
+| `.claude/p4/temportal/plan-planner/todo/<plan>.md` | a plan parked |
+| `.claude/p4/temportal/plan-planner/unplanned/<plan>.md` | a plan dropped |
 
-- A session never opens, lists, searches or hands to a subagent anything in `complete/`, `todo/` or `unplanned/` unless ezexe names that file, and a search across the project names only the files directly in `plan-planner/`.
-- A plan directly in `plan-planner/` is cleared by the retention sweep once it is older than `cleanupPeriodDays`, and no age reaches the three subfolders: an edit keeps a worked plan, and a plan to keep unworked is parked.
+- A plan directly in `plan-planner/` is cleared by the retention sweep once it is older than `cleanupPeriodDays`, and no age reaches the three subfolders: an edit keeps a worked plan.
 - Plan mode gives every plan of one session the same file name, so a worked plan keeps that name and takes its title's name when it is moved.
 - A session in a git worktree writes its plans into the worktree's own store, and each sweep carries them, and each move the worktree made, into the main checkout's store.
-- `.claude` is a protected path, and Claude Code exempts from it the session's own plan file alone, so a write to another file of `plan-planner/` waits on ezexe's approval.
 
-## The moves
+## The close
 
 ```
 a plan directly in plan-planner/
-├─ every section with a `Files:` line holds its `Evidence:` → Close → complete/, where it stays
-├─ ezexe says park it → Park → todo/
-├─ ezexe says drop it → Drop → unplanned/
+├─ every section with a `Files:` line holds its `Evidence:` → the close
 └─ otherwise it stays, and is cleared once older than cleanupPeriodDays
-a plan in todo/ or unplanned/
-└─ ezexe says revive it → Revive → plan-planner/
 ```
 
-| Move | When | Line 2 of the plan | Who moves it |
-|---|---|---|---|
-| Close | every section with a `Files:` line holds its `Evidence:` | `STATUS: COMPLETED <date>: <n> sections` | the session, by a plain move |
-| Park | ezexe's word | `STATUS: TODO <date>: <what landed>; <what did not>` | the session, by a plain move |
-| Drop | ezexe's word | `STATUS: UNPLANNED <date>: <why it stopped>` | the session, by a plain move |
-| Revive | ezexe's word | the STATUS line taken out | the session, back into `plan-planner/`; in plan mode it copies the content into its own plan file, the one file plan mode writes |
+At the close line 2 of the plan becomes `STATUS: COMPLETED <date>: <n> sections`, and the session moves the file into `complete/` by a plain move, where it stays.
 
 | A moved plan's name | Rule |
 |---|---|
@@ -57,9 +45,6 @@ a plan in todo/ or unplanned/
 | no heading, or an empty slug | plan mode's name |
 | a prep | its own first heading; plan mode's name where line 1 is `PREP COMPLETE` and no heading follows |
 | a name a place of a plan holds | `<stem>.<n>.md`, the smallest `n` from 2 no place holds |
-| a revived plan | the name it was sorted under, numbered the same way where `plan-planner/` holds it |
-
-A plan revived in a worktree leaves its sorted copy in the main checkout's store until it is sorted again.
 
 ## Writing a plan
 
@@ -111,7 +96,7 @@ The links of Evidence are written from `plan-planner/`, where `../../../../` is 
 ### A prep
 
 A prep is research one session hands to the writer of a plan after it: it is written as that session's plan file with `PREP COMPLETE <subject>` on line 1 once whole, and the writer reads it as findings to check and reads each source before a fence rests on it.
-A prep has no close of its own: it leaves `plan-planner/` by age, or parked or dropped on ezexe's word, as "The moves" has it.
+A prep has no close of its own: it leaves `plan-planner/` by age.
 
 ## Reading in rounds
 
@@ -131,7 +116,6 @@ the loop has ended → the Loop log, the Read: and Assumed: lines
 | the writer mends | each held finding, in the plan, or answers it there with why it is no fault |
 | an assumption a round touched | shown: moved to Observed with its source; shown wrong: corrected with every fence on it; not shown: stays under Assumed |
 | a live page a Documented line names | read live, and the words it rests on quoted in the finding |
-| the approval | until ezexe approves the whole plan, nothing is built and no file but the plan is edited |
 
 ### The lenses
 
@@ -143,9 +127,3 @@ the loop has ended → the Loop log, the Read: and Assumed: lines
 
 Each lens names what would stop the build: a fence that fails to apply, a new test that fails, a test that passes now and would fail, a feature that would not work in a real session, a decision left to whoever builds, and a section that lacks a fence, a source, a file or a check.
 In every round each lens's findings are tried once against the other lenses' reads, so the round's list holds only what held.
-
-## Who decides
-
-- ezexe is asked four things only: a change to what a plan is meant to do, the approval of a new plan, spend past the account's usage limits, and an action outside the repo that cannot be undone.
-- A report states the decision made, and holds no line asking whether ezexe wants something.
-- A session whose plan mode ended with no approval, as when its mode was changed from outside, edits only its plan file and asks ezexe to approve the plan before it edits any other file.

@@ -75,14 +75,83 @@ class NativeMemoryTest(unittest.TestCase):
         self.assertEqual(on_write, [])
 
 
-class AppScratchpadTest(unittest.TestCase):
-    def test_no_event_runs_a_scratchpad_tmp_command(self):
-        """ezexe/p4#131: each session's scratchpad is the app's, so no start, turn end or session end links, stages,
-        commits or sweeps one."""
-        tmp = [c for e in ("SessionStart", "Stop", "SessionEnd") for s in ("startup", "resume", "clear", "compact", "")
-               for c in runs(e, s) if "scratchpad tmp-" in c]
-        self.assertEqual(sorted(set(tmp)), [])
+class EntriesTest(unittest.TestCase):
+    def test_the_command_hooks_are_five_at_four_events_and_each_names_a_part_the_runner_knows(self):
+        """Every command hook hooks.json holds, as the event and what run-hook.sh is handed, and its description's
+        line for each. No command hook runs at SessionEnd, where such hooks share 1.5 seconds."""
+        import re
+        held = sorted((event, re.search(r'run-hook\.sh" (\w+ \w+)$', h["command"]).group(1))
+                      for event, groups in HOOKS.items() for g in groups for h in g["hooks"])
+        self.assertEqual(held, [("ConfigChange", "store settings"), ("PreCompact", "compact keep"),
+                                ("SessionStart", "memory migrate"), ("SessionStart", "store make"),
+                                ("UserPromptSubmit", "store prompt")])
+        runner = (SRC / "run-hook.sh").read_text(encoding="utf-8")
+        parts = set(re.findall(r"(?m)^  (\w+)\) script=(\w+\.py) ;;$", runner))
+        self.assertEqual(parts, {("memory", "p4_memory.py"), ("compact", "compact.py"), ("store", "store.py")})
+        self.assertEqual({what.split()[0] for _event, what in held}, {part for part, _script in parts})
+        for _part, script in parts:
+            self.assertTrue((SRC / script).is_file(), script)
+        said = [tuple(line.split(" | ")[:2]) for line in FILE["description"].splitlines() if " | " in line]
+        self.assertEqual(sorted(line for line in said if not line[0].startswith("register.ts")), held)
 
+
+class StartRunTest(unittest.TestCase):
+    """The SessionStart entries run as Claude Code runs them: each `sh -c <command>` with the plugin's root."""
+
+    def setUp(self):
+        import os
+        import shutil
+        import tempfile
+        self.assertIsNotNone(shutil.which("sh"), "sh is not found: a command hook starts it")
+        self.assertIsNotNone(shutil.which("git"), "git is not found: the store makes a repository")
+        self.root = tempfile.mkdtemp(prefix="p4-hooks-json-start-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "P4_"))}
+        self.env.update(CLAUDE_PLUGIN_ROOT=SRC.parent.as_posix(), CLAUDE_PROJECT_DIR=self.root,
+                        CLAUDE_CONFIG_DIR=os.path.join(self.root, ".config"))      # never the real profile
+        self.stdin = json.dumps({"cwd": self.root, "source": "startup", "hook_event_name": "SessionStart",
+                                 "session_id": "bbbb2222-0000-4000-8000-00000000000b"})
+
+    def test_a_start_on_a_clean_tree_says_nothing_to_the_session_the_first_time_and_the_second(self):
+        import os
+        import subprocess
+        for nth in ("first", "second"):
+            for command in runs("SessionStart", "startup"):
+                r = subprocess.run(["sh", "-c", command], input=self.stdin, capture_output=True, text=True,
+                                   env=self.env, timeout=120)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                try:
+                    out = json.loads(r.stdout)["hookSpecificOutput"].get("additionalContext", "")
+                except (ValueError, KeyError, TypeError):
+                    out = r.stdout.strip()
+                self.assertEqual(out, "", f"the {nth} start: {command}")
+        self.assertTrue(os.path.isfile(os.path.join(self.root, ".claude", "p4", "p4.json")))
+
+    def test_the_start_hooks_run_at_once_move_an_older_layout_once_and_leave_no_lock(self):
+        """Claude Code runs the hooks of one event at once. On a store with the memory at its top, its place before
+        temportal/, they leave one moved layout, no layout lock and one p4.json that parses."""
+        import os
+        import subprocess
+        p4 = os.path.join(self.root, ".claude", "p4")
+        os.makedirs(os.path.join(p4, "memory"))
+        for args in (["init", "-q"], ["config", "user.name", "t"], ["config", "user.email", "t@t"]):
+            subprocess.run(["git", "-C", p4] + args, check=True, capture_output=True)
+        with open(os.path.join(p4, "memory", "MEMORY.md"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("- [a](a.md) — a\n")
+        subprocess.run(["git", "-C", p4, "add", "-A"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", p4, "commit", "-q", "-m", "old layout"], check=True, capture_output=True)
+        procs = [subprocess.Popen(["sh", "-c", c], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, env=self.env) for c in runs("SessionStart", "startup")]
+        self.assertEqual(len(procs), 2)
+        for proc in procs:
+            proc.communicate(self.stdin.encode(), timeout=120)
+        self.assertEqual([proc.returncode for proc in procs], [0, 0])
+        self.assertFalse(os.path.exists(os.path.join(p4, "memory")), "the memory was left at the store's top")
+        with open(os.path.join(p4, "temportal", "memory", "MEMORY.md"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "- [a](a.md) — a\n")
+        self.assertFalse(os.path.exists(os.path.join(p4, ".layout.lock")), "the layout lock was left")
+        with open(os.path.join(p4, "p4.json"), encoding="utf-8") as f:
+            json.load(f)
 
 
 class ModuleTest(unittest.TestCase):
@@ -113,9 +182,8 @@ class ModuleTest(unittest.TestCase):
         self.assertIn(f"const SOURCES = [{listed}] as const", text)
         self.assertIn("on('classic.SessionStart'", text)
         self.assertIn("$.settings.read({ source })", text)
-        for script in ("p4_memory.py", "scratchpad.py"):
-            self.assertIn("p4conf.hand_settings(payload, p4conf.settings_file(project_root(payload)))",
-                          (SRC / script).read_text(encoding="utf-8"), script)
+        self.assertIn("p4conf.hand_settings(payload, p4conf.settings_file(project_root(payload)))",
+                      (SRC / "p4_memory.py").read_text(encoding="utf-8"))
 
     def test_the_module_names_the_plan_files_a_session_wrote_to_the_last_sweep(self):
         """settings-reference.md, `plansDirectory`: unset, "Claude Code uses `~/.claude/plans`". The key the keeper
@@ -301,22 +369,6 @@ class ModuleTest(unittest.TestCase):
                                  "turn.start", "turn.complete", "command.run", "session.end"})
 
 
-class FileChangedTest(unittest.TestCase):
-    """The notebook's logs, build output and binaries move into its `.out/` when they appear, and at each start. By
-    https://code.claude.com/docs/en/hooks.md, "FileChanged": a group with "an omitted matcher" is one "which matches
-    every watched file and adds nothing to the watch list", and the watch list is seeded "with a SessionStart or
-    CwdChanged hook that returns `watchPaths`"."""
-
-    def test_a_watched_file_runs_the_notebooks_move_and_no_matcher_adds_a_file_to_watch(self):
-        groups = HOOKS["FileChanged"]
-        self.assertEqual([g.get("matcher") for g in groups], [None])
-        self.assertEqual(sum("scratchpad notebook-changed" in c for c in runs("FileChanged", "run.log")), 1)
-
-    def test_the_move_at_a_start_stays_and_hands_the_notebook_to_watch(self):
-        for source in ("startup", "resume", "clear", "compact"):
-            self.assertEqual(sum("scratchpad notebook-out" in c for c in runs("SessionStart", source)), 1, source)
-
-
 class StoreWatchTest(unittest.TestCase):
     """The settings watch, the changelog watch and the keeper at a settings change run from p4-temportal's entries. By
     https://code.claude.com/docs/en/hooks.md, "ConfigChange" matches `user_settings`, `project_settings`,
@@ -336,8 +388,6 @@ class StoreWatchTest(unittest.TestCase):
             hook = self.command(event, name)
             self.assertEqual((hook["type"], hook["onFailure"]), ("command", "continue"), name)
         self.assertTrue(all("matcher" not in g for g in HOOKS["UserPromptSubmit"]), "UserPromptSubmit ignores a matcher")
-        self.assertFalse([h for g in HOOKS["FileChanged"] for h in g["hooks"] if "run-hook.sh\" store" in h["command"]],
-                         "no store command runs at a FileChanged")
 
 
 class StoreWatchRunTest(unittest.TestCase):

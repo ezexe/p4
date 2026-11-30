@@ -13,7 +13,7 @@
     "title": "p4-temportal: no key in a project's settings moves the session scratchpad or ~/.claude",
     "behaviour": "Project and local settings can't set CLAUDE_CODE_TMPDIR or CLAUDE_CONFIG_DIR under env: Claude Code drops each one.",
     "source": "https://code.claude.com/docs/en/settings-reference.md, Variables Claude Code ignores in env",
-    "changes_when": "A project or local settings file may set where Claude Code writes its temp tree or its own folder; p4 then holds that kind by a key the keeper writes, and the temportal skill's row turns to held.",
+    "changes_when": "A project or local settings file may set where Claude Code writes its temp tree or its own folder; p4 then holds that kind by a key the keeper writes.",
     "terms": ["CLAUDE_CODE_TMPDIR", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_DEBUG_LOGS_DIR"]
   },
   {
