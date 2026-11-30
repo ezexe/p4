@@ -107,7 +107,10 @@ class Plugin(unittest.TestCase):
 
     def test_no_file_of_the_repository_names_a_skill_by_the_plugin_that_held_it(self):
         found = []
+        me = pathlib.Path(__file__).resolve()
         for path in tracked():
+            if (ROOT / path).resolve() == me:  # OLD above lists the old paths this test asserts gone
+                continue
             try:
                 body = text(ROOT / path)
             except (UnicodeDecodeError, OSError):
