@@ -4,7 +4,7 @@
     "name": "ezexe"
   },
   "metadata": {
-    "description": "Two Claude Code plugins: p4-temportal, which keeps the project's auto memory in its store by Claude Code's own autoMemoryDirectory, leaves each session's scratchpad to the app, and gives the store's files lifetimes; and p4-skillex, which holds the skill of p4 that no plugin's directive owns: sub-agentic, ezexe's house rules for delegated work."
+    "description": "One Claude Code plugin: p4-temportal, which keeps the project's auto memory in its store by Claude Code's own autoMemoryDirectory, leaves each session's scratchpad to the app, and gives the store's files lifetimes."
   },
   "plugins": [
     {
@@ -17,16 +17,6 @@
         "scratchpad",
         "temp",
         "lifetime",
-        "p4"
-      ]
-    },
-    {
-      "name": "p4-skillex",
-      "source": "./lbiza/plugins/p4-skillex",
-      "description": "The skill of p4 that no plugin's directive owns: sub-agentic, ezexe's house rules for delegated work.",
-      "category": "productivity",
-      "keywords": [
-        "skills",
         "p4"
       ]
     }
