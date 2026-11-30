@@ -2906,23 +2906,24 @@ def pool_slots(home, now=None):
 def slot_assigner(home, sid):
     """A function of a piece of work's text and its section's `Runner:` (sections.runner_of) that returns the
     settings its worker starts with, as worker_settings does with `pool` added, or None where no pool has a slot for
-    it, taking the slot it gives. Both pools fill at the same time: an `interactive` or `team` run takes a Max-plan
-    slot; a `print` run takes an API-credit slot while one is free, else a Max-plan slot, still as `-p` with its
-    profile off. A Runner that names its pool, a session's `workerProfile` and phi.json's `worker_profile` keep
-    their pool and wait for a slot of it. Where both pools are low there are no slots, and worker_settings' answer
-    stands, as it says. The function's `slots` is pool_slots' result it began from."""
+    it, taking the slot it gives. The section's `Runner:` decides the run's mode and pool whatever `worker_mode`
+    holds, so `print` never lands in a tab; a section's other words pick no mode. Both pools fill at the same time:
+    an `interactive` or `team` run takes a Max-plan slot; a `print` run takes an API-credit slot while one is free,
+    else a Max-plan slot, still as `-p` with its profile off. A Runner that names its pool, and where it names none a
+    session's `workerProfile` or phi.json's `worker_profile`, keep their pool and wait for a slot of it. Where both
+    pools are low there are no slots, and worker_settings' answer stands, as it says. The function's `slots` is
+    pool_slots' result it began from."""
     slots = pool_slots(home)
     free = {"api": slots["api"], "max": slots["max"]}
     both_low = slots["pools"]["api"]["low"] and slots["pools"]["max"]["low"]
 
     def pick(text, runner=None):
         runner = runner or {}
-        st = worker_settings(home, sid, "")       # a section's words pick no mode: only a set mode or its Runner
-        # a team forms only interactively, so a Runner of `team` or `interactive` wins over a set worker_mode
-        if runner.get("mode") and (st["mode_from"] == "the default" or runner["mode"] == "interactive"):
-            st = {**st, "mode": runner["mode"], "mode_from": f"the section's Runner: {runner['said']}"}
-            if st["profile_from"].startswith(("the pair of", "the pools")):
-                st["profile"], st["profile_from"] = WORKER_PAIRS[st["mode"]], f"the pair of {st['mode']}"
+        st = worker_settings(home, sid, "", runner=runner)
+        if runner.get("mode"):
+            said = f"the section's Runner: {runner['said']}"
+            st = {**st, "mode_from": said,
+                  "profile_from": said if st["profile_from"].startswith("the draft's") else st["profile_from"]}
         if both_low:
             return {**st, "pool": pool_of(st)}
         fixed = not st["profile_from"].startswith(("the pair of", "the pools"))
@@ -2930,8 +2931,6 @@ def slot_assigner(home, sid):
             pool = pool_of(st)
         elif st["mode"] == "interactive":
             pool = "max"
-        elif runner.get("pool"):
-            pool = runner["pool"]
         else:
             pool = "api" if free["api"] > 0 else "max"
         if free[pool] <= 0:
@@ -2939,11 +2938,9 @@ def slot_assigner(home, sid):
         free[pool] -= 1
         if not fixed:
             profile = WORKER_PAIRS["print"] if pool == "api" and st["mode"] == "print" else ""
-            if st["mode"] == "print" and pool == "max" and not runner.get("pool"):
+            if st["mode"] == "print" and pool == "max":
                 st = {**st, "profile": profile, "profile_from": "the slots: the API credit's are taken, so the "
                                                                 "Max plan, still as -p"}
-            elif runner.get("pool"):
-                st = {**st, "profile": profile, "profile_from": f"the section's Runner: {runner['said']}"}
             else:
                 st = {**st, "profile": profile}
         return {**st, "pool": pool}

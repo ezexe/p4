@@ -3272,6 +3272,20 @@ class Slots(unittest.TestCase):
         plain = phi.slot_assigner(self.home, "")("land", {})
         self.assertEqual(plain["mode"], "print", "no Runner, the set mode stands")
 
+    def test_a_sections_runner_of_print_decides_its_mode_and_pool_whatever_worker_mode_and_worker_profile_hold(self):
+        self.conf({"worker_mode": "interactive", "worker_slots": {"api": 1, "max": 2}})
+        printed = {"mode": "print", "pool": "", "team": False, "said": "print"}
+        got = phi.slot_assigner(self.home, "")("land", printed)
+        self.assertEqual((got["mode"], got["pool"]), ("print", "api"), "Runner: print never lands in a tab")
+        self.assertEqual(got["mode_from"], "the section's Runner: print")
+        pick = phi.slot_assigner(self.home, "")
+        api = {"mode": "print", "pool": "api", "team": False, "said": "print api"}
+        self.assertEqual((pick("land", api)["pool"], pick("land", api)), ("api", None), "print api waits for its pool")
+        self.conf({"worker_mode": "interactive", "worker_profile": "p4-bill"})
+        named = {"mode": "print", "pool": "max", "team": False, "said": "print max"}
+        got = phi.slot_assigner(self.home, "")("land", named)
+        self.assertEqual((got["mode"], got["pool"], got["profile"]), ("print", "max", ""))
+
     def test_an_interactive_worker_with_no_log_or_report_runs_an_hour_and_frees_its_slot_once_idle(self):
         from unittest import mock
         import coworker
