@@ -9,18 +9,20 @@ ezexe approved the plan
 the plan is a top plan of briefs?
 ├─ yes → "Two levels", below
 └─ no
-     the runs' vehicle: the skill sub-agentic, "A plan's delegations"
-     ├─ workers → phi.py coworkers "<plan>" --checkout "<checkout>" --land
-     │        prints, for each run whose dependencies are met and that has a slot, a node with its start file, brief
-     │        and report, and the terminal call that starts its worker;
-     │        a run with no slot is printed as waiting for one
-     │        → start each → phi.py coworkers --wait --report <each report>, which returns at the first of:
-     │             ├─ done: a report is there → write its sections' Evidence into the plan from it
-     │             ├─ ended: a worker ended with no report → continue it with its resume file, and wait again
-     │             └─ long: no report is there after an hour → look at the terminal tab
-     │        → --land again: it starts what that frees, names each run that reported and holds no Evidence, and
-     │          once every section holds Evidence prints the `plan close` line → the merge row → Close, in SKILL.md
-     └─ subagents → each run's sections as its brief, and each section's Evidence written from its result as from a report
+     phi.py coworkers "<plan>" --checkout "<checkout>" --land
+     each run by its section's `Runner:` line, as the skill sub-agentic's "What p4-phi starts" gives
+     ├─ a section that changes files with no `Runner:` line, or a bare `print` → refused, naming the heading of the
+     │        skill sub-agentic that picks it: the planner writes the line, and --land is run again
+     └─ every section holds its line
+          prints, for each run whose dependencies are met and that has a slot of the pool its line names, a node
+          with its start file, brief and report, and the call that starts its worker;
+          a run with no slot of its pool is printed as waiting for one
+          → start each → phi.py coworkers --wait --report <each report>, which returns at the first of:
+               ├─ done: a report is there → write its sections' Evidence into the plan from it
+               ├─ ended: a worker ended with no report → continue it with its resume file, and wait again
+               └─ long: no report is there after an hour → look at the terminal tab
+          → --land again: it starts what that frees, names each run that reported and holds no Evidence, and
+            once every section holds Evidence prints the `plan close` line → the merge row → Close, in SKILL.md
 ```
 
 | To | Do |
@@ -44,7 +46,7 @@ Each section is the brief of one worker, so the cutting is decided while the pla
 | the README, each `SKILL.md`, `plugin.json` and the version | one closing section that depends on every section that changes code |
 | runs | sections that share a file are one run, landed in the plan's order; every other section is a run of its own |
 | waves | a run with no open `Depends on:` starts at once, the rest follow in waves |
-| the `Distribution` | each wave's runs, each run's sections, files and runner with its model and effort as the skill sub-agentic picks them, and the groups the readers read them by |
+| the `Distribution` | each wave's runs, each run's sections, files and `Runner:` line with its model and effort as the skill sub-agentic picks them under "A plan's delegations", and the groups the readers read them by |
 | the merge row, last | the session that started the planner reads each run's commits, raises the version, runs the test files of the paths the runs touched once on the merged commit, and the whole test folder only where no workflow runs it after a push, then closes the plan by Close in `SKILL.md` |
 
 A plan's measured run starts each route its Distribution names live, in a checkout ezexe trusted, and reports a route that never ran as unverified.
@@ -65,17 +67,23 @@ A subagent that lands a run keeps the same rules, and the session that started i
 ## Two levels
 
 ```
-the orchestrator writes a top plan: each section a brief of an objective, `Files:`, `Depends on:` and a done-when line,
-and no intents, research, fences or Evidence of its own
+the orchestrator writes a top plan: each section a brief of an objective, `Files:`, `Depends on:`, a `Runner:` line
+as the skill sub-agentic picks it under "The vehicle" and a done-when line, and no intents, research, fences or
+Evidence of its own
 → phi.py coworkers "<top plan>" --checkout "<checkout>" --plan-sections
-     a planner for each brief whose `Depends on:` hold no open plan, as the skill sub-agentic's "What p4-phi starts" gives;
-     each sees its own brief alone and writes it as a whole plan by planner.md, ending at ExitPlanMode
+     a brief with no `Runner:` line, or a bare `print`, is refused, naming the heading of the skill sub-agentic
+     that picks it;
+     a planner for each brief whose `Depends on:` hold no open plan, by the `Runner:` line of its brief, as the
+     skill sub-agentic's "What p4-phi starts" gives: `print api` or `print max` a headless planner that ends at its
+     report, `interactive` or `team` an interactive one that ends at ExitPlanMode;
+     each sees its own brief alone and writes it as a whole plan by planner.md
 → phi.py coworkers --wait --report <reports> → --plan-sections again to start what that frees
 → every planner reported → phi.py coworkers "<top plan>" --checkout "<checkout>" --collect
      each section's plan file, its report and its Read: line
 → the orchestrator reads each, mends a mismatch by a message to the planner whose section holds it,
-  and puts the whole set to ezexe; ezexe answers the planners' cards only after that
-→ each approved section: --land, as the flow above, by offscreen workers
+  and puts the whole set to ezexe; ezexe approves each plan only after that, an interactive planner's by its card,
+  whichever vehicle wrote it
+→ each approved section: --land, as the flow above, each run by its section's `Runner:` line
 → each section plan closed → under its brief the orchestrator writes the closed plan's name and the commits its
   report names as the brief's Evidence → the top plan closes by Close
 ```
@@ -86,7 +94,7 @@ A planner that `--land --planner` chose builds its sections as a terminal worker
 
 ## Who decides
 
-- The orchestrator decides what its context covers: the split into pull requests, the order of runs, the fix for a finding, the pool a run takes and what a report means; a planner decides what its own section's context covers.
+- The orchestrator decides what its context covers: the split into pull requests, the order of runs, the fix for a finding and what a report means, and a run's vehicle and pool by the skill sub-agentic's "The vehicle" and "The pool"; a planner decides what its own section's context covers.
 - ezexe is asked four things only: a change to what a plan is meant to do, the approval of a new plan, spend beyond the pools, and an action outside the repo that cannot be undone.
 - A report states the decision made, and holds no line asking whether ezexe wants something.
 

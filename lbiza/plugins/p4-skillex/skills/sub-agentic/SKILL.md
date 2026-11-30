@@ -16,6 +16,7 @@ A live page wins over a row that rests on a page, and no page overrides a house 
 a piece of work
 → "Whether to delegate"            here, or delegate
 → "The vehicle"                    the first branch the purpose matches
+→ "The pool"                       for an offscreen run, the pool that bills it
 → "The count"                      how many, then the shape line, said before any launch
 → "Model and effort"               each role's level
 → "The brief"                      each agent's only context
@@ -37,30 +38,68 @@ a piece of work
 
 ```
 the purpose of the work, at its first branch that matches
-├─ no reason of "Whether to delegate" holds                                    → here
-├─ one side task, or a few, each returning its summary to this conversation, needing no argument between them:
-│  a search, a read, a review, a fix, a fetched page
-│    → a subagent of its role's agent type, "Model and effort"
-├─ more agents than one conversation coordinates, one step across many items, or agents that review each
+├─ it changes a file a live session holds, as the address book names it
+│    → that session changes it: SendMessage to its id, holding the change asked for                       [1]
+├─ no reason of "Whether to delegate" holds                                                               → here [2]
+├─ a fix, a build, a landing, a test, a search, a read, a review or a fetched page whose result returns
+│  to this conversation, and no reason of the last branch holds
+│    → a subagent of its role's agent type, "Model and effort", run in the background where its piece is
+│      independent of the others                                                                          [3]
+├─ more agents than one conversation coordinates, or one step across many items, or agents that review each
 │  other's findings before a result is reported, where ezexe asked for a workflow or ultracode is on
-│    → a workflow
+│    → a workflow                                                                                         [4]
 ├─ one question read, reviewed or argued from several sides, lenses or competing explanations, whose readers
-│  gain from challenging each other, and none of whom writes
+│  gain from challenging each other, and none of whom writes                                              [5]
 │    this session is a terminal session whose environment sets CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS to 1?
 │    ├─ yes → an agent team led here
-│    └─ no
+│    └─ no                                                                                                [6]
 │         the question is a group of a plan's sections?
 │         ├─ yes → an agent team led by a terminal worker, `Runner: team` on its section
 │         └─ no  → an agent team led by a terminal session, by the start file the skill `p4-phi:phi` gives
 │                  under "A team in a terminal session"
-├─ a piece held to `Files:` of its own that lands, builds, tests, checks or plans, and ends on a report
-│    → an offscreen `claude -p` run: a draft with `Runner: print`, or `print api` or `print max` for its pool
-└─ a piece a person answers in its tab: a plan put to ezexe by ExitPlanMode, or a tab ezexe steers or watches
-     → an interactive Terminal tab: a draft with `Runner: interactive`
+└─ a piece that needs a session outside this one, for one of these reasons:                               [7]
+   it keeps running past this session's turn, or would not fit one context window;
+   its paths are held against every other writer's in a start p4-phi records;
+   the Max plan, which this session and its subagents spend, reads low and the API credit ok
+     a person answers it in its tab: a plan put to ezexe by ExitPlanMode, or a tab ezexe steers or watches?
+     ├─ yes → an interactive Terminal tab: a draft with `Runner: interactive`                              [8]
+     └─ no  → an offscreen `claude -p` run: a draft with `Runner: print max` or `Runner: print api`,
+              its pool by "The pool"                                                                      [9]
 ```
 
-A draft states its vehicle on its `Runner:` line, which decides it whatever `worker_mode` or a session's `workerMode` holds, and its brief says the purpose that picked it.
-`draft --start` and `coworkers --land` print each worker's mode and where it came from: a mode that did not come from the `Runner:` line is named in the report, and a draft with no `Runner:` line is routed by the session's `workerMode`, else `worker_mode`, else a keyword guess labelled `fallback: no Runner: line`.
+| Branch | Rests on |
+|---|---|
+| [1] a file a live session holds | the address book p4-phi hands each session, `book.md` in its session folder, names each live session by id with the files its brief names on a `Files:` line and its owned paths, and a message naming such a file sent to any other session is held: `book.py` |
+| [2] here | sub-agents.md: "Use the **main conversation** when", and best-practices.md: "a fresh subagent first has to gather context your conversation already had, so it can end up *slower* than doing the task where you are" |
+| [3] a subagent, first of the delegated vehicles | agent-teams.md: "Before you set up a team, check whether a lighter option does the job."; sub-agents.md: "The work is self-contained and can return a summary", "**Background subagents** run concurrently while you continue working." and "A subagent that can both analyze and fix issues."; costs.md: "Running tests, fetching documentation, or processing log files can consume significant context. Delegate these to subagents" |
+| [4] a workflow | workflows.md: "Reach for a workflow when a task needs more agents than one conversation can coordinate", and "it can have independent agents adversarially review each other's findings before they're reported"; its opt-in: "Claude treats a direct request as the same opt-in" |
+| [5] an agent team | agent-teams.md: "Use agent teams when teammates need to share findings, challenge each other, and coordinate on their own.", and "For sequential tasks, same-file edits, or work with many dependencies, a single session or subagents are more effective." |
+| [6] a team in a terminal session | agent-teams.md: "Spawning teammates also requires an interactive session." and "One team per session" |
+| [7] a session outside this one | sub-agents.md: "For work that needs to keep running in parallel or won't fit in one context window, run it in separate sessions"; a start is refused where its `Files:` overlap a running session's: `starts.files_of`; the pools as "The pool" reads them |
+| [8] an interactive tab | headless.md: under `--permission-prompts none` "Claude Code removes the tools that need an answer from a person, such as `AskUserQuestion`"; best-practices.md: "No amount of configuration replaces watching the first minute and stepping in when Claude heads somewhere you didn't intend." |
+| [9] an offscreen run | best-practices.md, of `claude -p`: "runs once and exits, which is how Claude Code ends up in CI jobs, git hooks, and shell loops." |
+
+A draft states its vehicle on its `Runner:` line, and its brief says the purpose that picked it: `draft --start` and `coworkers --land` start what that line says and nothing else, and refuse a draft or a section that changes files with no `Runner:` line, or with a bare `print`.
+
+### The pool
+
+```
+an offscreen run, by the `pools:` line `phi.py balance` prints
+├─ Max plan ok                         → `Runner: print max`
+├─ Max plan low, API credit ok         → `Runner: print api`
+└─ Max plan low, API credit low        → no run starts: the shape line names the piece as waiting for a pool,
+                                         and ezexe is asked for spend beyond the pools
+```
+
+| Condition | Rests on |
+|---|---|
+| the `pools:` line | `phi.pools_line`: the API credit ok or low and the Max plan ok or low, each with its reason, printed by `phi.py balance` and by a start |
+| Max plan ok → `print max` | house rule: two workers started on the API credit while the Max plan read 5 percent used, which was wrong |
+| Max plan low, API credit ok → `print api` | the worker profile `p4-workers` bills a Claude Console credit that covers `claude -p` and not interactive Claude Code, measured on 2026-11-24, so `print api` is the one vehicle that spends it |
+| both low → no run | `orchestrator.md` of the skill `plan-planner`: ezexe is asked "spend beyond the pools" |
+| an interactive tab, a team, this session and its subagents | the Max plan, whatever the line reads, by the measure of 2026-11-24; best-practices.md: "every subagent sends its own requests and they count against the same usage as your main conversation" |
+
+A run waits for a slot of the pool its `Runner:` line names, and nothing moves it to the other pool: `phi.pool_slots`.
 
 ### What each vehicle can do
 
@@ -78,19 +117,21 @@ A team is never run offscreen: agent-teams.md gives teammates only to an interac
 
 | A draft or a command | What starts | Its pool |
 |---|---|---|
-| `Runner: print` | `claude -p` in `bypassPermissions`, its output teed into its node's log | by `coworkers --land`, an API-credit slot while one is free, else a Max-plan slot; by `draft --start`, the profile `p4-workers` unless the API credit is low |
-| `Runner: print api`, `Runner: print max` | the same | that pool alone |
+| `Runner: print api` | `claude -p` in `bypassPermissions`, its output teed into its node's log | the API credit, the Console profile |
+| `Runner: print max` | the same | the Max plan, the claude.ai login |
 | `Runner: interactive` | an interactive `claude` in a Terminal tab | the Max plan |
 | `Runner: team`, on a plan's section or a draft | an interactive `claude` with the team variable set, whose lead forms the team | the Max plan |
-| a planner's draft, offscreen | a headless planner, which writes the plan file `draft --start` names and reads it with subagents | as `print` |
-| a planner's draft, interactive | a planner in plan mode with the team variable set, which reads with teammates and ends at ExitPlanMode | the Max plan |
-| `coworkers --plan-sections` | each section planner of a top plan as an interactive team planner | the Max plan |
-| `coworkers --land --planner <name>` | offscreen workers build the section, as `coworkers --land`; only where a store or a session sets `build_in_planner` true does the planner that wrote it build it in its own tab, where a Max slot is free and the Max plan is not low | as `print`, or the Max plan for the planner's build |
+| a bare `Runner: print` | nothing: the start is refused, and the refusal says to name `print api` or `print max` by "The pool" | none |
+| a draft, a section that changes files, or a brief of `--plan-sections` with no `Runner:` line | nothing: the start is refused, and the refusal says to name a vehicle by "The vehicle" | none |
+| a planner's draft, `Runner: print api` or `Runner: print max` | a headless planner, which writes the plan file `draft --start` names and reads it with subagents | the pool its line names |
+| a planner's draft, `Runner: interactive` or `Runner: team` | a planner in plan mode with the team variable set, which reads with teammates and ends at ExitPlanMode | the Max plan |
+| `coworkers --plan-sections` | each section planner of a top plan by the `Runner:` line of its brief: `print api` or `print max` a headless planner, `interactive` or `team` an interactive one; the approval of each plan stays ezexe's whichever vehicle wrote it | the pool its line names |
+| `coworkers --land` | each run of an approved plan by its section's `Runner:` line, waiting for a slot of the pool that line names | the pool its line names |
+| `coworkers --land --planner <name>` | the runs as `coworkers --land`; only where a store or a session sets `build_in_planner` true does the planner that wrote the section build it in its own tab | each run's own, or the Max plan for the planner's build |
 | a draft with no parent | a desktop session, an orchestrator under its starter | the starter's |
 
 A terminal worker starts on the integrator's level, and a planner on the planner's, unless its brief carries `Model:` and `Effort:` lines, so a draft for any other role carries its role's level on them; a desktop start takes its kind's level, `plans.child_level`, where a brief's own lines win too.
 A desktop start is held to its starter's effort, a limit of `start_session` that no page states; a terminal start is not, since its `--effort` sets "the effort level for the current session" by cli-reference.md.
-The worker profile `p4-workers` bills a Claude Console credit that covers `claude -p` and not interactive Claude Code, measured on 2026-11-24, so an offscreen run spends the API credit and an interactive tab the Max plan.
 See more: https://code.claude.com/docs/en/headless.md
 
 ### A plan's delegations
@@ -102,10 +143,10 @@ See more: https://code.claude.com/docs/en/headless.md
 | the read of a group that earns a team, by an interactive planner | teammates, counted by "The count", on the level of "readers" below |
 | the read of a group that earns a team, by a headless planner | read-only subagents, counted by "The count", on the level of "readers" below |
 | a reader that ended before its list | one `p4-phi:check` reads what it was to read, as its last round |
-| the landing of an approved plan's runs, where a Terminal panel is there | offscreen workers by `phi.py coworkers --land`, each run by its section's `Runner:` line |
-| the landing, where no Terminal panel is there | `p4-phi:integrator` subagents, in parallel where runs share no file |
+| each section's `Runner:` line, written with the plan | the vehicle the flow under "The vehicle" picks for its run, and for `print` its pool by "The pool" |
+| the landing of an approved plan's runs | `phi.py coworkers --land`, which starts each run as its section's `Runner:` line says |
 | the plan's audit | the bundled skill `code-review` on the merged range and one `p4-phi:check`, the pair the plan's `Audited:` line names |
-| each fix the plan's audit confirms | an offscreen worker, as a run is landed |
+| each fix the plan's audit confirms | the vehicle the flow under "The vehicle" picks: a `p4-phi:integrator` subagent where no reason of its last branch holds, in parallel where fixes share no file |
 
 ## The count
 
@@ -114,7 +155,7 @@ See more: https://code.claude.com/docs/en/headless.md
 | subagents | one a piece of independent work, a plan's run or a lens of a plan's read each a piece; 20 at most running at once by default | sub-agents.md: "when 20 subagents are running in a session, spawning another with the Agent tool fails"; workflows.md: "A few delegated tasks per turn" |
 | workflow agents | the session's size guideline, `medium` by default: "Fewer than 10 agents"; past it only where ezexe's prompt asks for that scale or ultracode is on, and said so in the shape line | workflows.md: "Claude Code sends the guideline to Claude as advice, not a cap, so a prompt that calls for a different scale still overrides it." |
 | teammates | three to five; a plan's read takes one a lens | agent-teams.md: "Start with 3-5 teammates for most workflows." and "Three focused teammates often outperform five scattered ones." |
-| terminal workers | one a shard, its paths as "The brief" gives them; at once only as many as the pools have free slots, four of the API credit and two of the Max plan by default, the rest printed as waiting | `phi.pool_slots`, `phi.slot_assigner` |
+| terminal workers | one a shard, its paths as "The brief" gives them; at once only as many as the pool its `Runner:` line names has free slots, four of the API credit and two of the Max plan by default, the rest printed as waiting | `phi.pool_slots` |
 | any vehicle | more than ten agents only where ezexe asked for that scale or ultracode is on | house rule |
 
 Ultracode changes the opt-in and not this rubric: workflows.md says that with it on "The `Large workflow` warning doesn't appear", the concurrent subagent limit "isn't enforced" and the first workflow launch is not asked about, and "each request uses more tokens".
@@ -149,6 +190,7 @@ The brief is the agent's only context: sub-agents.md, "It doesn't see your conve
 | A brief carries | Rests on |
 |---|---|
 | the objective, the files and pages to read, and what done looks like as a check the agent runs, which comes back pass or fail | best-practices.md: "Give Claude something it can run that comes back pass or fail." |
+| the outcome asked for whole, with every file its edits need, the code and config that would negate it included: the files named in the request are where the work starts, and what negates the outcome is changed with it, never reported as a finding with a question | house rule |
 | the output form: a short summary, a file's path with a summary for a long result, a `schema` where code reads the result | best-practices.md: "Ask for short summaries back"; workflows.md: "If you pass a `schema` on an `agent()` call, that subagent returns JSON matching the shape instead of prose." |
 | the paths it may write, disjoint from every other writer's, as a `Files:` line for a session; a reader writes nothing | agent-teams.md: "Break the work so each teammate owns a different set of files."; a session's start is refused where its `Files:` overlap a running session's: `starts.files_of` |
 | each house rule the agent must keep, restated | sub-agents.md: "restate it in the prompt you give Claude when delegating" |

@@ -24,7 +24,8 @@ who are you?
      what are you about to do?
      ├─ write a plan, or read one in rounds
      │    p4-phi is installed?
-     │    ├─ yes → `phi.py draft "<the words>"`, then the `draft --start` line it prints, which starts a planner
+     │    ├─ yes → `phi.py draft "<the words>"` with the `Runner:` line the skill sub-agentic picks under
+     │    │        "The vehicle", then the `draft --start` line it prints, which starts a planner
      │    │        ├─ the planner started → wait for its report; a headless planner's plan is then yours to put to ezexe
      │    │        └─ the start is refused, or the planner does not start → as "no"
      │    └─ no  → write the plan yourself and have it read as planner.md, "One reader", says
@@ -35,7 +36,7 @@ who are you?
 |---|---|---|
 | write a plan | as the flow above routes you | `planner.md` |
 | read a plan in rounds | the planner does it, never the session ezexe is at while a planner can be drafted | `planner.md` |
-| hand an approved plan to workers | `phi.py coworkers "<plan>" --checkout "<checkout>" --land` | `orchestrator.md` |
+| hand an approved plan to workers | `phi.py coworkers "<plan>" --checkout "<checkout>" --land`, each run by its section's `Runner:` line | `orchestrator.md` |
 | land sections as a worker | your brief's sections, one commit each by `phi.py commit` | `orchestrator.md` |
 | close a plan | the audit, then `phi.py plan close` | `The moves`, below |
 | park, drop or revive a plan | on ezexe's word only | `The moves`, below |
