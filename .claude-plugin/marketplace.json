@@ -4,7 +4,7 @@
     "name": "ezexe"
   },
   "metadata": {
-    "description": "Three Claude Code plugins: p4-phi, which keeps what linked sessions hand each other; p4-temportal, which keeps the project's auto memory in its store by Claude Code's own autoMemoryDirectory, leaves each session's scratchpad to the app, and gives the store's files lifetimes; and p4-skillex, which holds the skills no plugin's directive owns."
+    "description": "Two Claude Code plugins: p4-temportal, which keeps the project's auto memory in its store by Claude Code's own autoMemoryDirectory, leaves each session's scratchpad to the app, and gives the store's files lifetimes; and p4-skillex, which holds the skill of p4 that no plugin's directive owns: sub-agentic, ezexe's house rules for delegated work."
   },
   "plugins": [
     {
@@ -21,20 +21,9 @@
       ]
     },
     {
-      "name": "p4-phi",
-      "source": "./lbiza/plugins/p4-phi",
-      "description": "What linked Claude Code sessions hand each other.",
-      "category": "productivity",
-      "keywords": [
-        "phi",
-        "sessions",
-        "p4"
-      ]
-    },
-    {
       "name": "p4-skillex",
       "source": "./lbiza/plugins/p4-skillex",
-      "description": "The skills of p4 that no plugin's directive owns: sub-agentic and native.",
+      "description": "The skill of p4 that no plugin's directive owns: sub-agentic, ezexe's house rules for delegated work.",
       "category": "productivity",
       "keywords": [
         "skills",

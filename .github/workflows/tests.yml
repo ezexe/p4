@@ -1,7 +1,7 @@
 name: tests
 
 # A second read of every push to main and of every pull request, on a machine that is not ezexe's: every test of the
-# repository under pytest, and Claude Code's own checks of the catalog and the three plugins.
+# repository under pytest, and Claude Code's own checks of the catalog and the plugins.
 # It holds no secret and asks for no token beyond a read of the checkout.
 
 on:
@@ -28,8 +28,7 @@ concurrency:
 
 jobs:
   pytest:
-    # The systems Claude Code runs the plugins on. On Windows the hook runners are sh scripts that run under Git Bash,
-    # and four skip marks of p4-phi's tests let their tests run only there.
+    # The systems Claude Code runs the plugins on. On Windows the hook runners are sh scripts that run under Git Bash.
     strategy:
       fail-fast: false
       matrix:
@@ -66,15 +65,9 @@ jobs:
           claude --version
       - name: Validate the catalog
         run: claude plugin validate . --strict
-      - name: Validate p4-phi
-        if: ${{ !cancelled() }}
-        run: claude plugin validate lbiza/plugins/p4-phi --strict
       - name: Validate p4-temportal
         if: ${{ !cancelled() }}
         run: claude plugin validate lbiza/plugins/p4-temportal --strict
-      - name: Test p4-phi's hooks module
-        if: ${{ !cancelled() }}
-        run: claude plugin test lbiza/plugins/p4-phi
       - name: Test p4-temportal's hooks module
         if: ${{ !cancelled() }}
         run: claude plugin test lbiza/plugins/p4-temportal

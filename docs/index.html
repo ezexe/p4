@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>p4-phi docs</title>
-<meta name="description" content="Interactive documents for p4-phi, the Claude Code plugin that keeps what linked desktop sessions hand each other.">
+<title>p4 docs</title>
+<meta name="description" content="Documents for p4, the marketplace of two Claude Code plugins, p4-temportal and p4-skillex.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='14' height='14' rx='4' fill='%230b6b66'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -52,125 +52,14 @@ code{font:.9em var(--mono)}
 <body>
 <div class="wrap">
   <header>
-    <div class="mark">p4-phi · docs</div>
+    <div class="mark">p4 · docs</div>
     <button class="theme" id="theme" type="button" aria-label="Switch between light and dark">theme</button>
   </header>
-  <h1>Documents you can work with your hands</h1>
-  <p class="lede">p4-phi is the Claude Code plugin of the marketplace <code>p4-marketplace</code> that keeps what linked Claude desktop sessions hand each other. Each page here is one self-contained HTML file. Open one, change what it shows, and copy the calls and commands it prints.</p>
+  <h1>The p4 documents</h1>
+  <p class="lede">The marketplace <code>p4-marketplace</code> holds two Claude Code plugins: p4-temportal, which keeps in the project's store what Claude Code would write outside the project, and p4-skillex, which holds the skill of p4 that no plugin's directive owns. Each page here is one self-contained HTML file.</p>
 
   <h2>Documents</h2>
   <ul class="cards">
-    <li>
-      <a class="doc" href="session-tree.html">
-        <svg viewBox="0 0 132 84" aria-hidden="true">
-          <g fill="none" stroke="var(--line)" stroke-width="1.5">
-            <path d="M34 20 C34 34 20 34 20 46"/><path d="M34 20 C34 34 48 34 48 46"/>
-            <path d="M48 54 C48 62 48 62 48 68"/><path d="M98 20 C98 34 98 34 98 46"/>
-          </g>
-          <path d="M98 20 C98 40 62 44 50 66" fill="none" stroke="var(--app)" stroke-width="1.5" stroke-dasharray="3 3"/>
-          <g fill="var(--phi-bg)" stroke="var(--phi)" stroke-width="1.5">
-            <rect x="20" y="10" width="28" height="12" rx="4"/><rect x="84" y="10" width="28" height="12" rx="4"/>
-            <rect x="8" y="44" width="24" height="12" rx="4"/><rect x="36" y="44" width="24" height="12" rx="4"/>
-            <rect x="36" y="66" width="24" height="12" rx="4"/><rect x="86" y="44" width="24" height="12" rx="4"/>
-          </g>
-        </svg>
-        <div>
-          <h3>The session tree</h3>
-          <p>Start orchestrators, workers and coworkers on a live tree. Detach to top level, reparent, split a queue into workers that each write on paths of their own in one checkout, and mark a session done. Each move prints the real call or command that performs it.</p>
-          <span class="file">session-tree.html</span>
-        </div>
-      </a>
-    </li>
-    <li>
-      <a class="doc" href="session-levels.html">
-        <svg viewBox="0 0 132 84" aria-hidden="true">
-          <g fill="none" stroke="var(--line)" stroke-width="1.5">
-            <path d="M48 16 H86 V26"/><path d="M28 22 V40 H112 V48"/><path d="M56 40 V48"/><path d="M84 40 V48"/><path d="M56 60 V68"/>
-          </g>
-          <path d="M28 22 V40 H56 V48" fill="none" stroke="var(--phi)" stroke-width="1.5" stroke-dasharray="3 3"/>
-          <g fill="var(--phi-bg)" stroke="var(--phi)" stroke-width="1.5">
-            <rect x="10" y="10" width="38" height="12" rx="4"/><rect x="68" y="26" width="38" height="12" rx="4"/>
-          </g>
-          <g fill="var(--panel)" stroke="var(--phi)" stroke-width="1.5">
-            <rect x="16" y="48" width="24" height="12" rx="6"/><rect x="44" y="48" width="24" height="12" rx="6"/><rect x="72" y="48" width="24" height="12" rx="6"/>
-          </g>
-          <g fill="var(--app-bg)" stroke="var(--app)" stroke-width="1.5">
-            <rect x="100" y="48" width="24" height="12" rx="6"/><rect x="44" y="68" width="24" height="12" rx="6"/>
-          </g>
-        </svg>
-        <div>
-          <h3>Delegation</h3>
-          <p>Choose a kind of task and see where p4-phi sends it: a worker, a background subagent or a background command. Step through the path its result takes back, and read the model and effort a worker starts with.</p>
-          <span class="file">session-levels.html</span>
-        </div>
-      </a>
-    </li>
-    <li>
-      <a class="doc" href="puppeteer.html">
-        <svg viewBox="0 0 132 84" aria-hidden="true">
-          <rect x="40" y="4" width="52" height="24" rx="7" fill="none" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="3 3"/>
-          <g fill="none" stroke="var(--app)" stroke-width="1.5" stroke-dasharray="3 3">
-            <path d="M58 22 C58 36 24 32 24 44"/><path d="M66 22 C66 34 66 34 66 44"/><path d="M74 22 C74 36 108 32 108 44"/>
-          </g>
-          <g fill="none" stroke="var(--line)" stroke-width="1.5">
-            <path d="M24 56 C24 62 24 62 24 66"/><path d="M108 56 C108 62 108 62 108 66"/>
-          </g>
-          <rect x="52" y="10" width="28" height="12" rx="4" fill="var(--app-bg)" stroke="var(--app)" stroke-width="1.5"/>
-          <g fill="var(--phi-bg)" stroke="var(--phi)" stroke-width="1.5">
-            <rect x="10" y="44" width="28" height="12" rx="4"/><rect x="52" y="44" width="28" height="12" rx="4"/><rect x="94" y="44" width="28" height="12" rx="4"/>
-            <rect x="12" y="66" width="24" height="12" rx="4"/><rect x="96" y="66" width="24" height="12" rx="4"/>
-          </g>
-        </svg>
-        <div>
-          <h3>The puppeteer</h3>
-          <p>A session nobody started that starts an orchestrator is a puppeteer, and it controls the orchestrators it started. Make each move on a model, read the lines p4-phi hands the puppeteer, archive a session through the app's approval card, and watch the board rewrite itself.</p>
-          <span class="file">puppeteer.html</span>
-        </div>
-      </a>
-    </li>
-    <li>
-      <a class="doc" href="tree-compare.html">
-        <svg viewBox="0 0 132 84" aria-hidden="true">
-          <g fill="none" stroke="var(--line)" stroke-width="1.5">
-            <path d="M22 22 C22 34 14 34 14 44"/><path d="M22 22 C22 34 38 34 38 44"/><path d="M38 56 C38 62 38 62 38 66"/>
-            <path d="M96 20 C96 30 80 30 80 38"/><path d="M96 20 C96 30 112 30 112 38"/>
-            <path d="M80 50 C80 58 70 58 70 64"/><path d="M80 50 C80 58 90 58 90 64"/>
-          </g>
-          <path d="M66 6 V78" fill="none" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="2 4"/>
-          <g fill="var(--phi-bg)" stroke="var(--phi)" stroke-width="1.5">
-            <rect x="8" y="10" width="28" height="12" rx="4"/><rect x="4" y="44" width="20" height="12" rx="4"/>
-            <rect x="28" y="44" width="20" height="12" rx="4"/><rect x="28" y="66" width="20" height="12" rx="4"/>
-          </g>
-          <g fill="var(--app-bg)" stroke="var(--app)" stroke-width="1.5">
-            <rect x="88" y="8" width="16" height="12" rx="6"/><rect x="72" y="38" width="16" height="12" rx="6"/>
-            <rect x="104" y="38" width="16" height="12" rx="6"/><rect x="62" y="64" width="16" height="12" rx="6"/>
-            <rect x="82" y="64" width="16" height="12" rx="6"/>
-          </g>
-        </svg>
-        <div>
-          <h3>Two trees that share a name</h3>
-          <p>p4-phi's session tree beside the two trees of ezexe/phi, the call tree its Zeckendorf register page draws and the ensemble of shard models <code>phi_rank/tree.py</code> builds. Change a small live drawing of each, then read what each is made of, what a link means, and how each grows, moves and leaves.</p>
-          <span class="file">tree-compare.html</span>
-        </div>
-      </a>
-    </li>
-    <li>
-      <a class="doc" href="session-files.html">
-        <svg viewBox="0 0 132 84" aria-hidden="true">
-          <g fill="var(--phi-bg)" stroke="var(--phi)" stroke-width="1.5">
-            <path d="M20 12 H60 L72 24 V72 H20 Z"/>
-          </g>
-          <g fill="none" stroke="var(--line)" stroke-width="1.5">
-            <path d="M80 20 H116"/><path d="M80 34 H116"/><path d="M80 48 H116"/><path d="M80 62 H104"/><path d="M28 36 H62"/><path d="M28 48 H62"/><path d="M28 60 H52"/>
-          </g>
-        </svg>
-        <div>
-          <h3>A session's files</h3>
-          <p>What p4-phi keeps in each linked session's folder and hands between sessions: turns and their deltas, the anchor, the rebase check, task lists, background tasks, the order of what is handed beside one prompt and the caps.</p>
-          <span class="file">session-files.html</span>
-        </div>
-      </a>
-    </li>
     <li>
       <a class="doc" href="claude-settings.html">
         <svg viewBox="0 0 132 84" aria-hidden="true">
@@ -183,7 +72,7 @@ code{font:.9em var(--mono)}
         </svg>
         <div>
           <h3>Claude Code settings</h3>
-          <p>The settings p4 writes into a project's local settings file, how it records and checks them again when Claude Code or a plugin changes, every other key and variable placed once, and the hook answers left to the app.</p>
+          <p>The settings p4 writes into a project's local settings file, how it records and checks them again when Claude Code or a plugin changes, and every other key and variable placed once.</p>
           <span class="file">claude-settings.html</span>
         </div>
       </a>
@@ -203,8 +92,8 @@ code{font:.9em var(--mono)}
           <path d="M58 42 H74" fill="none" stroke="var(--phi)" stroke-width="1.5" stroke-dasharray="3 3"/>
         </svg>
         <div>
-          <h3>Developing p4-phi while it is installed</h3>
-          <p>Load the copy under edit for one session, turn the installed copy off for the development project only, check each copy's data folder, check what the plugin makes a model do with its evals suite, and let Claude Code's auto-update move the installed copy after a landing bumps a version, all with Claude Code's own commands, flags and settings. One section sets Claude Code's own goal and plan beside p4-phi, with what seven live probes showed.</p>
+          <h3>Developing a p4 plugin while it is installed</h3>
+          <p>Load the copy under edit for one session, turn the installed copies off for one project only, check each copy's data folder, and let Claude Code's auto-update move the installed copy after a landing bumps a version, all with Claude Code's own commands, flags and settings.</p>
           <span class="file">plugin-development.html</span>
         </div>
       </a>
@@ -212,7 +101,7 @@ code{font:.9em var(--mono)}
   </ul>
 
   <footer>
-    The plugin's code is in <a href="https://github.com/ezexe/p4">ezexe/p4</a>, under <code>lbiza/plugins/p4-phi</code>. These pages are in the same repository, under <code>docs/</code>.
+    The plugins' code is in <a href="https://github.com/ezexe/p4">ezexe/p4</a>, under <code>lbiza/plugins</code>. These pages are in the same repository, under <code>docs/</code>.
   </footer>
 </div>
 <script>
