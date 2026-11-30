@@ -1,7 +1,7 @@
 {
   "name": "p4-skillex",
   "version": "0.1.2",
-  "description": "The skills of p4 that no plugin's directive owns: sub-agentic, ezexe's house rules for delegated work, and native, p4's own rules on Claude Code's own features with the command or tool that carries each.",
+  "description": "The skill of p4 that no plugin's directive owns: sub-agentic, ezexe's house rules for delegated work.",
   "author": {
     "name": "ezexe"
   },

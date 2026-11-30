@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """test_skillex.py: p4-skillex, the plugin that holds the skills no plugin's directive owns.
 
-It holds sub-agentic and native. Each is there with its name, none is left at an old path, and no file of
-the repository names one of them by the plugin that held it before, nor plan-planner by p4-skillex, which held it
-until p4-temportal took it back.
+It holds sub-agentic. It is there with its name, no skill is left at an old path, and no file of the repository
+names it by the plugin that held it before, nor plan-planner by p4-skillex, which held it until p4-temportal took
+it back.
 
     python -m pytest tests/p4-skillex/test_skillex.py
 """
@@ -17,12 +17,11 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 PLUGINS = ROOT / "lbiza" / "plugins"
 SKILLEX = PLUGINS / "p4-skillex"
-SKILLS = ("sub-agentic", "native")
+SKILLS = ("sub-agentic",)
 OLD = ("lbiza/plugins/p4-temportal/skills/sub-agentic",
-       "lbiza/plugins/p4-skillex/skills/plan-planner", ".claude/skills/native")
+       "lbiza/plugins/p4-skillex/skills/plan-planner")
 # the old names, written in parts so that this file does not say them
 OLD_NAMES = re.compile("|".join((r"p4-skillex:" + "plan-planner",
-                                 r"\.claude/skills/" + "native",
                                  r"p4-temportal/skills/sub-agentic",
                                  r"p4-skillex/skills/" + "plan-planner",
                                  r"p4-skillex's skill (?:`|<code>)?" + "plan-planner")))
