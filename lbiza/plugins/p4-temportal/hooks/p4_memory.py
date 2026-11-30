@@ -2,7 +2,7 @@
 """p4_memory.py: p4-temportal's memory part. Claude Code writes and loads the project's auto memory itself, in the
 store's `<project>/.claude/p4/temportal/memory/` once `autoMemoryDirectory` in the project's
 `.claude/settings.local.json` names that folder, by https://code.claude.com/docs/en/memory, section Storage location.
-p4-phi's settings writer, ezexe/p4#246, writes that key. Until it is there, Claude Code keeps the memory in its own folder,
+The settings keeper of p4conf.py writes that key. Until it is there, Claude Code keeps the memory in its own folder,
 `~/.claude/projects/<project>/memory/`, and this part moves no file out of it and writes nothing into it.
 
   migrate    at SessionStart, moves files left in an earlier place of the store's layout and prints that move's line
@@ -11,9 +11,7 @@ p4-phi's settings writer, ezexe/p4#246, writes that key. Until it is there, Clau
              saving memory there: the store lies outside the working directory, no user or managed additionalDirectories
              entry holds it, and a repository settings file chose the folder.
 
-Every failure prints a one-line notice and exits 0. `migrate` is the script's one command: `mirror` and `sweep`, the
-PostToolUse and Stop commands that moved memory into the store, are gone, since Claude Code writes the memory there
-itself, and an installed version runs the scripts of its own folder in Claude Code's plugin cache.
+Every failure prints a one-line notice and exits 0. `migrate` is the script's one command.
 """
 
 import json

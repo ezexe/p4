@@ -3,7 +3,8 @@
 across sessions, at the place p4conf.LAYOUT gives the key `scratchpad`, `<project>/.claude/p4/temportal/notebook/`,
 with its logs, build output and binaries in its `.out/`, which ignores itself. Each session's scratchpad directory is
 Claude Code's own: it makes one under the system temp directory for each session and deletes it with the session's
-transcript, and no command here moves, links, stages, commits or removes one.
+transcript. No command here moves or links one: the model's own tools write it, and Claude Code refuses a tool's write
+that reaches `.claude/` through a link, as links.py records.
 
   notebook-out   at SessionStart, seeds the notebook's `.out/.gitignore` with `*`, seeds it again when it is missing
                  or changed, and moves every log, build output and binary found elsewhere in the notebook into `.out/`
@@ -16,21 +17,12 @@ transcript, and no command here moves, links, stages, commits or removes one.
                  when that file is a log, a build output or a binary outside `.out/`, the same move runs at once,
                  and the line it says is a `systemMessage`, which ezexe reads. Any other path moves nothing.
 
-`tmp-link`, the start command of 0.3.9 that linked a session's scratchpad into the store, is gone, and so are
-`tmp-sweep` and `tmp-close`, which kept each session's scratchpad in the store, and `tmp-unlink`, which made such a
-link a folder again at each start: an installed version runs the scripts of its own folder in Claude Code's plugin
-cache, so no session of an older version reaches this file.
-
 repo-uses is off unless p4.json's scratchpad.asks is true or a person set P4_SCRATCHPAD_ASKS to 1 or true:
 
   repo-uses      at SessionStart, prints one line for each file under `.claude/p4/temportal/src/` that the project
                  repository's tracked code, build, docs or CI names: that file is code the repository uses, so it
                  belongs there. It only reads, with one `git grep`, and is silent outside a git repository or without
                  git.
-
-`ask`, a PreToolUse ask on code written to a temp folder or the notebook, is gone. Claude Code does that itself with
-an ask rule on an `Edit` path, which covers Write, Edit and NotebookEdit, as
-https://code.claude.com/docs/en/permissions.md says: "`Edit` rules apply to all built-in tools that edit files."
 
 Every failure prints a one-line systemMessage and exits 0."""
 

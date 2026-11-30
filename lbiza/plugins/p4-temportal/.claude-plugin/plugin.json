@@ -1,7 +1,7 @@
 {
   "name": "p4-temportal",
   "version": "0.3.97",
-  "description": "Keeps the project's auto memory, notebook and saved code in its .claude/p4 store, where Claude Code writes the memory itself by autoMemoryDirectory, leaves each session's scratchpad to the app, clears what is no longer relevant by lifetimes, and keeps a compaction from losing what a session needs.",
+  "description": "Holds in the project's .claude/p4 store what Claude Code would write outside the project: its auto memory and plans by a settings key, and its transcripts, tool results and file history by a link from Claude Code's own folder. It keeps a notebook and saved code there too, clears what is no longer relevant by lifetimes, and keeps a compaction from losing what a session needs.",
   "author": {
     "name": "ezexe"
   },

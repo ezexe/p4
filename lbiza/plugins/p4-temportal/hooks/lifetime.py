@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 """lifetime.py: p4-temportal's lifetimes, how long a file under `<project>/.claude/p4/temportal/` is kept.
 
-Two kinds of lifetime clear files, as a browser clears its cache and its cookies. A cache rule per folder, in the
-p4.json section `temportal.cache` with paths relative to temportal/, clears the files older than `max_age_days`, and
-then the oldest files while the folder holds more than `max_mb`. Neither clears a set-aside copy younger than an
-hour, which the same start's layout move set aside. The rule of `.layout-conflicts` clears the store's
-phi/.layout-conflicts/ too, where a layout move sets aside the older copies of the files in phi/. In both folders a
-copy's age starts at the later of its own time and its folder's, since a move keeps the time of the copy it sets
-aside and gives the folder it lands in a new one, and neither folder is cleared when it or phi/ is a link or resolves
-to any other place. A cookie is one file or folder with its own expiry, set by `lifetime.py set <path> <lifetime>`
-and kept in temportal/expires.json. A cache rule whose path resolves to memory/, in any letter case, or to a folder
-outside temportal/ clears nothing. A cookie is refused inside memory/, on tmp/ or anything in it, and on the notebook,
-src/, plans/ or expires.json themselves: tmp/ holds only the folders an earlier version kept for each session's
-scratchpad, and the others are never cleared whole.
+  under temportal/                              cleared                                     set in
+  memory/                                       never, and a lifetime on it is refused      nowhere
+  a folder with a cache rule                    at the rule's max_age_days, then the        p4.json, temportal.cache
+                                                oldest files past its max_mb
+  notebook/.out/                                at 14 days or past 500 MB, by default       p4.json, temportal.cache
+  .layout-conflicts/, and phi/.layout-conflicts at 30 days, by default                      p4.json, temportal.cache
+  a file or folder with a cookie                at its expiry                               temportal/expires.json
+  a plan directly in plan-planner/              once older than cleanupPeriodDays           Claude Code's settings
+  a plan in complete/, todo/ or unplanned/      never by age                                ezexe's word
+  projects/ and file-history/, what links.py    never by this script: Claude Code clears    Claude Code's settings
+  holds of ~/.claude                            its own files by its own paths
+  the notebook, src/, plan-planner/, its three  never whole: a cookie on one is refused     nowhere
+  subfolders and expires.json themselves
+  anything else                                 never                                       nowhere
+
+A cache rule whose path resolves to memory/, in any letter case, or to a folder outside temportal/ clears nothing.
+A set-aside copy younger than an hour is never cleared, since the same start's layout move set it aside, and its age
+starts at the later of its own time and its folder's. Neither set-aside folder is cleared when it or phi/ is a link
+or resolves to any other place.
 
 plans/ holds the project's plan files, where Claude Code writes them itself once the settings keeper of p4conf.py
 has written `plansDirectory`. Claude Code's own cleanup clears a plan in `~/.claude/plans` once it is older than
@@ -57,9 +64,7 @@ checkout itself.
 No lifetime ends with a session. A file that goes when its session goes belongs in that session's scratchpad
 directory, which Claude Code makes for the session and deletes with its transcript, by
 https://code.claude.com/docs/en/claude-directory.md, "Session scratchpad directory": "Scratchpad files last as long as
-the session's transcript". The lifetime `session` cleared a cookie at the SessionEnd of the session that set it, which
-a session that is resumed outlives and a session whose process is killed never reaches. `set` refuses it, and a
-cookie an earlier version set that way is listed as such and never cleared.
+the session's transcript".
 
 A file the store's git tracks is removed with its removal staged, so its last version stays in the history, and an
 ignored or untracked file is deleted. The retention sweep stages those removals and no other change, so an edit
@@ -96,9 +101,7 @@ The module registers these four as the slash command `/lifetime` and as the tool
 each as this script's command of the same name. Ahead of the command's name it hands `--cleanup-days <value>`, the
 setting `cleanupPeriodDays` as Claude Code merged it, where a settings source holds the key.
 
-No command hook runs this script. `sweep` and `session-end`, which the command hooks ran at a session's start and end
-before the module did, are gone, and so is the option `--session` of `set`: an installed version runs the scripts of
-its own folder in Claude Code's plugin cache, so no session of an older version reaches this file.
+No command hook runs this script.
 """
 
 import json
@@ -238,15 +241,13 @@ def write_expires(p4, d):
 
 def refusal(p4, path):
     """(rel, None) for a path under temportal/ that may take a cookie, else (rel or None, the reason it may not):
-    outside temportal/, inside memory/, on tmp/ or inside it, or one of WHOLE. `set` and the retention sweep both
+    outside temportal/, inside memory/, or one of WHOLE. `set` and the retention sweep both
     ask it, so an entry of expires.json written by hand clears nothing `set` would refuse."""
     rel = rel_in(p4, path)
     if rel is None:
         return None, f"{path} is not under {home(p4)}"
     if never(rel):
         return rel, f"{rel} is in {rel.split('/')[0]}/, which is never cleared"
-    if rel.split("/")[0].lower() == "tmp":
-        return rel, f"{rel} takes no cookie: tmp/ holds the folders an earlier version kept for each session's scratchpad"
     if rel.lower() in WHOLE:
         return rel, (f"{rel} takes no cookie: {NOTEBOOK}/, src/, {PLANS}/, "
                      + "".join(f"{PLANS}/{shelf}/, " for shelf in SHELVES)[:-2] + f" and {EXPIRES} are never cleared whole")
@@ -256,7 +257,7 @@ def refusal(p4, path):
 def set_cookie(p4, path, lifetime, now=None):
     """Give `path`, a file or folder under temportal/, an expiry -> (rel, expiry). A relative `path` is read from
     temportal/, and the command line makes it absolute from the working folder first. Raises ValueError for a path
-    outside temportal/, inside memory/, on tmp/ or inside it, that is one of WHOLE or that does not exist, and for a
+    outside temportal/, inside memory/, that is one of WHOLE or that does not exist, and for a
     lifetime it cannot read."""
     rel, why = refusal(p4, path)
     if why:
@@ -699,18 +700,9 @@ def compact_at(p4):
 
 
 def let_go(args):
-    """Start this script with `args` in a process of its own and return at once -> True when it started. The process
-    outlives the one that asked and holds none of its handles: on Windows it has a console of its own that shows no
-    window, which the git it runs shares, and a process group of its own, and elsewhere a session of its own."""
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    try:
-        subprocess.Popen([sys.executable, "-I", "-X", "utf8", os.path.abspath(__file__), *args],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         creationflags=flags if os.name == "nt" else 0, start_new_session=os.name != "nt",
-                         close_fds=True)
-    except OSError:
-        return False
-    return True
+    """Start this script with `args` in a process of its own and return at once -> True when it started, by
+    hookio.let_go."""
+    return hookio.let_go(os.path.abspath(__file__), args)
 
 
 def own_plans():

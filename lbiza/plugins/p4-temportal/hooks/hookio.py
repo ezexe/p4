@@ -1,12 +1,13 @@
 """hookio.py: what every p4-temportal hook script reads the same way, kept once here. A hook's input is the JSON
 Claude Code writes on its stdin, and its project is CLAUDE_PROJECT_DIR, which Claude Code sets for a hook, else the
-input's `cwd`, as the hooks reference describes both. A link into the store is removed as a link, never by entering
-it. Only p4-temportal's hooks import it; p4conf.py beside this file holds is_link and the store's
-own-repository test.
+input's `cwd`, as the hooks reference describes both. make_link makes a folder a link to another and drop_link removes
+the link itself, never by entering it. let_go starts a script in a process of its own. Only p4-temportal's hooks
+import it; p4conf.py beside this file holds is_link and the store's own-repository test.
 """
 
 import json
 import os
+import subprocess
 import sys
 
 
@@ -21,6 +22,40 @@ def payload_from_stdin():
 def project_root(payload):
     """The project a hook runs for: CLAUDE_PROJECT_DIR, else the input's cwd, else the working folder."""
     return os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd()
+
+
+def make_link(target, link):
+    """Make `link` a link to the folder `target`: a junction on Windows, which needs no privilege and reaches another
+    volume, and a symlink elsewhere."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(os.path.abspath(target), os.path.abspath(link))
+    else:
+        os.symlink(os.path.abspath(target), link, target_is_directory=True)
+
+
+def drop_link(link):
+    """Remove the link itself, never what it reaches: a junction is removed as a folder, which drops only its reparse
+    point."""
+    if os.path.islink(link):
+        os.unlink(link)
+    else:
+        os.rmdir(link)
+
+
+def let_go(script, args):
+    """Start `script` with `args` in a process of its own and return at once -> True when it started. The process
+    outlives the one that asked and holds none of its handles: on Windows it has a console of its own that shows no
+    window, which the git it runs shares, and a process group of its own, and elsewhere a session of its own."""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    try:
+        subprocess.Popen([sys.executable, "-I", "-X", "utf8", script, *args],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=flags if os.name == "nt" else 0, start_new_session=os.name != "nt",
+                         close_fds=True)
+    except OSError:
+        return False
+    return True
 
 
 def same(a, b):

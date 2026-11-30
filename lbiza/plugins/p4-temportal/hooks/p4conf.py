@@ -43,8 +43,6 @@ FILE = "p4.json"
 DEFAULTS = {
     "scratchpad": {
         "asks": False,                   # repo-uses, the start line on code the repo uses; P4_SCRATCHPAD_ASKS wins
-        "tmp": False,                    # no link from a session's scratchpad to temportal/tmp: p4-temportal 0.3.9
-                                         # and older read it and link when it is missing or true, so it is kept false
         # the extensions and folder names the notebook moves into its .out/
         "ignorable_ext": ["log", "out", "tmp", "dump", "pid", "o", "obj", "pdb", "ilk", "exe", "dll", "lib", "so",
                           "dylib", "a", "class", "pyc", "pyo", "tlog", "binlog", "etl", "trace", "lastbuildstate"],
@@ -86,6 +84,9 @@ LAYOUT = {
     "models": "phi/models",
     "archive": "phi/archive",      # what an earlier p4's migration kept verbatim from a per-session tree
     "plans": "temportal/plan-planner",   # the plan files, where plansDirectory points Claude Code, by plan-planner
+    # what links.py holds of `~/.claude`, each a folder Claude Code writes by its own path through a link
+    "projects": "temportal/projects",            # a project's transcripts and tool results
+    "file-history": "temportal/file-history",    # a session's checkpoints
 }
 # Each kind's earlier places in a store, oldest first: at the top of the store, and under recall/ for what an earlier
 # p4-phi kept there. migrate_layout moves files from any of them.
@@ -96,6 +97,7 @@ OLDER["scratchpad"].append("temportal/scratchpad")     # the notebook, before th
 # the plan files, from p4-temportal 0.3.32 to 0.3.54, which kept complete/ and todo/ under them from 0.3.52 on. A
 # folder named plans at the top of the store was never the plans' place and is not moved.
 OLDER["plans"] = ["temportal/plans"]
+OLDER["projects"] = OLDER["file-history"] = []    # no earlier place: a folder of that name at the store's top is not it
 LAYOUT_LOCK = ".layout.lock"              # held while one hook moves the store; the others wait for it
 LAYOUT_CONFLICTS = ".layout-conflicts"    # inside the plugin's folder: the older of two differing copies
 
@@ -295,7 +297,7 @@ def _own_repo(p4):
 
 
 def migrate_layout(p4, commit=True):
-    """Move what lies in an earlier place of the layout into its plugin's folder: memory/, scratchpad/, tmp/ and src/
+    """Move what lies in an earlier place of the layout into its plugin's folder: memory/, scratchpad/ and src/
     into temportal/, and store/ and models/, at the top or under recall/, and archive/ into phi/. .gitignore and
     .gitattributes are rewritten to match, and when `p4` is a git repository of its own the move is committed alone.
     After a move, and at a store's first start, when it has no RECORD yet, keep_settings brings Claude Code's settings
@@ -702,7 +704,9 @@ WRITTEN = "_written"
 # 14 leaves to the copy that wrote them. 16 came with the removal of the group `recall`, which a store that still
 # holds it keeps, since READ_WHEN_SET names it. 17 came with the defaults of p4.json held by the plugin that reads
 # them, each in a file of its own.
-GEN = 17
+# 18 came with the default `scratchpad.tmp` gone, which only p4-temportal 0.3.9 and older read, and with the keeper's
+# switch `claude.links`.
+GEN = 18
 
 
 def _leaves(d, prefix=""):
@@ -1653,7 +1657,7 @@ ALLOW_KEY = "permissions.allow"
 # `keep` and `importLine` are keys of the store's `claude` section the keeper reads and never writes into a settings file.
 # They are not in DEFAULTS: `claude` is in READ_WHEN_SET, so a key set there is read where set, and a default would make
 # _merge report every other `claude.*` key a store sets, raise GEN, and make two P4_* variables.
-OWN_KEYS = ("allowRules", "keep", "importLine")
+OWN_KEYS = ("allowRules", "keep", "importLine", "links")
 LINE = "@.claude/p4/CLAUDE.md"
 LINES_FILE = "CLAUDE.local.md"
 

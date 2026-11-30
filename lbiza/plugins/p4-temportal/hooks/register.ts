@@ -1,55 +1,42 @@
-// p4-temportal's hooks module: the part of the plugin that runs inside Claude Code, where a command hook runs once
-// at its event and is gone. It runs the retention sweep, `lifetime.py tick`, at a session's start, on a timer while
-// the session runs, and in a process let go of at the session's end. It registers lifetime.py's four commands as the
-// slash command `/lifetime`, which a person runs and the model cannot: the Skill tool refuses a command a module
-// registers. It finds the python that find-python.sh proved for the plugin's runner, as p4-phi's module does, and it
-// starts no `sh`.
+// p4-temportal's hooks module: the part of the plugin that runs inside Claude Code.
 //
-// It registers the same four commands as the tool `lifetime` for the model, `mcp__p4-temportal__lifetime`, so a
-// session sets, clears and lists lifetimes itself. The tool is served at `tool.run`, the event that fires once
-// Claude Code allowed the call, so its permission check stands before a `set`, a `clear` and a `now`, which end in
-// deleted files. On Claude Code 2.1.330 no glob selects `tool.run`, so there the allowed call is served at
-// `tool.call`, once Claude Code answered that it came to its run and found no hook. plugins/mods/api.md, "Add a tool", serves a tool at `tool.call`, where an answer skips that
-// check. `tool.run` is in the API types of Claude Code 2.1.326 and is no event on 2.1.322, where a module that
-// names it does not load. So the module names the glob `tool.*` under the tool's matcher and answers where
-// `next.event` is `tool.run`, as the API types say of `on`: "To span versions, ... hook a glob such as `prompt.*`
-// and test `next.event`." On a build with no `tool.run` it registers no tool, since nothing would serve one there,
-// and the sweeps, `/lifetime`, the compaction hooks and the settings it hands on run all the same. Seen on Claude
-// Code 2.1.322 in a `claude -p` run: the module loaded, and a tool registered with nothing but a glob over it was
-// answered "no tool.call hook answered this call".
+//   event                    what the module does
+//   session.start            starts the retention sweep, `lifetime.py tick`, and its timer; registers the slash
+//                            command `/lifetime` and the tool `lifetime`; takes up a quiet minute a reload cut
+//   the timer                the next sweep, after the wait the sweep before it answered
+//   session.end              the last sweep, in a process let go of, with the plan files the session wrote
+//   command.run lifetime     `/lifetime list | set | clear | now`, each lifetime.py's command of that name, which a
+//                            person runs: the Skill tool refuses a command a module registers
+//   tool.* lifetime          the same four for the model, as `mcp__p4-temportal__lifetime`, served only once Claude
+//                            Code allowed the call, since a set, a clear and a now end in deleted files
+//   session.compact          adds the keep list to what the summary is told, and builds the ledger of the files the
+//                            session wrote or edited
+//   classic.SessionStart     hands the settings Claude Code loaded to the command hooks beneath, as `p4_settings`,
+//                            and inside a compaction hands the main conversation's ledger as additional context
+//   classic.PostToolUse      notes each plan file written in a folder named `plans`, for the last sweep
+//   turn.complete            starts the quiet minute, after which a context at or past `temportal.compact_at` compacts
+//   turn.start               ends the quiet minute
 //
-// It also keeps a compaction from losing what a session needs afterwards, at `session.compact`, the event of every
-// compaction, whoever started it. On the way down it adds the keep list to what the summary is told, and builds the
-// ledger: the paths of the files the session wrote or edited, read from the transcript's own tool calls with no
-// model, an earlier ledger's paths among them. The ledger of the main conversation reaches the model as additional
-// context of the SessionStart that Claude Code raises inside a compaction, the documented way to put text behind a
-// summary: context-window.md, "What survives compaction", says of SessionStart hooks that match the `compact`
-// source that "Claude Code runs them and adds their output to the compacted context". Claude Code keeps that text
-// as an attachment of the hook's, so no row of the transcript reads as a message ezexe typed and the session's
-// last prompt stays the one a person sent. Where no SessionStart came inside a compaction, and for the transcript
-// of a subagent, which has no SessionStart of its own, the ledger is one message after the summary, as it was.
+// Where a call of the tool is served:
 //
-// And it starts a compaction itself in a quiet moment, a minute after a turn of the main conversation ended with
-// none begun since, once the context is at or past the line `temportal.compact_at`: 70 percent unless the store's
-// p4.json sets it, and 0 for none. It asks by `$.session.compact`, the plugin's own call, whose compaction reads
-// `plugin` and leaves no command in the transcript. Claude Code refuses that call in a session a program started,
-// with "not available in a headless (-p / SDK) session yet: compaction here runs inside a turn (a /compact prompt);
-// catch it and carry on", seen in the desktop app on Claude Code 2.1.326 and in a scripted session on 2.1.328. So
-// where the call is refused the module runs the slash command `/compact` by `$.command.run`, with no words after
-// it, since this module's own `session.compact` hook hears that compaction and tells the summary the keep list.
+//   a glob reaches `tool.run`, as on Claude Code 2.1.326 to 2.1.328   -> the command runs at `tool.run`
+//   no glob reaches it, as on 2.1.330                                 -> the allowed call comes back up to
+//                                                                        `tool.call` with the words of UNSERVED,
+//                                                                        and the command runs there
+//   the permission check refused the call                             -> the refusal goes up as it came
 //
-// And it hands the plugins' python the settings Claude Code loaded. At `classic.SessionStart`, above every
-// SessionStart command hook, it reads each source by `$.settings.read({ source })`, keeps the few keys p4 reads,
-// and adds them to the hook input as `p4_settings`, which each command hook beneath gets on stdin. p4conf.py's
-// settings keeper takes the managed settings from there, every managed tier merged, where it knew one managed file,
-// and p4_memory.py takes all four sources for its line on a write block. Seen on Claude Code 2.1.328 in a
-// `claude -p` run from a scratch project: each source came back as its file holds it, `flag` as `--settings` gave
-// it and `policy` empty with no managed settings, and a field the module added to the input was on the stdin of
-// a command hook of the same event.
+// How a quiet minute compacts:
 //
-// Each run of lifetime.py is handed the setting `cleanupPeriodDays` as Claude Code merged it, read by
-// `$.settings.read({ key })`. lifetime.py clears the plan files of the store's `temportal/plan-planner` at that age,
-// as Claude Code's own cleanup clears a plan in `~/.claude/plans` and does not reach a folder `plansDirectory` names.
+//   `$.session.compact` is taken, as at a terminal's prompt           -> it compacts with the keep list
+//   it is refused, as in a session a program started                  -> the slash command `/compact` runs, with
+//                                                                        no words after it
+//
+// Where the ledger goes:
+//
+//   the main conversation, and a SessionStart came inside the compaction -> that hook's additional context
+//   a subagent's transcript, or no SessionStart came                     -> one message after the summary
+//
+// It runs lifetime.py with the python find-python.sh proved for the plugin's runner, and it starts no `sh`.
 
 import type {
   EngineInterface,
@@ -170,8 +157,8 @@ const ENDED = { plugin: 'p4-temportal', key: 'turnEnded' } as const
 const HANDED = 'p4_settings'
 const SOURCES = ['user', 'project', 'local', 'policy'] as const
 
-// The keys of a source the plugins' python reads whole. Of `env` it reads the P4_ variables, of `enabledPlugins`
-// the p4 plugins, and of `permissions` the write block and the directories added to it.
+// The keys of a source the plugins' python reads whole. Of `enabledPlugins` it reads the p4 plugins, and of
+// `permissions` the write block and the directories added to it.
 const WHOLE = ['autoMemoryDirectory', 'plansDirectory', 'autoMemoryEnabled'] as const
 const PERMISSIONS = ['blockWritesOutsideWorkingDirectories', 'additionalDirectories'] as const
 
@@ -215,9 +202,6 @@ const made = new Set<string>()
 const edited = new Set<string>()
 const MOST_PLANS = 20
 const PLAN = /[\\/]plans[\\/][^\\/]+\.md$/i
-
-// The first Claude Code whose API types declare `tool.run`: the types of 2.1.325 have none.
-const RUNS_FROM = [2, 1, 326] as const
 
 // What was said to the debug log, each line once.
 const said = new Set<string>()
@@ -516,24 +500,6 @@ function isUnserved(out: unknown): boolean {
   return [out.deny, out.text, out.result].some(said => typeof said === 'string' && said.includes(UNSERVED))
 }
 
-// Whether this Claude Code raises `tool.run`, by the release its version is built from. A version that cannot be
-// read or is spelled as no release counts as one that does, which every build since 2.1.326 is.
-async function hasRun($: EngineInterface): Promise<boolean> {
-  try {
-    const { base, version } = await $.session.version()
-    const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(base ?? version)
-    if (parts === null) return true
-    for (const [at, least] of RUNS_FROM.entries()) {
-      const part = Number(parts[at + 1])
-      if (part !== least) return part > least
-    }
-
-    return true
-  } catch {
-    return true
-  }
-}
-
 // Keeps when the main conversation's last turn ended, or 0 for none. A state that cannot be written is said and
 // left: the timer of this copy of the module runs all the same.
 async function mark($: EngineInterface, at: number): Promise<void> {
@@ -560,8 +526,7 @@ async function resume($: EngineInterface): Promise<void> {
 }
 
 // The slash command and the tool, registered at each start of the module. A name that is taken is refused with a
-// throw, and each is registered whatever became of the other. The tool is left out on a Claude Code with no
-// `tool.run`, where a call of it would find nothing to answer.
+// throw, and each is registered whatever became of the other.
 async function offer($: EngineInterface): Promise<void> {
   try {
     await $.command.register({
@@ -571,11 +536,6 @@ async function offer($: EngineInterface): Promise<void> {
     })
   } catch (error) {
     note($, `/lifetime was not registered: ${reason(error)}`)
-  }
-  if (!(await hasRun($))) {
-    note($, 'the tool lifetime is not registered: this Claude Code has no `tool.run` event to serve it at')
-
-    return
   }
   try {
     await $.tool.register(TOOL)
@@ -719,8 +679,6 @@ function kept(settings: Settings): Record<string, unknown> {
   for (const key of WHOLE) if (settings[key] !== undefined) out[key] = settings[key]
   const plugins = named(settings.enabledPlugins, 'p4-')
   if (plugins !== undefined) out.enabledPlugins = plugins
-  const env = named(settings.env, 'P4_')
-  if (env !== undefined) out.env = env
   const permissions = settings.permissions
   if (isRecord(permissions)) {
     const held = PERMISSIONS.filter(key => key in permissions)

@@ -18,7 +18,7 @@ class RunHookTest(unittest.TestCase):
         (self.root / "hooks").mkdir(parents=True)
         shutil.copy(SRC / "run-hook.sh", self.root / "hooks" / "run-hook.sh")
         shutil.copy(SRC / "find-python.sh", self.root / "hooks" / "find-python.sh")
-        (self.root / "hooks" / "lifetime.py").write_text("print('ran')\n")
+        (self.root / "hooks" / "store.py").write_text("print('ran')\n")
         self.data = self.tmp / "data"
 
     def tearDown(self):
@@ -29,14 +29,14 @@ class RunHookTest(unittest.TestCase):
         return subprocess.run(["sh", (self.root / "hooks" / "run-hook.sh").as_posix(), *args], env=env, capture_output=True, text=True, timeout=60)
 
     def test_python_cached_in_plugin_data(self):
-        out = self.run_hook("lifetime", "sweep")
+        out = self.run_hook("store", "make")
         self.assertIn("ran", out.stdout)
         self.assertTrue((self.data / ".python").is_file())
         self.assertFalse((self.root / ".python").exists())
 
     def test_a_missing_finder_ends_in_the_message_and_exit_0(self):
         (self.root / "hooks" / "find-python.sh").unlink()
-        out = self.run_hook("lifetime", "sweep")
+        out = self.run_hook("store", "make")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("no working python found", json.loads(out.stdout)["systemMessage"])
 

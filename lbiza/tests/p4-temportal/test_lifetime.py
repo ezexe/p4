@@ -674,10 +674,9 @@ class Lifetime(unittest.TestCase):
     def test_the_sweep_refuses_an_entry_set_would_refuse(self):
         """An expires.json entry written by hand for a path `set` refuses is left with its file, and `list` prints a
         cache rule that is not an object."""
-        files = [put(os.path.join(self.t, "memory", "MEMORY.md")), put(os.path.join(self.t, "tmp", "s1", "n.md")),
+        files = [put(os.path.join(self.t, "memory", "MEMORY.md")),
                  put(os.path.join(self.p4, "phi", "store", "rules.md")), put(os.path.join(self.t, "notebook", "p.md"))]
-        entries = {"memory/MEMORY.md": {"expires": 0}, "tmp/s1": {"expires": 0}, "../phi/store": {"expires": 0},
-                   "notebook": {"expires": 0}}
+        entries = {"memory/MEMORY.md": {"expires": 0}, "../phi/store": {"expires": 0}, "notebook": {"expires": 0}}
         lifetime.write_expires(self.p4, entries)
         self.assertEqual(lifetime.sweep(self.p4), "")
         for f in files:
@@ -969,15 +968,13 @@ class Lifetime(unittest.TestCase):
         self.assertTrue(os.path.isdir(os.path.join(self.t, "plan-planner")))
         self.assertEqual(os.path.join(self.p4, *p4conf.PLANS.split("/")), os.path.join(self.t, lifetime.PLANS))
 
-    def test_no_cookie_on_tmp_or_on_the_folders_and_file_of_temportal_itself(self):
-        """A cookie on tmp/ or anything in it, or on the notebook, src/ or expires.json themselves, is refused, since
-        tmp/ holds only what an earlier version kept for each session's scratchpad and those are never cleared whole."""
-        put(os.path.join(self.t, "tmp", "s1", "probe", "out.txt"))
+    def test_no_cookie_on_the_folders_and_file_of_temportal_itself(self):
+        """A cookie on the notebook, src/ or expires.json themselves is refused, since those are never cleared
+        whole."""
         put(os.path.join(self.t, "src", "kept.py"))
         lifetime.set_cookie(self.p4, put(os.path.join(self.t, "notebook", "page.html")), "1d")
         accepted = []
-        for rel in ("tmp", "tmp/s1", "tmp/s1/probe", "tmp/s1/probe/out.txt", "Tmp/s1", "notebook", "src",
-                    lifetime.EXPIRES):
+        for rel in ("notebook", "src", lifetime.EXPIRES):
             try:
                 lifetime.set_cookie(self.p4, os.path.join(self.t, *rel.split("/")), "1d")
                 accepted.append(rel)
@@ -1277,27 +1274,6 @@ class Layout(unittest.TestCase):
         aside = os.path.join(self.p4, "temportal", ".layout-conflicts", "memory", "a.md")
         self.assertEqual(read(aside), "old\n")
         self.assertFalse(os.path.exists(os.path.join(self.p4, "memory")))
-
-    def test_a_layout_move_leaves_a_scratchpad_link_as_it_is(self):
-        """ezexe/p4#131 row B6: each session's scratchpad is the app's, so a layout move relinks none, and a link an
-        earlier version made into the store's older tmp/ still reaches the folder it reached."""
-        temp = tempfile.mkdtemp(prefix="p4-temportal-harness-")
-        sid = "c0ffee00-0000-4000-8000-000000000001"
-        old = os.path.join(self.p4, "tmp", sid)
-        put(os.path.join(old, "n.md"), "n\n")
-        put(os.path.join(self.p4, "store", "facts.md"), "f\n")
-        harness = os.path.join(temp, "claude", "proj", sid, "scratchpad")
-        os.makedirs(os.path.dirname(harness))
-        make_link(harness, old)
-        try:
-            p4conf.migrate_layout(self.p4, commit=False)
-            self.assertTrue(p4conf.is_link(harness))
-            self.assertTrue(os.path.samefile(harness, old), "the scratchpad link was moved")
-            self.assertTrue(os.path.isfile(os.path.join(harness, "n.md")))
-            self.assertFalse(os.path.exists(os.path.join(self.p4, "temportal", "tmp")), "a tmp/ was moved")
-        finally:
-            unlink(harness)
-            wipe(temp)
 
 
 class Unstamped(unittest.TestCase):

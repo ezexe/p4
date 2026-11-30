@@ -170,7 +170,8 @@ class Gitignore(Base):
         self.assertTrue(got.startswith(old), "what was there is untouched and in its order")
         tail = got[len(old):].splitlines()
         self.assertRegex(tail[0], r"^# seeded by p4-recall \d{4}-\d{2}-\d{2}$")
-        self.assertEqual(tail[1:], ["temportal/notebook/.out/", "phi/served/", ".layout.lock",
+        self.assertEqual(tail[1:], ["temportal/notebook/.out/", "temportal/projects/", "temportal/file-history/",
+                                    "temportal/links.json", "phi/served/", ".layout.lock",
                                     ".settings.lock", "claude-settings.json", "phi/cards.json", "settings.local.json",
                                     "phi/claude-code-watch.pending.json*",
                                     "temportal/claude-code-watch.pending.json*",
@@ -226,14 +227,16 @@ class Watch(Base):
         self.assertEqual(p4conf.claim_watch(self.p4), ["a line"])
 
     def test_the_terms_the_changelog_read_looks_for_are_p4_temportals_file(self):
-        """ezexe/p4#157: the plugin's hooks module sends a worker's report to its starter at each turn's end with
-        `$.session.send`, so the limit a closing line worked around is logged no more."""
+        """The changelog read takes its terms from the plugin's own claude_code_limits.json, each row with the terms
+        that name a limit and what changes when it lifts. A row names its issue where it has one."""
         self.assertEqual(store.LIMITS, os.path.join(SRC, "claude_code_limits.json"))
         with open(store.LIMITS, encoding="utf-8") as f:
             logged = json.load(f)
-        self.assertNotIn(157, [row["issue"] for row in logged])
-        self.assertFalse([row["issue"] for row in logged if "notify_when_idle" in row["terms"]])
-        self.assertGreater(len(p4conf.watched_terms(store.LIMITS)), len(p4conf.WATCHED), "the file's terms are read")
+        for row in logged:
+            self.assertTrue(row["terms"] and row["behaviour"] and row["changes_when"] and row["source"], row["title"])
+        terms = p4conf.watched_terms(store.LIMITS)
+        self.assertGreater(len(terms), len(p4conf.WATCHED), "the file's terms are read")
+        self.assertEqual(terms["CLAUDE_CODE_TMPDIR"], "ezexe/p4", "a row with no issue names the repository")
 
 
 if __name__ == "__main__":

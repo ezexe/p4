@@ -286,27 +286,6 @@ class Layout(unittest.TestCase):
                          {"notebook/plan.md": "2030-01-01"})
         self.assertIn("notebook/big", p4conf.load(self.p4)["temportal"]["cache"])
 
-    def test_the_keeper_writes_and_keeps_scratchpad_tmp_false(self):
-        """p4-temportal 0.3.9 links a session's scratchpad into temportal/tmp unless p4.json's scratchpad.tmp is false,
-        so every store holds it false: a store that lacks it and one load wrote true into."""
-        cases = {}
-        for name, value, record in (("missing", None, True), ("written", True, True)):
-            p4 = tempfile.mkdtemp()
-            self.addCleanup(shutil.rmtree, p4, True)
-            d = json.loads(json.dumps(p4conf.DEFAULTS))
-            d["scratchpad"].pop("tmp")
-            if value is not None:
-                d["scratchpad"]["tmp"] = value
-            if record:
-                d[p4conf.WRITTEN] = {"scratchpad.tmp": {"v": True, "gen": 1}} if value is not None else {}
-            with open(p4conf.path(p4), "w", encoding="utf-8") as f:
-                json.dump(d, f)
-            p4conf.load(p4)
-            p4conf.load(p4)
-            with open(p4conf.path(p4), encoding="utf-8") as f:
-                cases[name] = json.load(f)["scratchpad"]["tmp"]
-        self.assertEqual(cases, {"missing": False, "written": False})
-
     def test_a_held_layout_lock_is_given_up_within_a_hook_timeout(self):
         import time
         lock = os.path.join(self.p4, "lock")
@@ -1930,11 +1909,10 @@ class SettingsVariables(unittest.TestCase):
             with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_MAX": text}), contextlib.redirect_stderr(err):
                 self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], want, f"P4_SCRATCHPAD_REPO_USES_MAX={text!r}")
             self.assertEqual(bool(err.getvalue()), want == 5 and text != "", err.getvalue())
-        with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_TMP": "1", "P4_SCRATCHPAD_REPO_USES_LINES": "30",
+        with mock.patch.dict(os.environ, {"P4_SCRATCHPAD_REPO_USES_LINES": "30",
                                           "P4_SCRATCHPAD_ASKS": "yes",
                                           "P4_TEMPORTAL_CACHE": '{"x": {"max_age_days": 1}}'}):
             got = p4conf.load(p4, warn=False)
-        self.assertIs(got["scratchpad"]["tmp"], True)
         self.assertEqual(got["scratchpad"]["repo_uses_lines"], 30)
         self.assertIs(got["scratchpad"]["asks"], False, "yes is no bool: the default")
         self.assertEqual(got["temportal"]["cache"],
@@ -2584,7 +2562,7 @@ class Defaults(unittest.TestCase):
         updated. 17 came with the defaults of p4.json held by the plugin that reads them: this file's are the
         `scratchpad` and `temportal` sections."""
         import hashlib
-        pins = {17: "73bbe645123f7f3b"}                # append only: one more for each GEN from 17 on
+        pins = {17: "73bbe645123f7f3b", 18: "743a3f814e2a2907"}     # append only: one more for each GEN from 17 on
         got = hashlib.sha256(json.dumps(p4conf.DEFAULTS, sort_keys=True).encode()).hexdigest()[:16]
         self.assertEqual(p4conf.GEN, max(pins))
         self.assertEqual(pins[p4conf.GEN], got, "DEFAULTS changed: raise GEN and pin it")

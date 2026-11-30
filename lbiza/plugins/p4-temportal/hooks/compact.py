@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""compact.py: p4-temportal's command hook at PreCompact, for a session where the hooks module does not load.
+"""compact.py: p4-temportal's command hook at PreCompact.
 
-  keep   at PreCompact, prints the keep list, which Claude Code uses as instructions for the compaction summary:
-         https://code.claude.com/docs/en/hooks.md, "PreCompact output", "Claude Code uses its stdout as instructions
-         for the compaction summary." It prints nothing when the instructions the hook is handed already hold the
-         list, so a summary is told it once.
+  keep   prints the keep list, which Claude Code uses as the instructions of the compaction summary, by
+         https://code.claude.com/docs/en/hooks.md, "PreCompact output".
 
-The hooks module, register.ts, adds the same list at `session.compact`, and Claude Code runs the PreCompact hooks
-beneath that event with what the module left: seen on Claude Code 2.1.328 in a `claude -p` run, a `/compact` with no
-words after it handed a PreCompact hook the module's list as `custom_instructions`. So where the module loads, the
-list is in the hook's input and this hook is silent, and where no module loads, the list comes from here. The list
-is register.ts's KEEP word for word, held so by test_hooks_json.py.
+  the instructions the hook is handed already hold the list, as beneath the hooks module   -> it prints nothing
+  they do not, as in a session where no hooks module loads                                 -> it prints the list
+
+The list is register.ts's KEEP word for word, held so by test_hooks_json.py.
 """
 
 import os

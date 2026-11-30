@@ -38,6 +38,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import p4conf  # noqa: E402 - the store's p4.json and its layout
 import hookio  # noqa: E402 - the hook input p4-temportal's scripts share
+import links  # noqa: E402 - the folders of `~/.claude` linked into the store
 
 SEED_MARKER = "# seeded by p4-recall"
 # a seed marker: the GITIGNORE header, SEED_MARKER, or the header that the vlds plugin's layout hook wrote in the
@@ -45,6 +46,9 @@ SEED_MARKER = "# seeded by p4-recall"
 SEED_MARKER_RE = re.compile(r"(?i)^#\s*seeded (once )?by (p4-recall|the vlds plugin)\b")
 GITIGNORE = """# seeded once by p4-recall; your edits win
 temportal/notebook/.out/
+temportal/projects/
+temportal/file-history/
+temportal/links.json
 phi/served/
 .layout.lock
 .settings.lock
@@ -193,10 +197,19 @@ def _watch(project, payload):
     return got["asks"]
 
 
+def _links(project, payload):
+    """links.session at a start: the folders Claude Code writes for this project and this session, linked into the
+    store of the main checkout, so a worktree's transcripts outlast the worktree. A failure is one line."""
+    try:
+        return links.session(payload, _store_of(project))
+    except Exception as e:  # noqa: BLE001
+        return [f"the links failed: {type(e).__name__}: {e}"]
+
+
 def cmd_make():
     payload = hookio.payload_from_stdin()
     project = hookio.project_root(payload)
-    lines = init_layout(project) + _watch(project, payload)
+    lines = init_layout(project) + _watch(project, payload) + _links(project, payload)
     if lines:
         print(json.dumps({"systemMessage": "p4-temportal: " + "; ".join(lines) + "."}))
     return 0
@@ -247,7 +260,7 @@ def _project_and_store():
 
 def cmd_unkeep():
     project, p4 = _project_and_store()
-    lines = p4conf.unkeep(project, p4=p4)
+    lines = p4conf.unkeep(project, p4=p4) + links.release(p4)
     for line in lines or ["nothing to take out"]:
         print("p4-temportal: " + line)
     print("p4-temportal: the keeper stays out until `store.py keep` turns it on")
