@@ -65,7 +65,7 @@ A draft states its vehicle on its `Runner:` line, and its brief says the purpose
 
 ### What each vehicle can do
 
-| Vehicle | Can | Cannot | Its model and effort are set by |
+| Vehicle | Can | Cannot | How it is handed the level "Model and effort" chooses |
 |---|---|---|---|
 | subagent | "Each subagent runs in its own context window", and returns its summary; continues with its whole history when sent a message by `SendMessage` with its id; nests "up to three layers below the main conversation"; 20 run at once by default | `AskUserQuestion`, `EnterPlanMode`, `ExitPlanMode`, `ScheduleWakeup` and `Workflow` are taken from it; "the main conversation's auto memory isn't loaded" | its agent type's `model` and `effort`, or `model`, an alias, and `effort` on the Agent call, which come first: sub-agents.md, "Choose a model" |
 | workflow | a script holds "the loop, the branching, and the intermediate results"; "Dozens to hundreds of agents per run"; runs "in the CLI, the Desktop app, the IDE extensions, non-interactive mode with `claude -p`" | "No mid-run user input"; the keyword `ultracode` in a `-p` prompt starts none | "A model the script names for a stage counts as the per-invocation model", else the session's model: workflows.md, "Cost" |
@@ -89,6 +89,8 @@ A team is never run offscreen: agent-teams.md gives teammates only to an interac
 | `coworkers --land --planner <name>` | the planner that wrote the section plan builds it in its own tab where a Max slot is free and the Max plan is not low, else offscreen workers do | the Max plan |
 | a draft with no parent | a desktop session, an orchestrator under its starter | the starter's |
 
+A terminal worker starts on the integrator's level unless its brief carries `Model:` and `Effort:` lines, so a draft for any other role carries its role's level on them; a desktop start takes its kind's level, `plans.child_level`, where a brief's own lines win too.
+p4-phi starts no session above its starter's effort, a limit of the app that no page states.
 The worker profile `p4-workers` bills a Claude Console credit that covers `claude -p` and not interactive Claude Code, measured on 2026-11-24, so an offscreen run spends the API credit and an interactive tab the Max plan.
 See more: https://code.claude.com/docs/en/headless.md
 
@@ -139,8 +141,6 @@ Every role's level is set where its vehicle takes it, by "What each vehicle can 
 | Opus at `xhigh` or `max` still falls short on demanding reasoning or long-horizon agentic work | Claude Fable 5.2 | choosing-a-model.md: "If your evals at `xhigh` or `max` effort still fall short on demanding reasoning or long-horizon agentic work, move to Claude Fable 5.2." |
 | work fans out to workers | the workers on the roles above, below the orchestrator's model | choosing-a-model.md, "Combine models": "so that most tokens are billed at the lower rate" |
 
-A terminal worker starts on the integrator's level unless its brief carries `Model:` and `Effort:` lines, so a draft for any other role carries its role's level on them; a desktop start takes its kind's level, `plans.child_level`, where a brief's own lines win too.
-p4-phi starts no session above its starter's effort, a limit of the app that no page states.
 
 ## The brief
 
