@@ -296,7 +296,8 @@ def lint(text, base=""):
     """The three readers' checks of a plan written as pieces, as (lens, line) pairs: `fences` where two sections
     that no `Depends on:` orders write one file, so they would run at once; `sources` where a section names a file
     another section writes and depends on it neither way, or names a section that is not there; `checks` where a
-    section has no check of its own."""
+    section has no check of its own; `runner` where a section not landed names no vehicle on a `Runner:` line, or a
+    bare `print` with no pool, refusal()'s words, since its land would refuse it."""
     _, found = parse(text, base)
     have = {s["n"] for s in found}
     reach = _reaches(found)
@@ -329,6 +330,7 @@ def lint(text, base=""):
                                        f"and states no `Depends on: {b['n']}`"))
         if not a["checks"]:
             out.append(("checks", f"section {a['n']} has no `Checks:` line of its own"))
+    out += [("runner", said) for said in refusals(found)]
     for tangle in _split(found)[1]:
         out.append(("sources", f"sections {', '.join(tangle)} wait on each other through `Depends on:` and a shared "
                                "file, so none could start: file_runs lands them as one run in the plan's order; "

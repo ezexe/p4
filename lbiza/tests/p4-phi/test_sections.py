@@ -224,6 +224,11 @@ PIECES = """# Pieces
 """
 
 
+def others(lines):
+    """The lint lines of every lens but `runner`, which its own test reads."""
+    return [(lens, line) for lens, line in lines if lens != "runner"]
+
+
 class Waves(unittest.TestCase):
     """A plan written as pieces: runs joined by shared files only, `Depends on:` as waves, and the three readers'
     checks."""
@@ -259,7 +264,7 @@ class Waves(unittest.TestCase):
         self.assertEqual(sections.runner_of("- **Runner:** `print max`, Opus at high\n")["pool"], "max")
 
     def test_lint_flags_a_shared_file_with_no_order_a_missing_dependency_and_a_section_with_no_check(self):
-        self.assertEqual([lens for lens, _ in sections.lint(PIECES)], ["checks"], "only section 5 has no check")
+        self.assertEqual([lens for lens, _ in others(sections.lint(PIECES))], ["checks"], "only section 5 has no check")
         clash = PIECES.replace("- **Depends on:** 2\n", "- **Depends on:** none\n")
         lines = sections.lint(clash)
         self.assertIn("fences", [lens for lens, _ in lines])
@@ -270,6 +275,17 @@ class Waves(unittest.TestCase):
         ghost = PIECES.replace("- **Depends on:** 3, 4", "- **Depends on:** 3, 4, 8")
         self.assertTrue(any("depends on section 8, which the plan does not hold" in line
                             for _, line in sections.lint(ghost)))
+
+    def test_lint_flags_a_section_not_landed_with_no_runner_or_a_bare_print(self):
+        said = [line for lens, line in sections.lint(PIECES) if lens == "runner"]
+        self.assertEqual(len(said), 2, said)
+        self.assertTrue(said[0].startswith("section 4 names no vehicle"), said)
+        self.assertTrue(said[1].startswith("section 5 names no vehicle"), said)
+        bare = PIECES.replace("- **Runner:** print api", "- **Runner:** print")
+        self.assertIn("section 1 says `Runner: print`, which names no pool",
+                      [line for lens, line in sections.lint(bare) if lens == "runner"][0])
+        landed = PIECES.replace("## 4. The second writer\n", "## 4. The second writer\n\n**Evidence:** abc1234\n")
+        self.assertEqual(len([1 for lens, _ in sections.lint(landed) if lens == "runner"]), 1, "a landed section")
 
     DEADLOCK = """# Deadlock
 
@@ -297,7 +313,7 @@ class Waves(unittest.TestCase):
         lines = sections.lint(self.DEADLOCK)
         self.assertTrue(any(lens == "sources" and "sections 1, 2, 3 wait on each other" in line
                             for lens, line in lines), lines)
-        self.assertEqual([lens for lens, _ in sections.lint(PIECES)], ["checks"], "no cycle in a plan with none")
+        self.assertEqual([lens for lens, _ in others(sections.lint(PIECES))], ["checks"], "no cycle in a plan with none")
 
     def test_lint_leaves_a_landed_section_out_of_the_fences_and_sources_checks(self):
         plan = """# Landed beside open
@@ -314,9 +330,9 @@ It reads src/x.py for its names.
 - **Depends on:** none
 - **Checks:** `t2`
 """
-        self.assertEqual(sections.lint(plan), [], "a landed section runs with nothing")
+        self.assertEqual(others(sections.lint(plan)), [], "a landed section runs with nothing")
         open_both = plan.replace("**Evidence:** abc1234\n", "")
-        self.assertEqual({lens for lens, _ in sections.lint(open_both)}, {"fences", "sources"})
+        self.assertEqual({lens for lens, _ in others(sections.lint(open_both))}, {"fences", "sources"})
 
 
 class AsWritten(unittest.TestCase):
@@ -376,7 +392,7 @@ Nothing lands here.
                 "## 1. B\n\n- **Files:** `b.py`\n- **Checks:** `t`\n")
         lines = sections.lint(plan)
         self.assertTrue(any("numbered 1" in line for _, line in lines), lines)
-        self.assertEqual(sections.lint(self.SHAPE), [])
+        self.assertEqual(others(sections.lint(self.SHAPE)), [])
 
 
 if __name__ == "__main__":

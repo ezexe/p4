@@ -4401,7 +4401,8 @@ def main(argv=None):
             p.add_argument("--lint", action="store_true",
                            help="only read the plan and print what its readers flag: two sections no `Depends on:` "
                                 "orders that write one file (fences), a file named that another section writes with "
-                                "no `Depends on:` to it (sources), and a section with no check (checks)")
+                                "no `Depends on:` to it (sources), a section with no check (checks), and a section "
+                                "not landed whose `Runner:` line is missing or a bare `print` (runner)")
         if name == "coworkers":
             p.add_argument("plan", nargs="?", default="",
                            help="the plan file whose groups of sections are printed, each with its coworker; "
