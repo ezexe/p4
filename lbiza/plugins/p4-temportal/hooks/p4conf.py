@@ -1,9 +1,8 @@
 """
 p4conf.py: p4-temportal's reader of `<project>/.claude/p4/p4.json`, the store's layout, the settings keeper and the watch.
 
-Each plugin carries a p4conf.py of its own, since an installed plugin cannot import another plugin's code: this one
-reads the `scratchpad` and `temportal` sections of p4.json and p4-phi's reads the `phi` section. Each keeps the other's
-sections as it finds them. `load(p4)` returns DEFAULTS with the file merged over them. It writes the file when it is
+It reads the `scratchpad` and `temportal` sections of p4.json, and the `claude` section where a store sets it. A key it
+does not read is kept as it is found and named on stderr. `load(p4)` returns DEFAULTS with the file merged over them. It writes the file when it is
 missing, when it lacks a key of DEFAULTS and when a default an older generation of this file wrote has changed, keeping
 every value set by hand: WRITTEN records what it wrote. One limit: a value set by hand that equals the value load
 recorded as written moves at the next GEN. A file that is not valid JSON is never overwritten: the defaults are used
@@ -14,14 +13,13 @@ CLAUDE_PROJECT_DIR and CLAUDE_CONFIG_DIR, as Claude Code sets them.
 
 It holds the store's layout: each plugin writes in a folder of its own, `.claude/p4/<plugin>/`, beside p4.json and the
 store's own git files. `sub(p4, name, ...)` is where a kind of file lives and `rel(name, ...)` the same path as git
-names it. `migrate_layout(p4)` moves files from an earlier place of the layout, p4-phi's folders too, into their
-plugin's folder; `store make` runs it at every start.
+names it. `migrate_layout(p4)` moves files from an earlier place of the layout into temportal/; `store make` runs it
+at every start.
 
 It keeps the Claude Code settings p4 relies on, ezexe/p4#246: `keep_settings(project)` writes `autoMemoryDirectory`,
 `plansDirectory` and `attribution.commit` when the store gives a text into the project's `.claude/settings.local.json`,
-merged with what is there, and records what it owns in the store's RECORD. It copies the allow rules p4-phi asks for
-from the store's settings.local.json, which p4-phi writes, and reads no other file of p4-phi's. It takes out each `P4_*`
-entry under `env` that a keeper before KEEPER 17 wrote. watch() and read_changelog() keep what the record owes of
+merged with what is there, and records what it owns in the store's RECORD. It writes no permission rule, and takes out
+each rule and each `P4_*` entry under `env` that an earlier keeper wrote and the record holds. watch() and read_changelog() keep what the record owes of
 Claude Code's own versions and changelog.
 """
 
@@ -67,23 +65,14 @@ OPEN = ("temportal.cache",)
 # every store: kept as set, never called unknown.
 READ_WHEN_SET = ("temportal.compact_at", "claude", "recall")
 
-# The top-level keys of p4.json that are another plugin's sections: p4-phi's `phi`. _merge keeps it as it is and does
-# not name it as unknown.
-OTHERS = ("phi",)
-
-# Where each kind of file lives in the store, by plugin. p4-temportal keeps the auto memory, the notebook and saved
-# code in temportal/, and p4-phi keeps its session tree and the archive a
-# migration from the per-session layout keeps verbatim in phi/. The store/ and models/ of an earlier p4-phi are still
-# read and moved. p4.json and the store's own
-# git files stay at the top: .git, .github, .gitignore and .gitattributes.
+# Where each kind of file lives in the store. p4-temportal keeps the auto memory, the notebook, saved code, the plans
+# and the folders links.py holds in temportal/. p4.json and the store's own git files stay at the top: .git, .github,
+# .gitignore and .gitattributes.
 LAYOUT = {
     "memory": "temportal/memory",
     "scratchpad": "temportal/notebook",
     "src": "temportal/src",
-    "store": "phi/store",
-    "models": "phi/models",
-    "archive": "phi/archive",      # what an earlier p4's migration kept verbatim from a per-session tree
-    "plans": "temportal/plan-planner",   # the plan files, where plansDirectory points Claude Code, by plan-planner
+    "plans":"temportal/plan-planner",   # the plan files, where plansDirectory points Claude Code, by plan-planner
     # what links.py holds of `~/.claude`, each a folder Claude Code writes by its own path through a link
     "projects": "temportal/projects",            # a project's transcripts and tool results
     "file-history": "temportal/file-history",    # a session's checkpoints
@@ -91,11 +80,9 @@ LAYOUT = {
     "tasks": "temportal/tasks",                  # a session's task list
     "debug": "temportal/debug",                  # a session's debug log, moved once the session is quiet
 }
-# Each kind's earlier places in a store, oldest first: at the top of the store, and under recall/ for what an earlier
-# p4-phi kept there. migrate_layout moves files from any of them.
+# Each kind's earlier places in a store, oldest first, the first at the top of the store. migrate_layout moves files
+# from any of them.
 OLDER = {k: [k] for k in LAYOUT}
-OLDER["store"].append("recall/store")
-OLDER["models"].append("recall/models")
 OLDER["scratchpad"].append("temportal/scratchpad")     # the notebook, before the session scratchpad left the store
 # the plan files, from p4-temportal 0.3.32 to 0.3.54, which kept complete/ and todo/ under them from 0.3.52 on. A
 # folder named plans at the top of the store was never the plans' place and is not moved.
@@ -103,7 +90,7 @@ OLDER["plans"] = ["temportal/plans"]
 for _kind in ("projects", "file-history", "session-env", "tasks", "debug"):
     OLDER[_kind] = []                     # no earlier place: a folder of that name at the store's top is not it
 LAYOUT_LOCK = ".layout.lock"              # held while one hook moves the store; the others wait for it
-LAYOUT_CONFLICTS = ".layout-conflicts"    # inside the plugin's folder: the older of two differing copies
+LAYOUT_CONFLICTS = ".layout-conflicts"    # inside temportal/: the older of two differing copies
 
 
 def path(p4):
@@ -111,7 +98,7 @@ def path(p4):
 
 
 def sub(p4, name, *rest):
-    """Where `name` lives under `p4`: a key of LAYOUT, or a plugin's own directory such as "phi"."""
+    """Where `name` lives under `p4`: a key of LAYOUT, or a folder of the store such as "temportal"."""
     return os.path.join(p4, *LAYOUT.get(name, name).split("/"), *rest)
 
 
@@ -301,20 +288,17 @@ def _own_repo(p4):
 
 
 def migrate_layout(p4, commit=True):
-    """Move what lies in an earlier place of the layout into its plugin's folder: memory/, scratchpad/ and src/
-    into temportal/, and store/ and models/, at the top or under recall/, and archive/ into phi/. .gitignore and
-    .gitattributes are rewritten to match, and when `p4` is a git repository of its own the move is committed alone.
-    After a move, and at a store's first start, when it has no RECORD yet, keep_settings brings Claude Code's settings
-    in the project's local file to what the store wants. It does the same when p4-phi was installed, removed,
-    switched on or switched off since the record was written, by phi_moved, so the two rules that serve p4-phi are
-    written or taken out by whichever plugin starts. Returns the lines to print, none when there was nothing to
-    move. Cheap when there is nothing: one lstat call per earlier place in OLDER, one more for a move an earlier start
-    renamed and did not commit, and the reads of phi_moved: the record, installed_plugins.json and the settings
-    files that can name `enabledPlugins`."""
+    """Move what lies in an earlier place of the layout into temportal/: memory/, scratchpad/, src/ and plans/ at the
+    top, temportal/scratchpad/ and temportal/plans/. .gitignore and .gitattributes are rewritten to match, and when
+    `p4` is a git repository of its own the move is committed alone. After a move, and at a store's first start, when
+    it has no RECORD yet, keep_settings brings Claude Code's settings in the project's local file to what the store
+    wants. Returns the lines to print, none when there was nothing to move. Cheap when there is nothing: one lstat
+    call per earlier place in OLDER, one more for a move an earlier start renamed and did not commit, and one for the
+    record."""
     lines = _migrate_layout(p4, commit)
     if os.path.isdir(p4):
         project = session_project(p4)
-        if project and (lines or not os.path.exists(record_path(p4)) or phi_moved(p4, project)):
+        if project and (lines or not os.path.exists(record_path(p4))):
             try:
                 keep_settings(project, p4=p4)
             except Exception as e:  # noqa: BLE001 — the layout move stands whatever the settings check meets
@@ -607,17 +591,6 @@ def _moves(p4, places, lines, done):
         if os.path.lexists(src):
             line += ", some files left for the next start"
         lines.append(line)
-    plugins = {v.split("/")[0] for v in LAYOUT.values()}
-    for top in sorted({r.split("/")[0] for r in done if "/" in r} - plugins):   # recall/, once store/ and models/ left
-        g = os.path.join(p4, top)
-        kept = os.path.join(g, LAYOUT_CONFLICTS)
-        if os.path.isdir(kept):
-            there = os.path.join(p4, "phi", LAYOUT_CONFLICTS, top)
-            _move(kept, there, there)
-        try:
-            os.rmdir(g)
-        except OSError:
-            pass
     if any(LAYOUT.get(k) == "temportal/notebook" and r == "temportal/scratchpad" for k, olds in OLDER.items()
            for r in olds if r in done):
         _carry_notebook(p4)
@@ -666,7 +639,7 @@ def _merge(base, over, unknown, prefix=""):
     out = copy.deepcopy(base)
     for k, v in over.items():
         if k not in base:
-            if prefix + k not in READ_WHEN_SET and (prefix or k not in OTHERS):
+            if prefix + k not in READ_WHEN_SET:
                 unknown.append(prefix + k)
             out[k] = v                   # kept, so a key a newer plugin copy wrote survives an older copy's rewrite
         elif prefix + k in OPEN and isinstance(base[k], dict) and isinstance(v, dict):
@@ -702,10 +675,7 @@ WRITTEN = "_written"
 # settings keeper gains a key, as at 11 for plansDirectory: an installed copy of a lower GEN then leaves the key to
 # the copy that wrote it, where it would otherwise remove it at each of its starts. 12 came with the plans folder's
 # move to temportal/plan-planner, so a copy of 11 leaves the new value of plansDirectory and never writes the old one
-# back. 13 came with the default `phi.plan_mode`, the switch of p4-phi's plan rule. 14 came with the default
-# `phi.goal_review`, the switch of the review a worker's goal asks for.
-# 15 came with the default `phi.new_issues` and with the general part of CARD_SET, whose rules an installed copy of
-# 14 leaves to the copy that wrote them. 16 came with the removal of the group `recall`, which a store that still
+# back. 16 came with the removal of the group `recall`, which a store that still
 # holds it keeps, since READ_WHEN_SET names it. 17 came with the defaults of p4.json held by the plugin that reads
 # them, each in a file of its own.
 # 18 came with the default `scratchpad.tmp` gone, which only p4-temportal 0.3.9 and older read, and with the keeper's
@@ -854,7 +824,7 @@ def apply(module_globals, values, names, defaults=None):
 
 
 def configure(module_globals, p4, dotted, names, write=True):
-    """apply() from the section of p4.json at `dotted`, such as "phi.cards", with the P4_* variables of person_env
+    """apply() from the section of p4.json at `dotted`, such as "scratchpad", with the P4_* variables of person_env
     ahead of it; returns that section. A constant a variable set goes back to the value it had before once the
     variable is gone, since a process that runs hooks in turn keeps its module globals."""
     values = _at(load(p4, write=write), dotted)
@@ -874,9 +844,8 @@ def configure(module_globals, p4, dotted, names, write=True):
 
 
 # --- p4's settings as P4_* variables ----------------------------------------------------------------------------------
-# Every setting of DEFAULTS that steers behaviour, and each phi key of READ_WHEN_SET, has a variable: P4_ and its
-# dotted path in upper case with each dot an underscore, such as P4_PHI_MAX_DEPTH for phi.max_depth, apart from the
-# names of ENV_NAMES. p4.json stays p4's own source. p4 writes no variable: a person's, in the shell or in a settings
+# Every setting of DEFAULTS that steers behaviour has a variable: P4_ and its dotted path in upper case with each dot
+# an underscore, such as P4_SCRATCHPAD_ASKS for scratchpad.asks, apart from the names of ENV_NAMES. p4.json stays p4's own source. p4 writes no variable: a person's, in the shell or in a settings
 # file, is read ahead of p4.json. Until KEEPER 17 the keeper mirrored each setting a store changed from its default
 # under `env` of the project's local settings file, and Claude Code puts that block into the environment of every hook
 # of a session, by env-vars.md, but a running session keeps the environment it started with, so a variable an earlier
@@ -886,17 +855,15 @@ def configure(module_globals, p4, dotted, names, write=True):
 # else JSON, and the text itself for a key that takes a string. A value is checked as the key's reader in p4 takes it,
 # by ENV_SCHEMA or the default's type, with the items of a list or an object, and anything that does not fit, or fails
 # to read at all, is passed over with one stderr line, so the setting falls back to p4.json's value, which is the
-# default unless the store changed it. A reader's own range check, such as phi.apply_caps, then keeps the default for a
-# value out of range. A section of OPEN, temportal.cache, is merged over its default rules as p4.json's is. A variable
+# default unless the store changed it. A reader's own range check then keeps the default for a value out of range. A section of OPEN, temportal.cache, is merged over its default rules as p4.json's is. A variable
 # only ever applies to the store of the session's own project, by env_applies.
 ENV_PREFIX = "P4_"
 ENV_SKIP = ()                             # the keys of DEFAULTS that are a record and no setting: none
-# p4-phi's keys, the `phi` section, have their variables in p4-phi's own file: this one has none set-only.
-ENV_SET_ONLY = ()
+ENV_SET_ONLY = ()                         # the keys read from a variable only when it is set: none
 # A name the rule would give that an older variable of other meaning already has: none of the keys this file reads.
 ENV_NAMES = {}
 # What a key's reader takes where its default does not say: "num" a number, "strs" a list of strings, "rules" the
-# lifetime rules of temportal.cache by folder, "levels" plans.child_levels' kinds.
+# lifetime rules of temportal.cache by folder.
 ENV_SCHEMA = {
     "temportal.cache": "rules",
 }
@@ -952,11 +919,6 @@ def _fits(key, v, default):
     if spec == "rules":
         return isinstance(v, dict) and all(isinstance(r, dict) and all(isinstance(k, str) and _num(n)
                                                                       for k, n in r.items()) for r in v.values())
-    if spec == "levels":
-        return isinstance(v, dict) and all(isinstance(g, dict) and all(isinstance(x, str) for x in g.values())
-                                           for g in v.values())
-    if spec == "inject":
-        return isinstance(v, bool) or v == "rules-facts"
     return False
 
 
@@ -966,7 +928,7 @@ def env_value(key, text, default=_NONE):
     if text is None or text == "":
         return _NONE
     try:
-        if _spec(key, default) in (bool, "inject") and text.strip().lower() in ("0", "1", "true", "false"):
+        if _spec(key, default) is bool and text.strip().lower() in ("0", "1", "true", "false"):
             return text.strip().lower() in ("1", "true")
         try:
             v = json.loads(text)
@@ -1092,25 +1054,17 @@ PLANS = LAYOUT["plans"]          # the store's folder of plan files, from the st
 # and this one no longer owns is removed while it still holds the value written.
 ENV_KEY = "env"                  # where an earlier keeper wrote the P4_* variables, each the dotted key env.<name>, which this one takes out
 # Raised by one whenever the keys this copy writes change, so a store's next start runs the whole check: the record
-# holds the KEEPER of the copy that last ran it. 9 came with LISTS, so a list an earlier keeper emptied is looked at,
-# 10 with _drop_strays, so a rule for a copy that does not run is, and 11 with the yes, so the rules of a set whose key
-# has no yes beside it go, and 12 with PLANS naming
-# temportal/plan-planner, so a plansDirectory the keeper wrote for temportal/plans takes the new folder at the next
-# start, and one a person set stays as it is, and 13 with DENY_RULES emptied, so the deny rule on the model tool an
-# earlier keeper wrote goes at the next start.
-# 18 came with the rules copied from the store's settings.local.json, which p4-phi writes.
-# 17 came with the env mirror gone, so each P4_* entry a keeper wrote goes at a store's next start.
-# 14 came with the general part of CARD_SET, so its rules are written at a store's next start where the set is in
-# force, and 15 with ASK_RULES emptied, so the ask rule on the archive tool an earlier keeper wrote goes at the next
-# start.
-KEEPER = 18
+# holds the KEEPER of the copy that last ran it. 12 came with PLANS naming temportal/plan-planner, so a plansDirectory
+# the keeper wrote for temportal/plans takes the new folder at the next start, and one a person set stays as it is. 17
+# came with the env mirror gone, so each P4_* entry a keeper wrote goes at a store's next start. 19 came with
+# take_rules, so each permission rule a keeper wrote goes at a store's next start.
+KEEPER = 19
 PAST_MAX = 5                     # texts kept per variable of those p4 wrote and later replaced or removed
 # The class of keys ezexe decides, by #246: every key of the topics "Permission settings", "Sandbox settings",
 # "Authentication and providers" and "Enterprise and managed settings" of settings-reference.md, the table
 # "Exceptions to managed settings precedence" of settings.md, and the keys named beside them. A dotted key under one
-# of these is in the class too. ezexe's yes covers only what the keeper writes of it: the allow rules, the ask
-# rule on the archive tool and the deny rule on the model tool; a store's `claude`
-# section naming any key of the class is still told it is ezexe's to decide.
+# of these is in the class too. The keeper writes no key of the class, and a store's `claude` section naming one is
+# told it is ezexe's to decide.
 SECURITY = (
     "permissions", "sandbox", "autoMode", "allowManagedPermissionRulesOnly", "disableAutoMode",
     "useAutoModeDuringPlan", "skipAutoPermissionPrompt", "skipDangerousModePermissionPrompt",
@@ -1277,8 +1231,6 @@ _PER_FILE = {
     "lines": lambda v: (isinstance(v, dict) and _strs(v.get("entries", [])) and _strs(v.get("hand", []))
                         and _int(v.get("gen", 0))),
     "made": lambda v: isinstance(v, dict) and isinstance(v.get("file"), bool) and isinstance(v.get("exclude", ""), str),
-    "phi": lambda v: isinstance(v, bool),
-    "asks": lambda v: isinstance(v, dict) and _strs(v.get("allow", [])) and _strs(v.get("adopt", [])),
     "lists": lambda v: isinstance(v, dict) and all(isinstance(x, bool) for x in v.values()),
     "unreadable": lambda v: v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)),
 }
@@ -1638,30 +1590,10 @@ def carry_memory(src, dst):
     return n
 
 
-# The allow rule ezexe approved for p4 to keep in the local file, so a session runs the p4 commands its hook
-# text names without a prompt: phi.py with any arguments. On Windows the same rule in the PowerShell
-# form too. Each rule is one entry of `permissions.allow` that
-# p4 owns, recorded under RECORD's `rules` with the GEN of the copy that wrote it: p4 adds and removes only its own
-# entries, never reorders or drops another, and replaces one when the plugin folder moves, only on a start and only at
-# a GEN at least the entry's, so two plugin versions running at once never take each other's entries away. An entry
-# deleted by hand is recorded by its identity, the tool form, the script and its arguments without the folder, and
-# never written back, wherever the plugin folder moves. Only p4-phi's file, which sits beside phi.py and so knows the
-# path phi.py prints, asks for them, in the store's settings.local.json, and this file copies them. The store's `claude`
-# section sets `allowRules` false to have p4 remove its entries.
-# An installed copy sits in Claude Code's plugin cache at `cache/<marketplace>/<plugin>/<version>/`, and an update
-# makes a new version folder beside the old one. plugins/loading.md, "When auto-update runs": "The running session
-# keeps the versions it loaded", and "Cleanup of previous versions": Claude Code "removes that directory in a
-# background cleanup 14 days later, so a session that already loaded the old version keeps running". So a session
-# can run from any version folder still on disk, and the keeper keeps the two rules for each of them beside the
-# running copy's, and drops a folder's rules once Claude Code has removed the folder. Each rule names one folder
-# exactly: permissions.md, "Wildcard patterns", says "A `*` in a Bash rule matches any text, including spaces", so a
-# `*` in place of the version would allow more than this script, and a rule wider than the one ezexe approved is
-# ezexe's to write.
-ALLOW_KEY = "permissions.allow"
-# `keep` and `importLine` are keys of the store's `claude` section the keeper reads and never writes into a settings file.
-# They are not in DEFAULTS: `claude` is in READ_WHEN_SET, so a key set there is read where set, and a default would make
-# _merge report every other `claude.*` key a store sets, raise GEN, and make two P4_* variables.
-OWN_KEYS = ("allowRules", "keep", "importLine", "links")
+# `keep`, `importLine` and `links` are keys of the store's `claude` section the keeper reads and never writes into a
+# settings file. They are not in DEFAULTS: `claude` is in READ_WHEN_SET, so a key set there is read where set, and a
+# default would make _merge report every other `claude.*` key a store sets, raise GEN, and make two P4_* variables.
+OWN_KEYS = ("keep", "importLine", "links")
 LINE = "@.claude/p4/CLAUDE.md"
 LINES_FILE = "CLAUDE.local.md"
 
@@ -1675,345 +1607,55 @@ def own_switch(p4, key):
         return True
 
 
-_RULE = re.compile(r'^(\w+)\(python -I -X utf8 "(?:.*/)?([^/"]+)"(.*)\)$')
-
-
-_CACHED = re.compile(r"^(.+/cache/[^/]+/[^/]+)/([^/]+)/scripts$")
-
-
-# The ask rules p4 keeps, under RECORD's `askRules`: none. Until KEEPER 15 the keeper wrote one on
-# mcp__ccd_session_mgmt__archive_session where `phi.upkeep` was off, in place of p4-phi's own archive guard. An ask
-# rule names a tool, never one call, so the app raised its approval card before every archive, 32 times on
-# 2026-11-19. ezexe decided that the archive is the last act of a closing ceremony and that a plan moved into
-# `complete` is the record ezexe goes back to, so the rule is retired with `phi.upkeep` on or off: with the tuple
-# empty _keep_rules takes the entry a copy wrote out of each local file at the store's next whole check, with the
-# list p4 made for it, and leaves every ask rule a person wrote. The app's own rule holds, desktop.md, "Work across
-# sessions": "You get an approval card before Claude archives a session, except in Auto mode and Bypass permissions
-# mode". ASK_RETIRED holds the retired rule's text, which CARD_SET's `archive` and _adopt_ask read.
+# The lists of permission rules an earlier keeper kept entries in. The keeper writes no rule: RECORD holds, under each
+# part of RULE_PARTS by settings file, {"entries", "hand", "gen"} of the entries an earlier keeper wrote, and each whole
+# check takes those entries out by take_rules, as it takes out each P4_* entry under `env`, and leaves every rule a
+# person wrote. A list p4 made goes with its key once p4 takes its last entry out of it, as _del drops a section p4
+# emptied: RECORD's part LISTS holds, by settings file and list key, true for a list p4 made and false for a list that
+# was there first. An emptied `"ask": []` is no rule and is left for nobody.
+ALLOW_KEY = "permissions.allow"
 ASK_KEY = "permissions.ask"
-ASK_RULES = ()
-ASK_RETIRED = ("mcp__ccd_session_mgmt__archive_session",)
-# The deny rules p4 keeps, the same way under RECORD's `denyRules`: none. Until KEEPER 13 the keeper wrote one on
-# mcp__ccd_session_mgmt__set_session_model, so that no session changed a running session's model. The app has that
-# tool and its own gate, in the words of its sibling set_session_effort: "Same gate as set_session_model: usually no
-# prompt for a session this session started at this session's own effort or lower, the app asks the user for a
-# higher effort or any other session", and "refused for this session". So the rule was p4's own and is retired: with
-# the tuple empty _keep_rules takes the entry a copy wrote out of each local file at the store's next whole check,
-# with the list p4 made for it, and leaves every deny rule a person wrote.
 DENY_KEY = "permissions.deny"
-DENY_RULES = ()
-# The allow rules of CARD_SET serve p4-phi's session tree alone, so the keeper writes them only where p4-phi is
-# installed and enabled, and takes its own entries out where it is not, as it takes out the entries of the retired
-# ask and deny rules and any key it no longer writes. p4-phi's own copy sits
-# beside phi.py and runs only where p4-phi is loaded. The copy in p4-temportal reads Claude Code's own files:
-# installed_plugins.json for the install, and `enabledPlugins` in the settings files for a plugin switched off.
-# RECORD's part PHI_PART holds, by settings file, whether p4-phi ran at the last whole check of that file, apart from
-# `kept`, which a copy from before this part compares whole.
-PHI = "p4-phi"
-PHI_PART = "phi"
-# Who made each list p4 keeps entries in. A list that was not in the local file when p4 wrote its first entry under
-# its key is p4's making, and it goes with its key once p4 takes its own last entry out, as _del drops a section p4
-# emptied: an emptied `"ask": []` is no rule and is left for nobody. A list a person made stays, empty or not, and so
-# does one a person emptied by hand. RECORD's part LISTS holds, by settings file and list key, true for p4's making
-# and false for a list that was there first. A record from before the part names no list: the first whole check then
-# takes a list that holds nothing but p4's own entries as p4's making, as _keep_key takes a key that already holds
-# p4's value, and any other list as a person's. LIST_PARTS names the record's parts whose entries share one list.
 LISTS = "lists"
-LIST_PARTS = {ALLOW_KEY: ("rules", "toolRules", "generalRules"), ASK_KEY: ("askRules",), DENY_KEY: ("denyRules",)}
-
-# The rules a keeper writes for p4-phi, which _asked takes from the store's settings.local.json: the tools of a p4 hooks
-# module, and the general part of what a session does in every task. p4-phi's file holds the set they belong to.
-CARD_TOOLS = ("mcp__p4-phi__note", "mcp__p4-phi__done", "mcp__p4-phi__tree", "mcp__p4-phi__goal",
-              "mcp__p4-temportal__lifetime")
-# The general part of the set: what a session does in every task. permissions.md: a bare tool name matches every use
-# of the tool, and "PowerShell permission rules use the same shape as Bash rules". permission-modes.md:
-# "`permissions.allow` rules in settings files do not pre-approve protected-path writes", so no rule here covers a
-# settings file under `.claude`, and the default mode approves "File reads inside your working directories" by
-# itself, so the part holds no rule for a read: one would add only the reads outside them, where stored logins lie.
-# What an argument pattern cannot hold, a force and a deletion, is phi.py's h_force_guard, as permissions.md advises
-# a PreToolUse hook where "patterns that try to constrain command arguments are fragile".
-GENERAL_RULES = ("Edit", "Write", "Bash(git *)")
-GENERAL_WIN = ("PowerShell(git *)",)
+RULE_PARTS = (("rules", ALLOW_KEY), ("toolRules", ALLOW_KEY), ("generalRules", ALLOW_KEY), ("askRules", ASK_KEY),
+              ("denyRules", DENY_KEY))
 
 
-# --- what p4-phi asks the keeper for ---------------------------------------------------------------------------------
-# p4-phi writes the allow rules it wants into the store's settings.local.json, in Claude Code's settings format, and
-# nothing else writes that file. p4-temportal's keeper copies permissions.allow from it into the project's local
-# settings file. The key `p4` holds the one thing that format cannot say: `adopt`, the entries of permissions.ask that
-# are to be taken out.
-ASKS = "settings.local.json"
-
-
-def asks_file(p4):
-    """The file in store `p4` that holds what p4-phi asks the keeper for."""
-    return os.path.join(p4, ASKS)
-
-
-def _same_asks(a, b):
-    """Equal as what p4-phi asks for: each list of permissions.allow and p4.adopt without its order."""
-    def norm(v):
-        v = copy.deepcopy(v) if isinstance(v, dict) else {}
-        perms = v.get("permissions")
-        if isinstance(perms, dict) and isinstance(perms.get("allow"), list):
-            perms["allow"] = sorted(str(x) for x in perms["allow"])
-        mine = v.get("p4")
-        if isinstance(mine, dict) and isinstance(mine.get("adopt"), list):
-            mine["adopt"] = sorted(str(x) for x in mine["adopt"])
-        return json.dumps(v, sort_keys=True)
-    return norm(a) == norm(b)
-
-
-def _phi_folder(folder):
-    """True where `folder` holds a file phi.py, is named scripts, and the folder above it holds
-    .claude-plugin/plugin.json whose "name" is PHI: a version folder of the plugin cache or a checkout loaded by
-    --plugin-dir."""
-    try:
-        folder = os.path.normpath(folder)
-        if os.path.basename(folder) != "scripts" or not os.path.isfile(os.path.join(folder, "phi.py")):
-            return False
-        manifest = read_json(os.path.join(os.path.dirname(folder), ".claude-plugin", "plugin.json"))
-        return isinstance(manifest, dict) and manifest.get("name") == PHI
-    except Exception:  # noqa: BLE001 — a folder that cannot be read is no copy of p4-phi
-        return False
-
-
-def _asked(p4):
-    """(allow, adopt) from the store's settings.local.json: allow is each text of its permissions.allow that a keeper
-    writes today, one of CARD_TOOLS, one of GENERAL_RULES and GENERAL_WIN, or a phi.py rule of p4-phi's scripts folder
-    by _phi_folder; any other entry is passed over. adopt is each text of its p4.adopt that is in ASK_RETIRED.
-    (None, []) where the file is missing or no object."""
-    got = read_json(asks_file(p4)) if p4 and os.path.isfile(asks_file(p4)) else None
-    if not isinstance(got, dict):
-        return None, []
-    perms = got.get("permissions")
-    listed = perms.get("allow") if isinstance(perms, dict) else None
-    allow = []
-    for r in listed if isinstance(listed, list) else []:
-        if not isinstance(r, str):
-            continue
-        m = _OWN_RULE.match(r)
-        if r in CARD_TOOLS or r in GENERAL_RULES or r in GENERAL_WIN or (m and _phi_folder(m.group(1))):
-            allow.append(r)
-    mine = got.get("p4")
-    adopt = [r for r in (mine.get("adopt") if isinstance(mine, dict) and isinstance(mine.get("adopt"), list) else [])
-             if isinstance(r, str) and r in ASK_RETIRED]
-    return allow, adopt
-
-
-def asks_moved(p4, project):
-    """True when what the store's settings.local.json asks differs from what the last whole check or run copied, the
-    record's `asks` of the project's local file, a missing file and a missing entry being the same. False where
-    SETTINGS_ENV is "0" or the section's "keep" is false."""
-    try:
-        if os.environ.get(SETTINGS_ENV) == "0" or not own_switch(p4, "keep"):
-            return False
-        allow, adopt = _asked(p4)
-        now = None if allow is None else {"allow": sorted(allow), "adopt": sorted(adopt)}
-        return now != ((read_record(p4).get("asks") or {}).get(fwd(settings_file(project))))
-    except Exception:  # noqa: BLE001 — a record or a file that cannot be read moves nothing
-        return False
-
-
-def asks_due(p4, project):
-    """What a run with asks_only can act on: asks_moved, and the record holds an answer to whether p4-phi runs for
-    the project's local file. Where it holds none, the next start's whole check writes the rules."""
-    try:
-        return bool(asks_moved(p4, project)) and (
-            (read_record(p4).get(PHI_PART) or {}).get(fwd(settings_file(project)))) is not None
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def _adopt_ask(new, rec, name, adopt):
-    """CARD_SET's `archive`: an entry of `permissions.ask` that is exactly a rule of ASK_RETIRED and that the record
-    does not hold becomes p4's own entry, so the keeper, which wants none, takes it out. A
-    store started anew loses the record of the entry p4 wrote, and the entry then stood as a person's. A keeper from
-    before LISTS took such an entry out and left the list empty: an empty list the record holds nothing of is what
-    is left of that entry, and it goes with its key."""
-    cur = _get(new, ASK_KEY)
-    if not isinstance(cur, list):
-        return
-    if not cur and not (rec.get("askRules") or {}).get(name) and ASK_KEY not in ((rec.get(LISTS) or {}).get(name)
-                                                                               or {}):
-        _del(new, ASK_KEY)
-        return
-    part = rec.setdefault("askRules", {})
-    mine = dict(part.get(name) or {})
-    entries = list(mine.get("entries") or [])
-    found = [r for r in adopt if r in cur and r not in entries]
-    if found:
-        hand = [h for h in (mine.get("hand") or []) if h not in found]
-        part[name] = {"entries": entries + found, "hand": hand, "gen": mine.get("gen", 0)}
-    elif not part:
-        rec.pop("askRules", None)
-
-
-def plugin_enabled(name, target, platform=None):
-    """False when a settings file switches the plugin `name` of MARKET off for a session whose local file is
-    `target`. The first file that names it under `enabledPlugins` decides, in the order of settings.md, "Settings
-    precedence": the managed settings, the local file, the project's, the user's. True when none names it. The
-    managed settings are the ones a hooks module handed for `target`, by handed, and the platform's managed file
-    where none were."""
-    platform = platform or sys.platform
-    got = handed(target)
-    files = [] if got is not None else list(next((v for k, v in MANAGED.items() if platform.startswith(k)), []))
-    files += [target, os.path.join(os.path.dirname(target), "settings.json"),
-              os.path.join(_config_dir(), "settings.json")]
-    for layer in ([got["policy"]] if got is not None else []) + [read_json(f) or {} for f in files]:
-        named = layer.get("enabledPlugins")
-        if isinstance(named, dict) and isinstance(named.get(f"{name}@{MARKET}"), bool):
-            return named[f"{name}@{MARKET}"]
-    return True
-
-
-def phi_on(project, target, platform=None, allow=None):
-    """Whether p4-phi runs in a session of `project`, whose local settings file is `target`: True where p4-phi is
-    installed for the project and no settings file switches it off; else True where a rule of `allow` is of
-    _OWN_RULE's shape with a folder outside the plugin cache that still holds phi.py, a checkout loaded by
-    --plugin-dir; else False. It answers no None."""
-    if PHI in plugin_versions(project) and plugin_enabled(PHI, target, platform):
-        return True
-    for r in allow or []:
-        m = _OWN_RULE.match(r) if isinstance(r, str) else None
-        if m and not _CACHED.match(m.group(1)) and os.path.isfile(os.path.join(m.group(1), "phi.py")):
-            return True
-    return False
-
-
-def phi_moved(p4, project):
-    """True when whether p4-phi runs for `project` differs from what the last whole check of its local file
-    recorded, so the keeper has the rules to write or to take out. False where the local file is recorded as
-    unreadable at its present time, and where SETTINGS_ENV turns the keeper off."""
-    if os.environ.get(SETTINGS_ENV) == "0":
-        return False
-    try:
-        rec = read_record(p4)
-        target = settings_file(project)
-        if (rec.get("unreadable") or {}).get(fwd(target), "none") == _mtime(target):
-            return False
-        on = phi_on(project, target, sys.platform, _asked(p4)[0])
-        return (rec.get(PHI_PART) or {}).get(fwd(target)) != on
-    except Exception:  # noqa: BLE001 — a record or a settings file that cannot be read moves nothing
-        return False
-
-
-def rule_identity(rule):
-    """A rule of p4's without its folder: `Bash phi.py *`; the rule itself when it is not of p4's form."""
-    m = _RULE.match(rule if isinstance(rule, str) else "")
-    return f"{m.group(1)} {m.group(2)}{m.group(3)}" if m else rule
-
-
-def _keep_rules(new, rec, name, wanted, owned_only, key=ALLOW_KEY, part="rules"):
-    """p4's own entries of the list `key`, `permissions.allow` or `permissions.ask`, in `new` brought to `wanted`; the
-    record's `part` kept in step. At a ConfigChange, `owned_only`, an entry gone from the file is recorded as deleted by
-    hand and nothing else moves. A list p4 made goes with its key once p4 takes its own last entry out of it, by
-    LISTS."""
-    rules = rec.setdefault(part, {})
-    mine = dict(rules.get(name) or {})
-    entries, hand = list(mine.get("entries") or []), list(mine.get("hand") or [])
-    gen = mine.get("gen", 0) if isinstance(mine.get("gen", 0), int) else 0
-    cur = _get(new, key)
-    if cur is not _NONE and not isinstance(cur, list):
-        if not rules:
-            rec.pop(part, None)                         # the part made above holds nothing: no empty part stays
-        return                                          # not a list: left as it is
-    have = list(cur) if cur is not _NONE else []
-    made = dict((rec.get(LISTS) or {}).get(name) or {})
-    if cur is _NONE:
-        made.pop(key, None)                             # the list is gone: whoever writes the next one made it
-    for e in [e for e in entries if e not in have]:
-        entries.remove(e)                               # deleted by hand: never written back, wherever it moves
-        hand.append(rule_identity(e))
-    took = False
-    if cur is not _NONE and key not in made and not owned_only:
-        own = entries + [e for p in LIST_PARTS.get(key, ()) if p != part
-                         for e in ((rec.get(p) or {}).get(name) or {}).get("entries") or []]
-        if own:                                         # a record from before LISTS: p4's entries stand in the list
-            made[key] = all(h in own for h in have)
-    if wanted is not None and not owned_only:
-        # `wanted` may hold one identity more than once, a rule for each version folder a session can run from
-        for w in wanted:
-            ident = rule_identity(w)
-            if w in entries or ident in hand:
-                continue
-            mine_now = [e for e in entries if rule_identity(e) == ident]
-            if mine_now and GEN < gen:
-                continue                                # a newer copy wrote this identity's entries: left to it
-            stale = [e for e in mine_now if e not in wanted]
-            if stale:                                   # the plugin folder moved: the entry in place, replaced
-                have[have.index(stale[0])] = w
-                entries[entries.index(stale[0])] = w
-                continue
-            if not mine_now and any(rule_identity(h) == ident for h in have):
-                continue                                # the user's own rule, or another copy's: left as it is
-            have.append(w)
-            entries.append(w)
-            made.setdefault(key, cur is _NONE)          # the first entry under a key: who made its list
-        if GEN >= gen:
-            for e in [e for e in entries if e not in wanted]:
-                have.remove(e)                          # p4's own, no longer wanted: only that entry goes
-                entries.remove(e)
-                took = True
-        gen = max(gen, GEN)
-    if took and not have and made.get(key) is True:
-        _del(new, key)                                  # a list p4 made and p4 emptied: it goes with its key
-        made.pop(key)
-    elif have != (cur if cur is not _NONE else []):
-        _put(new, key, have)
-    if made:
-        rec.setdefault(LISTS, {})[name] = made
-    else:
-        (rec.get(LISTS) or {}).pop(name, None)
-        if not rec.get(LISTS):
-            rec.pop(LISTS, None)
-    if entries or hand:
-        rules[name] = {"entries": entries, "hand": list(dict.fromkeys(hand)), "gen": gen}
-    else:
-        rules.pop(name, None)
-    if not rules:
-        rec.pop(part, None)
-
-
-# A rule exactly as allow_rules writes one, for any scripts folder: the tool, the fixed words, the folder, the script
-# and its tail. A rule a person wrote another way, such as one that names a command of phi.py, is not of this shape.
-_OWN_RULE = re.compile(r'^(?:Bash|PowerShell)\(python -I -X utf8 "(.+)/phi\.py" \*\)$')
-
-
-def stray_rules(have, wanted, entries=()):
-    """The allow rules of `have` that are of p4's own shape, by _OWN_RULE, and name a copy of p4-phi that does not
-    run: the rule is none of `wanted`, which holds the running copy's rules and those of each version folder beside
-    it, the record does not hold it among `entries`, which _keep_rules moves itself, and its folder is no version
-    folder of a plugin cache that still holds phi.py, which a session that loaded that version runs from. Such a
-    rule allows a script that is not the plugin: a checkout whose record was lost, or a folder that is gone."""
+def take_rules(new, rec, name, guess=False):
+    """Each entry the record's RULE_PARTS hold for the settings file `name` taken out of its list in `new`, the list
+    with its key where it is then empty and LISTS says p4 made it -> [(list key, count taken)]. With `guess`, a list
+    LISTS names nothing of counts as p4's making where it holds nothing but p4's entries, as for a record from before
+    LISTS. A list that is no list is left as it is, and so is every rule a person wrote."""
+    made = (rec.get(LISTS) or {}).get(name) or {}
+    keys = {}
+    for part, key in RULE_PARTS:
+        keys.setdefault(key, []).extend(((rec.get(part) or {}).get(name) or {}).get("entries") or [])
     out = []
-    for r in have:
-        m = _OWN_RULE.match(r) if isinstance(r, str) else None
-        if not m or r in wanted or r in entries:
+    for key, entries in keys.items():
+        cur = _get(new, key)
+        took = [r for r in cur if r in entries] if isinstance(cur, list) else []
+        if not took:
             continue
-        if _CACHED.match(m.group(1)) and os.path.isfile(os.path.join(m.group(1), "phi.py")):
-            continue
-        out.append(r)
+        left = [r for r in cur if r not in entries]
+        mine = made.get(key)
+        if mine is None and guess:
+            mine = not left
+        if left:
+            _put(new, key, left)
+        elif mine is True:
+            _del(new, key)                              # a list p4 made and p4 emptied goes with its key
+        else:
+            _put(new, key, [])
+        out.append((key, len(took)))
     return out
 
 
-def _drop_strays(new, rec, name, wanted):
-    """The allow rules stray_rules names, taken out of `new`. Seen on 2026-11-19: a store started anew lost the
-    record of the rules a checkout of p4-phi wrote, so the keeper left them as a person's, they allowed the
-    checkout's phi.py, and by their identity they kept the running copy's own rules from being written.
-    This step only takes rules out: it writes none and widens none. A list it empties held nothing but p4's own
-    rules, so it goes with its key and _keep_rules makes the next one. With `wanted` None, as in a copy that cannot
-    tell which copy of p4-phi runs, nothing moves."""
-    cur = _get(new, ALLOW_KEY)
-    if wanted is None or not isinstance(cur, list):
-        return []
-    strays = stray_rules(cur, wanted, ((rec.get("rules") or {}).get(name) or {}).get("entries") or [])
-    if strays:
-        left = [r for r in cur if r not in strays]
-        if left:
-            _put(new, ALLOW_KEY, left)
-        else:
-            _del(new, ALLOW_KEY)
-    return strays
+def _forget_rules(rec, name):
+    """The record's RULE_PARTS and LISTS entries for the settings file `name` dropped, and each part left empty."""
+    for part in [p for p, _ in RULE_PARTS] + [LISTS]:
+        (rec.get(part) or {}).pop(name, None)
+        if not rec.get(part):
+            rec.pop(part, None)
 
 
 def _take_lock(lock, wait_s=3.0, stale_s=60.0):
@@ -2036,7 +1678,7 @@ def _take_lock(lock, wait_s=3.0, stale_s=60.0):
         time.sleep(0.05)
 
 
-def keep_settings(project, platform=None, owned_only=False, p4=None, note=None, tell=False, asks_only=False):
+def keep_settings(project, platform=None, owned_only=False, p4=None, note=None, tell=False):
     """Bring the Claude Code settings p4 owns in the local file of a session started in `project` to what the store
     wants, under the store's SETTINGS_LOCK. `owned_only`, at a ConfigChange, looks only at the keys the record owns.
     `note`, such as the Claude Code binary the watcher saw, is merged into the record under the same lock. Returns
@@ -2053,7 +1695,7 @@ def keep_settings(project, platform=None, owned_only=False, p4=None, note=None, 
     if not _take_lock(lock):
         return out
     try:
-        _keep(p4, project, target, platform, owned_only, out, note or {}, tell, asks_only)
+        _keep(p4, project, target, platform, owned_only, out, note or {}, tell)
     finally:
         try:
             os.remove(lock)
@@ -2069,7 +1711,7 @@ def _mtime(p):
         return None
 
 
-def _keep(p4, project, target, platform, owned_only, out, note, tell, asks_only=False):
+def _keep(p4, project, target, platform, owned_only, out, note, tell):
     rec = read_record(p4)
     before = json.dumps(rec, sort_keys=True)
     if not own_switch(p4, "keep"):
@@ -2083,8 +1725,6 @@ def _keep(p4, project, target, platform, owned_only, out, note, tell, asks_only=
         return
     name = fwd(target)
     data = read_json(target)
-    if asks_only and (data is None or (rec.get(PHI_PART) or {}).get(name) is None):
-        return                                          # nothing to move: the next start's whole check writes the rules
     if data is None:
         if (rec.get("unreadable") or {}).get(name) != _mtime(target):
             print(f"p4: {target} is not a JSON object; p4's Claude Code settings left out, the file left as it is",
@@ -2102,50 +1742,29 @@ def _keep(p4, project, target, platform, owned_only, out, note, tell, asks_only=
     if not rec.get("unreadable"):
         rec.pop("unreadable", None)
     existed = os.path.exists(target)
-    kept_before = bool((rec.get("files") or {}).get(name)) or any(
-        (rec.get(p) or {}).get(name) for p in ("rules", "toolRules", "generalRules", "askRules", "denyRules"))
+    kept_before = bool((rec.get("files") or {}).get(name)) or any((rec.get(p) or {}).get(name) for p, _ in RULE_PARTS)
     files = rec.setdefault("files", {})
     owned = dict(files.get(name) or {})
     hand = dict(rec.get("hand") or {})
     gone = list(hand.get(name) or [])
-    if asks_only:                                       # no managed settings are read: neither _elsewhere nor plugin_enabled
-        want, others, other = {}, {}, []
-        conf = _flat(load(p4, write=False, warn=False).get(SECTION) or {})
-    else:
-        want, others, conf, other = wants(p4, target, platform)
+    want, others, conf, other = wants(p4, target, platform)
     new = copy.deepcopy(data)
     frozen = env_written(p4) is None                   # a malformed record: every P4_* entry left as it is
     past = {n: list(t) for n, t in ((rec.get("p4past") or {}).get(name) or {}).items()}
-    # in the order of the reference file: the keys of WRITES, p4's allow rules, its ask and deny rules, then each P4_*
-    # entry an earlier keeper wrote, which goes; then each other key an earlier copy wrote that this one no longer
-    # owns, such as disableAllHooks, which goes
+    # in the order of the reference file: the keys of WRITES, then the permission rules an earlier keeper wrote, which
+    # go, then each P4_* entry an earlier keeper wrote, which goes; then each other key an earlier copy wrote that this
+    # one no longer owns, such as disableAllHooks, which goes
     env = [k for k in owned if k.startswith(ENV_KEY + ".")]
-    if frozen or asks_only or not isinstance(new.get(ENV_KEY, {}), dict):
+    if frozen or not isinstance(new.get(ENV_KEY, {}), dict):
         env = []                                        # an `env` that is not an object: left as it is
-    dropped = [] if asks_only else [k for k in owned if k not in WRITES and not k.startswith(ENV_KEY + ".")]
+    dropped = [k for k in owned if k not in WRITES and not k.startswith(ENV_KEY + ".")]
     rec.pop("keeper", None)                             # one KEEPER per store, before "kept"
     rec.pop("p4env", None)
-    if not asks_only:
-        for k in WRITES:
-            _keep_key(p4, project, new, k, want.get(k), owned, gone, owned_only)
-    asked, adopt = _asked(p4)                           # what p4-phi asks for, in the store's settings.local.json
-    phi = (rec.get(PHI_PART) or {}).get(name) if asks_only else phi_on(project, target, platform, asked)
-    wanted = None if (asked is None and phi) else ([] if not phi else asked)   # None: the file is missing
-    own = None if wanted is None else [e for e in wanted if _OWN_RULE.match(e)]
-    tools = None if wanted is None else [e for e in wanted if e not in own and e.startswith("mcp__")]
-    general = None if wanted is None else [e for e in wanted if e not in own and e not in tools]
-    if own is not None and conf.get("allowRules", True) is False:
-        own = []
+    for k in WRITES:
+        _keep_key(p4, project, new, k, want.get(k), owned, gone, owned_only)
     if not owned_only:
-        _drop_strays(new, rec, name, own)               # a rule of p4's shape for a copy that does not run
-    _keep_rules(new, rec, name, own, owned_only)
-    ask = list(ASK_RULES) if phi else []
-    if phi and not owned_only and adopt:
-        _adopt_ask(new, rec, name, adopt)               # a leftover entry of p4's own text, taken out below
-    _keep_rules(new, rec, name, tools, owned_only, ALLOW_KEY, "toolRules")
-    _keep_rules(new, rec, name, general, owned_only, ALLOW_KEY, "generalRules")
-    _keep_rules(new, rec, name, ask, owned_only, ASK_KEY, "askRules")
-    _keep_rules(new, rec, name, list(DENY_RULES) if phi else [], owned_only, DENY_KEY, "denyRules")
+        take_rules(new, rec, name, guess=True)
+        _forget_rules(rec, name)
     for k in env + dropped:
         _keep_key(p4, project, new, k, want.get(k), owned, gone, owned_only, past)
         if k.startswith(ENV_KEY + "."):
@@ -2176,8 +1795,7 @@ def _keep(p4, project, target, platform, owned_only, out, note, tell, asks_only=
         for k, e in owned.items():
             if _get(back, k) != e.get("v"):
                 print(f"p4: {target} lost {k} after p4 wrote it", file=sys.stderr)
-    if not asks_only:
-        keep_lines(project, rec, owned_only, p4, platform)
+    keep_lines(project, rec, owned_only, p4, platform)
     if owned:
         files[name] = owned
     else:
@@ -2186,18 +1804,10 @@ def _keep(p4, project, target, platform, owned_only, out, note, tell, asks_only=
         hand[name] = list(dict.fromkeys(gone))
         rec["hand"] = hand
     rec.update(note)
-    if not owned_only and not asks_only:
+    if not owned_only:
         rec["section"] = conf
         rec.setdefault("kept", {})[name] = {"keeper": KEEPER}
-        rec.setdefault(PHI_PART, {})[name] = phi
-    if not owned_only:
-        if asked is None:
-            (rec.get("asks") or {}).pop(name, None)
-            if not rec.get("asks"):
-                rec.pop("asks", None)
-        else:
-            rec.setdefault("asks", {})[name] = {"allow": sorted(asked), "adopt": sorted(adopt)}
-    if tell and not asks_only:
+    if tell:
         told = rec.get("asked") or {}
         for k, v in others.items():
             if told.get(k) != v:
@@ -2309,10 +1919,6 @@ def _unexclude(root, line):
     return True
 
 
-RULE_PARTS = (("rules", ALLOW_KEY), ("toolRules", ALLOW_KEY), ("generalRules", ALLOW_KEY), ("askRules", ASK_KEY),
-              ("denyRules", DENY_KEY))
-
-
 def unkeep(project, p4=None):
     """Take out everything the keeper wrote, under the settings lock, and set `claude.keep` false so no later start writes
     it again. For every target the record names: each key of files[<target>] whose value in the file is still the recorded
@@ -2343,7 +1949,6 @@ def _unkeep(p4):
     rec = read_record(p4)
     out = []
     made = rec.get("made") or {}
-    lists = rec.get(LISTS) or {}
     names = []
     for part in ("files", "rules", "toolRules", "generalRules", "askRules", "denyRules", "lines", "made"):
         names += [n for n in rec.get(part) or {} if n not in names]
@@ -2352,7 +1957,7 @@ def _unkeep(p4):
         if os.path.basename(name) == LINES_FILE:
             gone = _unkeep_lines(name, rec, out)
         else:
-            gone = _unkeep_settings(name, rec, lists, out)
+            gone = _unkeep_settings(name, rec, out)
         if gone is None:
             continue                                    # a file that is not there, or cannot be read
         root = os.path.dirname(name) if os.path.basename(name) == LINES_FILE else os.path.dirname(os.path.dirname(name))
@@ -2377,7 +1982,7 @@ def _unkeep(p4):
     return out
 
 
-def _unkeep_settings(name, rec, lists, out):
+def _unkeep_settings(name, rec, out):
     """The keys and rules of p4's out of the settings file `name`. -> whether the file is then empty, None where it is
     not there or cannot be read."""
     if not os.path.exists(name):
@@ -2396,22 +2001,8 @@ def _unkeep_settings(name, rec, lists, out):
             out.append(f"took `{k}` out of {name}")
         else:
             out.append(f"left `{k}` in {name}: it was changed by hand")
-    keys = {}
-    for part, key in RULE_PARTS:
-        keys.setdefault(key, []).extend(((rec.get(part) or {}).get(name) or {}).get("entries") or [])
-    for key, entries in keys.items():
-        cur = _get(new, key)
-        took = [r for r in cur if r in entries] if isinstance(cur, list) else []
-        if not took:
-            continue
-        left = [r for r in cur if r not in entries]
-        out.append(f"took {len(took)} rule{'s' if len(took) != 1 else ''} of p4's out of `{key}` in {name}")
-        if left:
-            _put(new, key, left)
-        elif (lists.get(name) or {}).get(key) is True:
-            _del(new, key)                              # a list p4 made and p4 emptied goes with its key
-        else:
-            _put(new, key, [])
+    for key, n in take_rules(new, rec, name):
+        out.append(f"took {n} rule{'s' if n != 1 else ''} of p4's out of `{key}` in {name}")
     if new != data:
         replace_text(name, json.dumps(new, indent=2, ensure_ascii=False) + "\n")
     return new == {}
@@ -2452,7 +2043,7 @@ def _version(v):
     return tuple(out)
 
 
-SETTINGS_ENV = "P4_PHI_SETTINGS"          # 0 turns the settings watcher off
+SETTINGS_ENV = "P4_TEMPORTAL_SETTINGS"    # 0 turns the settings watcher off
 VERSION_S = 2.0                           # what one `--version` may take, inside the 30 s of p4-temportal's `store make`
 # claude-directory.md, "Kept until you delete them": "`cache/changelog.md` | Cached copy of the Claude Code changelog,
 # shown by `/release-notes`. Refreshed in the background." It is a path under `~/.claude/`, which CLAUDE_CONFIG_DIR
@@ -2463,18 +2054,6 @@ WATCH_PAGE = ("temportal", "claude-code-watch.md")
 WATCH_PENDING = ("temportal", "claude-code-watch.pending.json")
 
 
-def _carry_watch(p4):
-    """The watcher's page and pending file lived under phi/ before p4-temportal ran the watch: where one is still there
-    and the one under temportal/ is not, it is moved by one rename, so no line a session was owed is lost."""
-    for name in (WATCH_PAGE, WATCH_PENDING):
-        old = os.path.join(p4, "phi", name[-1])
-        new = os.path.join(p4, *name)
-        try:
-            if os.path.exists(old) and not os.path.exists(new):
-                os.makedirs(os.path.dirname(new), exist_ok=True)
-                os.replace(old, new)
-        except OSError:
-            pass
 CONFIG_SOURCES = ("local_settings", "project_settings", "user_settings")
 # The documented defaults p4 relies on, each with the issue to act on when the changelog names it.
 WATCHED = {
@@ -2484,9 +2063,8 @@ WATCHED = {
     "additionalDirectories": "ezexe/p4#246", "settings.local.json": "ezexe/p4#246", "attribution": "ezexe/p4#246",
     "includeCoAuthoredBy": "ezexe/p4#246", "cleanupPeriodDays": "ezexe/p4#131",
     "desktopSessionCleanupPeriodDays": "ezexe/p4#131", "enableArtifact": "ezexe/p4#131",
-    "scratchpad_dir": "ezexe/p4#131", "CLAUDE_PID": "ezexe/p4#246", "10,000 characters": "ezexe/p4#243",
-    "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "ezexe/p4#246", "BASH_DEFAULT_TIMEOUT_MS": "ezexe/p4#243",
-    "ConfigChange": "ezexe/p4#246", "SessionStart": "ezexe/p4#246", "crossSessionInbound": "ezexe/p4#246",
+    "scratchpad_dir": "ezexe/p4#131", "CLAUDE_PID": "ezexe/p4#246", "ConfigChange": "ezexe/p4#246",
+    "SessionStart": "ezexe/p4#246",
 }
 
 
@@ -2598,7 +2176,6 @@ def watch(project, payload):
     p4 = os.path.join(main_root(project)[0], ".claude", "p4")
     if not os.path.isdir(p4):
         return out
-    _carry_watch(p4)
     hand_settings(payload, settings_file(project))
     if payload.get("hook_event_name") == "ConfigChange":
         if payload.get("source") in CONFIG_SOURCES:
@@ -2629,18 +2206,15 @@ def watch(project, payload):
     unread = (rec.get("unreadable") or {}).get(fwd(target), "none")
     other = [[_named(f), v] for f, v in _elsewhere("autoMemoryDirectory", target, sys.platform)
              if not _same_value("autoMemoryDirectory", v, fwd(sub(p4, "memory")))]
-    phi = (rec.get(PHI_PART) or {}).get(fwd(target))    # whether p4-phi ran at the last whole check of this file
     if (not note and section_of(p4).get("keep") is False and (rec.get("section") or {}).get("keep") is False):
         return out                                      # switched off, and the record has the section: nothing to keep
     if (not note and section_of(p4) == rec.get("section") and unread in ("none", _mtime(target))
             and other == (rec.get("otherMemory") or [])
             and ((rec.get("kept") or {}).get(fwd(target)) or {})
             == {"keeper": KEEPER}
-            and not asks_moved(p4, project)
             # a key of the section that p4 leaves unwritten is said once: a keep with no `tell`, as the layout's
             # move makes at a store's first start, wrote the record and said nothing
-            and wants(p4, target, sys.platform)[1] == (rec.get("asked") or {})
-            and (unread != "none" or phi_on(project, target, sys.platform, _asked(p4)[0]) == phi)):
+            and wants(p4, target, sys.platform)[1] == (rec.get("asked") or {})):
         return out
     out["asks"] = keep_settings(project, p4=p4, note=note, tell=True)["asks"]
     return out
@@ -2703,7 +2277,6 @@ def read_changelog(p4, text=None, limits=None):
     only the sections it holds are read and the record then owes the rest, from the newest version read; a missing
     copy reads nothing and owes all of it. A copy with the time and size of the last read is not opened again. All of
     it runs under the store's SETTINGS_LOCK, so the record never loses what the keeper writes. Returns the hits."""
-    _carry_watch(p4)
     owed = read_record(p4).get("changelog")
     if not owed:
         return []
@@ -2770,7 +2343,6 @@ def _note_changelog(p4, old, new, text, limits):
 
 def claim_watch(p4):
     """The pending watch lines, taken by one rename so one session gets each once; [] when there are none."""
-    _carry_watch(p4)
     pend = os.path.join(p4, *WATCH_PENDING)
     mine = f"{pend}.{os.getpid()}"
     try:

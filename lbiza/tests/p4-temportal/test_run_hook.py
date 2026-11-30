@@ -59,13 +59,6 @@ class RunHookTest(unittest.TestCase):
         self.assertEqual((out.returncode, out.stdout), (0, ""), out.stderr)
         self.assertIn("no working python found", out.stderr)
 
-    def test_find_python_equals_p4_phis(self):
-        phi = SRC.parent.parent / "p4-phi" / "hooks" / "find-python.sh"
-        if not phi.is_file():
-            self.skipTest("p4-phi is not beside this plugin")
-        self.assertEqual((SRC / "find-python.sh").read_bytes(), phi.read_bytes())
-        self.assertNotIn("for c in $order", (SRC / "run-hook.sh").read_text(encoding="utf-8"))
-
 
 if __name__ == "__main__":
     unittest.main()

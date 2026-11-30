@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """test_keeper.py: p4-temportal's p4conf.py: the store's layout and its move, the settings keeper and its record, the
-watch, and the P4_* variables of its sections. These cases moved from tests/p4-phi/test_p4conf.py with the functions.
+watch, and the P4_* variables of its sections.
 
     python -m pytest tests/p4-temportal/test_keeper.py
 """
@@ -20,7 +20,6 @@ import p4conf  # noqa: E402
 import store  # noqa: E402
 
 PLUGINS = SRC.parents[1]
-PHI = PLUGINS / "p4-phi" / "scripts"      # where phi.py is, which p4-phi asks the keeper to allow
 # What the keeper writes as plansDirectory in a project that holds its own store: the store's folder of plan files,
 # from the project's root.
 PLANS = ".claude/p4/temportal/plan-planner"
@@ -59,14 +58,14 @@ class Layout(unittest.TestCase):
             else:
                 self.assertIn(key, p4conf.DEFAULTS["scratchpad"], key)
 
-    def test_an_archive_at_the_top_moves_under_phi_at_a_start(self):
-        """A store with archive/ at the top, one of its files differing from phi/archive/'s, is moved by a start:
-        the older copy is set aside in phi/.layout-conflicts/archive/ and the move is committed."""
+    def test_a_src_at_the_top_moves_under_temportal_at_a_start(self):
+        """A store with src/ at the top, one of its files differing from temportal/src/'s, is moved by a start:
+        the older copy is set aside in temportal/.layout-conflicts/src/ and the move is committed."""
         import subprocess
         import time
         git = lambda *a: subprocess.run(["git", "-C", self.p4, *a], capture_output=True, text=True, check=True).stdout
-        top, new = os.path.join(self.p4, "archive", "x.md"), p4conf.sub(self.p4, "archive", "x.md")
-        other = os.path.join(self.p4, "archive", "y.md")
+        top, new = os.path.join(self.p4, "src", "x.md"), p4conf.sub(self.p4, "src", "x.md")
+        other = os.path.join(self.p4, "src", "y.md")
         for f, text, age in ((top, "old", 100), (new, "new", 0), (other, "y", 0)):
             os.makedirs(os.path.dirname(f), exist_ok=True)
             with open(f, "w", encoding="utf-8") as h:
@@ -76,18 +75,18 @@ class Layout(unittest.TestCase):
         git("add", "-A")
         git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "before")
         lines = p4conf.migrate_layout(self.p4)
-        self.assertTrue(any("archive" in l for l in lines), lines)
-        self.assertNotIn("archive", os.listdir(self.p4))
+        self.assertTrue(any("src" in l for l in lines), lines)
+        self.assertNotIn("src", os.listdir(self.p4))
         with open(new, encoding="utf-8") as h:
             self.assertEqual(h.read(), "new")
-        self.assertTrue(os.path.isfile(p4conf.sub(self.p4, "archive", "y.md")))
-        aside = os.path.join(self.p4, "phi", p4conf.LAYOUT_CONFLICTS, "archive", "x.md")
+        self.assertTrue(os.path.isfile(p4conf.sub(self.p4, "src", "y.md")))
+        aside = os.path.join(self.p4, "temportal", p4conf.LAYOUT_CONFLICTS, "src", "x.md")
         with open(aside, encoding="utf-8") as h:
             self.assertEqual(h.read(), "old")
-        self.assertEqual(git("status", "--porcelain", "--", "archive", "phi/archive"), "")
+        self.assertEqual(git("status", "--porcelain", "--", "src", "temportal/src"), "")
         self.assertIn("layout", git("log", "-1", "--format=%s"))
 
-    def store(self, places=("archive",), n=20):
+    def store(self, places=("src",), n=20):
         """A git store with `n` tracked files in each earlier place -> a git function on it."""
         import subprocess
         git = lambda *a: subprocess.run(["git", "-C", self.p4, *a], capture_output=True, text=True, check=True).stdout
@@ -98,7 +97,7 @@ class Layout(unittest.TestCase):
                 with open(f, "w", encoding="utf-8") as h:
                     h.write(str(i))
         with open(os.path.join(self.p4, ".gitignore"), "w", encoding="utf-8") as h:
-            h.write("archive/*.tmp\n")
+            h.write("src/*.tmp\n")
         git("init", "-q")
         git("add", "-A")
         git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "before")
@@ -125,12 +124,12 @@ class Layout(unittest.TestCase):
         nothing left to move and still commits it."""
         git = self.store()
         self.cut("_commit_journal")
-        self.assertNotIn("archive", os.listdir(self.p4), "the renames were done")
+        self.assertNotIn("src", os.listdir(self.p4), "the renames were done")
         self.assertNotEqual(git("status", "--porcelain"), "", "and not committed")
         p4conf.migrate_layout(self.p4)
         self.assertEqual(git("status", "--porcelain"), "")
         self.assertIn("layout", git("log", "-1", "--format=%s"))
-        self.assertEqual(len(git("ls-files", "phi/archive").split()), 20)
+        self.assertEqual(len(git("ls-files", "temportal/src").split()), 20)
         self.assertFalse(os.path.exists(p4conf._pending_path(self.p4)))
 
     def test_a_commit_that_returns_without_committing_keeps_the_record(self):
@@ -157,30 +156,30 @@ class Layout(unittest.TestCase):
         rewrite, between the cut start and the next, stay uncommitted."""
         git = self.store()
         self.cut("_commit_journal")
-        moved = p4conf.sub(self.p4, "archive", "a3.md")
+        moved = p4conf.sub(self.p4, "src", "a3.md")
         with open(moved, "w", encoding="utf-8") as h:
             h.write("edited after the move")
         with open(os.path.join(self.p4, ".gitignore"), "a", encoding="utf-8") as h:
             h.write("edited.tmp\n")
         p4conf.migrate_layout(self.p4)
         self.assertIn("layout", git("log", "-1", "--format=%s"))
-        self.assertEqual(git("show", "HEAD:phi/archive/a3.md"), "3")
-        self.assertEqual(git("show", "HEAD:.gitignore"), "phi/archive/*.tmp\n")
-        self.assertEqual(sorted(git("status", "--porcelain").split()), [".gitignore", "M", "M", "phi/archive/a3.md"])
+        self.assertEqual(git("show", "HEAD:temportal/src/a3.md"), "3")
+        self.assertEqual(git("show", "HEAD:.gitignore"), "temportal/src/*.tmp\n")
+        self.assertEqual(sorted(git("status", "--porcelain").split()), [".gitignore", "M", "M", "temportal/src/a3.md"])
 
     def test_a_start_cut_in_its_renames_is_finished_and_committed_at_the_next(self):
-        git = self.store(places=("archive", "store"))
+        git = self.store(places=("src", "memory"))
         self.cut("_move", at=2)
-        self.assertNotIn("store", os.listdir(self.p4), "the first place moved")
-        self.assertIn("archive", os.listdir(self.p4), "the second not")
+        self.assertNotIn("memory", os.listdir(self.p4), "the first place moved")
+        self.assertIn("src", os.listdir(self.p4), "the second not")
         p4conf.migrate_layout(self.p4)
         self.assertEqual(git("status", "--porcelain"), "")
-        self.assertEqual(len(git("ls-files", "phi/archive", "phi/store").split()), 40)
-        self.assertEqual(git("ls-files", "archive", "store"), "")
+        self.assertEqual(len(git("ls-files", "temportal/src", "temportal/memory").split()), 40)
+        self.assertEqual(git("ls-files", "src", "memory"), "")
 
     def test_a_failed_ignore_check_commits_no_untracked_file_and_keeps_the_record(self):
         git = self.store()
-        with open(os.path.join(self.p4, "archive", "cache.bin"), "w", encoding="utf-8") as h:
+        with open(os.path.join(self.p4, "src", "cache.bin"), "w", encoding="utf-8") as h:
             h.write("never tracked")
         real = p4conf.subprocess.run
 
@@ -196,23 +195,23 @@ class Layout(unittest.TestCase):
         self.assertTrue(os.path.isfile(p4conf._pending_path(self.p4)))
         self.assertNotIn("layout", git("log", "-1", "--format=%s"))
         p4conf.migrate_layout(self.p4)
-        self.assertIn("phi/archive/cache.bin", git("ls-files", "phi/archive").split())
+        self.assertIn("temportal/src/cache.bin", git("ls-files", "temportal/src").split())
 
     def test_an_edit_to_gitignore_before_the_start_stays_out_of_the_layout_commit(self):
         git = self.store()
         with open(os.path.join(self.p4, ".gitignore"), "a", encoding="utf-8") as h:
             h.write("mine.tmp" + chr(10))
         p4conf.migrate_layout(self.p4)
-        self.assertEqual(git("show", "HEAD:.gitignore"), "phi/archive/*.tmp" + chr(10))
+        self.assertEqual(git("show", "HEAD:.gitignore"), "temportal/src/*.tmp" + chr(10))
         self.assertEqual(git("status", "--porcelain"), " M .gitignore" + chr(10))
         with open(os.path.join(self.p4, ".gitignore"), encoding="utf-8") as h:
-            self.assertEqual(h.read(), "phi/archive/*.tmp" + chr(10) + "mine.tmp" + chr(10))
+            self.assertEqual(h.read(), "temportal/src/*.tmp" + chr(10) + "mine.tmp" + chr(10))
 
     def test_a_record_with_a_half_written_last_line_is_still_committed(self):
         git = self.store()
         self.cut("_commit_journal")
         with open(p4conf._pending_path(self.p4), "a", encoding="utf-8") as h:
-            h.write('{"m": ["archive/a1')
+            h.write('{"m": ["src/a1')
         p4conf.migrate_layout(self.p4)
         self.assertFalse(os.path.exists(p4conf._pending_path(self.p4)))
         self.assertEqual(git("status", "--porcelain"), "")
@@ -232,7 +231,7 @@ class Layout(unittest.TestCase):
         self.cut("_commit_journal")
         p4conf.migrate_layout(wt)
         self.assertEqual(git("status", "--porcelain"), "")
-        self.assertEqual(len(git("ls-files", "phi/archive").split()), 20)
+        self.assertEqual(len(git("ls-files", "temportal/src").split()), 20)
 
     def test_the_notebook_moves_out_of_temportal_scratchpad(self):
         """B8 of ezexe/p4#131: the notebook's place is temportal/notebook, so a store's temportal/scratchpad moves there
@@ -294,24 +293,6 @@ class Layout(unittest.TestCase):
         self.assertFalse(p4conf._take(lock))
         self.assertLess(time.monotonic() - t, 10, "recall gives up the lock within its own 10-second hook timeout")
 
-    def test_set_aside_copies_moved_at_a_start_outlive_that_starts_sweep(self):
-        """An old recall/.layout-conflicts/ moved whole to phi/.layout-conflicts/recall keeps its files' old times
-        through the rename, so a 30-day sweep run by the same start would clear them unreported. Every file a move
-        lands in a set-aside folder takes the move's time."""
-        import time
-        old = time.time() - 60 * 86400
-        for rel in (("recall", "store", "a.txt"), ("recall", ".layout-conflicts", "store", "kept.txt")):
-            f = os.path.join(self.p4, *rel)
-            os.makedirs(os.path.dirname(f), exist_ok=True)
-            with open(f, "w", encoding="utf-8") as h:
-                h.write("x")
-            os.utime(f, (old, old))
-        p4conf.migrate_layout(self.p4, commit=False)
-        kept = os.path.join(self.p4, "phi", p4conf.LAYOUT_CONFLICTS, "recall", "store", "kept.txt")
-        self.assertTrue(os.path.isfile(kept))
-        cutoff = time.time() - 30 * 86400                # the sweep's rule for .layout-conflicts, faked
-        self.assertGreater(os.path.getmtime(kept), cutoff, "the start that moved it would clear it")
-
     def test_configure_sets_only_values_that_differ_from_the_default(self):
         with open(p4conf.path(self.p4), "w", encoding="utf-8") as f:
             json.dump({"scratchpad": {"repo_uses_max": 9, "ignorable_ext": ["log"]}}, f)
@@ -336,26 +317,6 @@ def _make_store(project):
     os.makedirs(p4, exist_ok=True)
     p4conf.migrate_layout(p4)
     p4conf.load(p4)
-
-
-def fake_phi(scripts):
-    """A scripts folder laid out as the plugin p4-phi: a phi.py in it and the manifest above it."""
-    Path(scripts).mkdir(parents=True, exist_ok=True)
-    Path(scripts, "phi.py").write_text("", encoding="utf-8")
-    manifest = Path(scripts).parent / ".claude-plugin" / "plugin.json"
-    manifest.parent.mkdir(parents=True, exist_ok=True)
-    manifest.write_text(json.dumps({"name": "p4-phi"}), encoding="utf-8")
-
-
-def asks(project, *rules, adopt=()):
-    """What p4-phi asks the keeper for, as a hand writes it where want_settings writes it: the store's
-    settings.local.json of `project`, with the allow `rules` and, where given, p4.adopt."""
-    want = {"permissions": {"allow": list(rules)}}
-    if adopt:
-        want["p4"] = {"adopt": list(adopt)}
-    p4 = os.path.join(project, ".claude", "p4")
-    os.makedirs(p4, exist_ok=True)
-    Path(p4, p4conf.ASKS).write_text(json.dumps(want, indent=2) + "\n", encoding="utf-8")
 
 
 class ClaudeSettings(unittest.TestCase):
@@ -605,177 +566,48 @@ class ClaudeSettings(unittest.TestCase):
         self.assertTrue(any("permissions.allow" in a and "Bash(ls *)" in a for a in out["asks"]), out)
         self.assertEqual(p4conf.keep_settings(self.project, tell=True)["asks"], [], "named once for one value")
 
-    def rules(self, scripts):
-        s = os.path.abspath(scripts).replace("\\", "/")
-        cmd = f'python -I -X utf8 "{s}/phi.py" *'
-        return [f"Bash({cmd})", f"PowerShell({cmd})"]
+    def earlier(self, local, record, lists=None):
+        """A store an earlier keeper kept: the local file `local`, and a record whose rule parts own `record`, by part,
+        and whose LISTS part holds `lists`, where given."""
+        p4 = os.path.join(self.project, ".claude", "p4")
+        os.makedirs(p4, exist_ok=True)
+        _write(self.local(), local)
+        name = p4conf.fwd(p4conf.settings_file(self.project))
+        rec = {part: {name: {"entries": entries, "hand": [], "gen": 18}} for part, entries in record.items()}
+        if lists is not None:
+            rec["lists"] = {name: lists}
+        _write(self.record(), rec)
+        return p4
 
-    def test_the_allow_rule_is_p4s_own_entry_beside_the_users(self):
-        """ezexe approved one allow rule, phi.py, as Bash and on Windows PowerShell: after two checks each is in
-        permissions.allow once, the user's own allow, ask and deny rules are untouched and in order, and no rule
-        names p4.py."""
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        mine = {"allow": ["Bash(npm test)", "Read(./docs/**)"], "ask": ["Bash(git push *)"], "deny": ["Bash(rm *)"]}
-        with open(self.local(), "w", encoding="utf-8") as f:
-            json.dump({"permissions": mine}, f)
-        asks(self.project, *self.rules(PHI))
-        for _ in range(2):
-            p4conf.keep_settings(self.project, platform="win32")
+    def test_the_rules_an_earlier_keeper_wrote_go_at_the_next_whole_check_and_a_persons_stay(self):
+        """take_rules: each allow, ask and deny entry the record holds is taken out of its list, a list p4 made goes
+        with its key, a person's rules stay first and in order, and the record keeps no rule part for the file."""
+        self.earlier({"permissions": {"allow": ["Bash(npm test)", "Edit", "mcp__x__y"], "ask": ["mcp__a__b"],
+                                      "deny": ["Bash(rm *)", "mcp__c__d"]}},
+                     {"rules": ["Edit"], "toolRules": ["mcp__x__y"], "askRules": ["mcp__a__b"], "denyRules": ["mcp__c__d"]},
+                     {"permissions.ask": True, "permissions.deny": False})
+        p4conf.keep_settings(self.project, platform="linux")
         got = self.read(self.local())["permissions"]
-        self.assertEqual(got["allow"], mine["allow"] + self.rules(PHI), "the user's rules first, each of p4's once")
-        self.assertEqual((got["ask"], got["deny"]),
-                         (mine["ask"] + list(p4conf.ASK_RULES), mine["deny"] + list(p4conf.DENY_RULES)))
-        self.assertFalse([r for r in got["allow"] if "p4.py" in r])
+        self.assertEqual(got, {"allow": ["Bash(npm test)"], "deny": ["Bash(rm *)"]})
         rec = json.loads(Path(self.record()).read_text(encoding="utf-8"))
-        self.assertEqual(sorted(list(rec["rules"].values())[0]["entries"]), sorted(self.rules(PHI)))
+        for part in [p for p, _ in p4conf.RULE_PARTS] + ["lists"]:
+            self.assertNotIn(part, rec, part)
 
-    ARCHIVE_ASK = "mcp__ccd_session_mgmt__archive_session"
-
-    def test_the_keeper_writes_no_ask_rule_with_upkeep_on_or_off(self):
-        """Until KEEPER 15 the keeper wrote an ask rule on the archive tool where `phi.upkeep` was off. The rule is
-        retired: p4 writes no ask rule with the setting off or on, on every platform, the user's own ask rules stay
-        as they were and in order, and the record owns no ask rule."""
-        self.assertEqual(p4conf.ASK_RULES, ())
-        self.assertEqual(p4conf.ASK_RETIRED, (self.ARCHIVE_ASK,))
-        self.assertGreaterEqual(p4conf.KEEPER, 15)
-        p4 = os.path.join(self.project, ".claude", "p4")
-        os.makedirs(p4)
-        mine = ["Bash(git push *)", "mcp__ccd_session_mgmt__stop_session", "Edit(./secrets/**)"]
-        _write(self.local(), {"permissions": {"ask": list(mine)}})
-        for upkeep in (False, True):
-            p4conf.set_key(p4, "phi.upkeep", upkeep)
-            for platform in ("win32", "linux"):
-                p4conf.keep_settings(self.project, platform=platform)
-                self.assertEqual(self.read(self.local())["permissions"]["ask"], mine, (upkeep, platform))
-        self.assertNotIn("askRules", json.loads(Path(self.record()).read_text(encoding="utf-8")))
-
-    def test_the_entry_an_earlier_keeper_wrote_goes_at_the_next_whole_check_with_upkeep_on_or_off(self):
-        """The ask rule a keeper before KEEPER 15 wrote and its record holds is taken out at the next whole check,
-        with `phi.upkeep` off and with it on. The user's own ask rules stay as they were and in order, and the entry
-        is not written back."""
-        from unittest import mock
-        self.install_phi(enabled=True)
-        mine = ["Bash(git push *)", "mcp__ccd_session_mgmt__stop_session"]
-        for upkeep in (False, True):
-            project = os.path.join(self.tmp, f"upkeep{int(upkeep)}")
-            p4 = os.path.join(project, ".claude", "p4")
-            os.makedirs(p4)
-            _write(self.local(project), {"permissions": {"ask": list(mine)}})
-            # as a keeper before KEEPER 15 wrote it
-            with mock.patch.object(p4conf, "ASK_RULES", (self.ARCHIVE_ASK,)):
-                p4conf.keep_settings(project, platform="win32")
-            self.assertEqual(self.read(self.local(project))["permissions"]["ask"], mine + [self.ARCHIVE_ASK])
-            p4conf.set_key(p4, "phi.upkeep", upkeep)
-            for _ in range(2):
-                p4conf.keep_settings(project, platform="win32")
-            got = self.read(self.local(project))
-            self.assertEqual(got["permissions"]["ask"], mine, "p4's own entry is gone, the user's rules are untouched")
-            self.assertNotIn("askRules", json.loads(Path(self.record(project)).read_text(encoding="utf-8")))
-            self.assertNotIn("deny", got["permissions"], "p4 writes no deny rule")
-            self.assertNotIn("env", got, "and no variable is written for the setting")
-
-    def test_upkeep_on_leaves_an_archive_ask_rule_the_user_wrote(self):
-        """An ask rule on the archive tool that ezexe wrote is no entry of p4's: it stays with the setting on."""
-        p4 = os.path.join(self.project, ".claude", "p4")
-        os.makedirs(p4)
-        with open(self.local(), "w", encoding="utf-8") as f:
-            json.dump({"permissions": {"ask": [self.ARCHIVE_ASK]}}, f)
-        p4conf.set_key(p4, "phi.upkeep", True)
-        p4conf.keep_settings(self.project, platform="win32")
-        self.assertEqual(self.read(self.local())["permissions"]["ask"], [self.ARCHIVE_ASK])
-
-    def lists(self, root=None):
-        """What the record holds of who made each list, for the one local file it kept."""
-        rec = json.loads(Path(self.record(root)).read_text(encoding="utf-8"))
-        return next(iter((rec.get("lists") or {}).values()), {})
-
-    def test_a_list_p4_made_goes_with_its_key_once_p4_empties_it_in_both_copies(self):
-        """The keeper left `"ask": []` in the local file once it took its last ask rule out. A list that was not
-        there when p4 wrote its first entry under its key is p4's making, by the record's `lists`, and goes with
-        its key when p4 takes its own last entry out. p4-phi's copy and p4-temportal's do the same, and a section
-        that still holds another key stays."""
-        from unittest import mock
-        self.install_phi(enabled=True)
-        for n, copy in enumerate((p4conf,)):
-            project = os.path.join(self.tmp, f"made{n}")
-            p4 = os.path.join(project, ".claude", "p4")
-            os.makedirs(p4)
-            _write(self.local(project), {"permissions": {"deny": ["Read(./.env)"]}})
-            with mock.patch.object(copy, "ASK_RULES", (self.ARCHIVE_ASK,)):      # as a keeper before KEEPER 15
-                copy.keep_settings(project, platform="linux")
-            self.assertEqual(self.read(self.local(project))["permissions"]["ask"], [self.ARCHIVE_ASK])
-            self.assertIs(self.lists(project)["permissions.ask"], True, "the key was not there: p4 made the list")
-            for _ in range(2):
-                copy.keep_settings(project, platform="linux")
-            got = self.read(self.local(project))["permissions"]
-            self.assertNotIn("ask", got, "the list p4 made and emptied is gone with its key")
-            self.assertEqual(got["deny"], ["Read(./.env)"], "the section keeps its other key")
-            self.assertNotIn("permissions.ask", self.lists(project))
-
-    def test_a_list_a_person_made_stays_when_p4_takes_its_entry_out(self):
-        """A list that was in the file before p4's first entry is a person's, empty or not: p4 takes its own entry
-        out and leaves the list, in both copies. So is a list a person emptied by hand, which p4 did not empty."""
-        from unittest import mock
-        self.install_phi(enabled=True)
-        for n, copy in enumerate((p4conf,)):
-            project = os.path.join(self.tmp, f"theirs{n}")
-            p4 = os.path.join(project, ".claude", "p4")
-            os.makedirs(p4)
-            _write(self.local(project), {"permissions": {"ask": []}})
-            with mock.patch.object(copy, "ASK_RULES", (self.ARCHIVE_ASK,)):      # as a keeper before KEEPER 15
-                copy.keep_settings(project, platform="linux")
-            self.assertEqual(self.read(self.local(project))["permissions"]["ask"], [self.ARCHIVE_ASK])
-            self.assertIs(self.lists(project)["permissions.ask"], False, "the list was there first")
-            copy.keep_settings(project, platform="linux")
-            self.assertEqual(self.read(self.local(project))["permissions"]["ask"], [], "a person's list stays")
-        project = os.path.join(self.tmp, "by-hand")
-        p4 = os.path.join(project, ".claude", "p4")
-        os.makedirs(p4)
-        with mock.patch.object(p4conf, "ASK_RULES", (self.ARCHIVE_ASK,)):
-            p4conf.keep_settings(project, platform="linux")
-        d = self.read(self.local(project))
-        d["permissions"]["ask"] = []
-        _write(self.local(project), d)
-        for _ in range(2):
-            p4conf.keep_settings(project, platform="linux")
-        self.assertEqual(self.read(self.local(project))["permissions"]["ask"], [], "emptied by hand: not p4's to drop")
-
-    def test_a_record_from_before_the_lists_takes_a_list_of_p4s_own_entries_as_p4s_making(self):
-        """A store an earlier keeper kept has no `lists` in its record. At the first whole check a list that holds
-        nothing but p4's own entries is p4's making, as a key that already holds p4's value is p4's, and a list
-        that holds a person's rule beside them is the person's."""
-        from unittest import mock
-        self.install_phi(enabled=True)
-        for n, (mine, left) in enumerate((([], None), (["Bash(git push *)"], ["Bash(git push *)"]))):
-            project = os.path.join(self.tmp, f"before{n}")
-            p4 = os.path.join(project, ".claude", "p4")
-            os.makedirs(p4)
-            _write(self.local(project), {"permissions": {"ask": list(mine)}} if mine else {})
-            with mock.patch.object(p4conf, "ASK_RULES", (self.ARCHIVE_ASK,)):      # as a keeper before KEEPER 15
-                p4conf.keep_settings(project, platform="linux")
-            rec = json.loads(Path(self.record(project)).read_text(encoding="utf-8"))
-            rec.pop("lists", None)                              # as a keeper from before the part left it
-            _write(self.record(project), rec)
-            p4conf.set_key(p4, "phi.upkeep", True)
-            p4conf.keep_settings(project, platform="linux")
-            self.assertEqual((self.read(self.local(project)).get("permissions") or {}).get("ask"), left, mine)
-
-    def test_what_an_earlier_keeper_left_of_a_leftover_ask_rule_goes_with_the_set_in_force(self):
-        """Seen on 2026-11-19 in a store started anew: with `phi.upkeep` on and the set in force the keeper took
-        out the ask rule its record no longer held and left `"ask": []`. The same step takes an empty list the
-        record holds nothing of as what is left of that entry. With the set off it is nobody's to touch."""
-        self.install_phi(enabled=True)
-        p4 = os.path.join(self.project, ".claude", "p4")
-        os.makedirs(p4)
-        _write(self.local(), {"permissions": {"deny": ["Read(./.env)"], "ask": []}})
-        p4conf.set_key(p4, "phi.upkeep", True)
+    def test_a_config_change_takes_no_rule_out(self):
+        """At a ConfigChange the keeper looks only at the keys the record owns: the rules stay for the next start."""
+        self.earlier({"permissions": {"allow": ["Edit"]}}, {"generalRules": ["Edit"]})
+        p4conf.keep_settings(self.project, platform="linux", owned_only=True)
+        self.assertEqual(self.read(self.local())["permissions"]["allow"], ["Edit"])
         p4conf.keep_settings(self.project, platform="linux")
-        self.assertEqual(self.read(self.local())["permissions"]["ask"], [], "set off: left as it is")
-        asks(self.project, adopt=p4conf.ASK_RETIRED)      # what p4-phi asks with the set in force and upkeep on
+        self.assertNotIn("permissions", self.read(self.local()))
+
+    def test_a_list_with_no_lists_entry_goes_where_it_held_only_p4s_rules(self):
+        """A record from before LISTS: a list that held nothing but p4's entries was p4's making and goes with its
+        key; a list that holds a person's rule beside them keeps that rule."""
+        self.earlier({"permissions": {"allow": ["Write"], "ask": ["Bash(git push *)", "mcp__a__b"]}},
+                     {"generalRules": ["Write"], "askRules": ["mcp__a__b"]})
         p4conf.keep_settings(self.project, platform="linux")
-        got = self.read(self.local())["permissions"]
-        self.assertNotIn("ask", got)
-        self.assertEqual(got["deny"], ["Read(./.env)"])
+        self.assertEqual(self.read(self.local())["permissions"], {"ask": ["Bash(git push *)"]})
 
     def test_set_key_keeps_every_other_setting_and_a_later_load_never_moves_it(self):
         p4 = os.path.join(self.project, ".claude", "p4")
@@ -786,505 +618,6 @@ class ClaudeSettings(unittest.TestCase):
             got = p4conf.load(p4)
         self.assertIs(got["scratchpad"]["asks"], True)
         self.assertEqual(got["scratchpad"]["repo_uses_max"], 5)
-
-    def test_the_keeper_never_removes_an_ask_rule_it_did_not_write(self):
-        """A user who wrote the same rule first owns it: the keeper takes it over neither while it wants the rule nor
-        when a later copy wants it gone, and it removes only an entry it wrote itself."""
-        from unittest import mock
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        mine = [self.ARCHIVE_ASK, "Bash(git push *)"]
-        _write(self.local(), {"permissions": {"ask": list(mine)}})
-        with mock.patch.object(p4conf, "ASK_RULES", (self.ARCHIVE_ASK,)):      # as a keeper before KEEPER 15
-            p4conf.keep_settings(self.project, platform="linux")
-        self.assertEqual(self.read(self.local())["permissions"]["ask"], mine, "the user's own, left as it is")
-        self.assertNotIn("askRules", json.loads(Path(self.record()).read_text(encoding="utf-8")))
-        p4conf.keep_settings(self.project, platform="linux")
-        self.assertEqual(self.read(self.local())["permissions"]["ask"], mine, "never removed: p4 did not write it")
-        other = os.path.join(self.tmp, "other")
-        os.makedirs(os.path.join(other, ".claude", "p4"))
-        _write(os.path.join(other, ".claude", "settings.local.json"), {"permissions": {"ask": ["Bash(git push *)"]}})
-        with mock.patch.object(p4conf, "ASK_RULES", (self.ARCHIVE_ASK,)):
-            p4conf.keep_settings(other, platform="linux")
-        p4conf.keep_settings(other, platform="linux")
-        got = json.loads(Path(other, ".claude", "settings.local.json").read_text(encoding="utf-8"))
-        self.assertEqual(got["permissions"]["ask"], ["Bash(git push *)"], "p4's own goes, the user's stays")
-
-    MODEL_DENY = "mcp__ccd_session_mgmt__set_session_model"
-
-    def test_the_keeper_writes_no_deny_rule_and_takes_out_the_one_an_earlier_copy_wrote(self):
-        """Until KEEPER 13 the keeper wrote a deny rule on the model tool. The app has that tool and a gate of its
-        own, so the rule is retired: a fresh project gets no deny rule, and the entry an earlier copy wrote and
-        recorded goes at the next whole check, with the list p4 made for it, while a person's own deny rules stay
-        as they were and in order."""
-        from unittest import mock
-        self.assertEqual(p4conf.DENY_RULES, ())
-        self.assertGreaterEqual(p4conf.KEEPER, 13)
-        self.install_phi(enabled=True)
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        p4conf.keep_settings(self.project, platform="linux")
-        self.assertNotIn("deny", self.read(self.local()).get("permissions") or {}, "a fresh project gets none")
-        with mock.patch.object(p4conf, "DENY_RULES", (self.MODEL_DENY,)):      # as a copy before KEEPER 13 left it
-            p4conf.keep_settings(self.project, platform="linux")
-        self.assertEqual(self.read(self.local())["permissions"]["deny"], [self.MODEL_DENY])
-        rec = json.loads(Path(self.record()).read_text(encoding="utf-8"))
-        self.assertEqual(list(rec["denyRules"].values())[0]["entries"], [self.MODEL_DENY])
-        for _ in range(2):
-            p4conf.keep_settings(self.project, platform="linux")
-        got = self.read(self.local()).get("permissions") or {}
-        self.assertNotIn("deny", got, "p4's own entry is gone, and so is the list p4 made for it")
-        self.assertNotIn("ask", got, "and p4 writes no ask rule")
-        self.assertNotIn("denyRules", json.loads(Path(self.record()).read_text(encoding="utf-8")))
-        other = os.path.join(self.tmp, "beside")
-        os.makedirs(os.path.join(other, ".claude", "p4"))
-        mine = ["Bash(rm *)", "Read(./.env)"]
-        local = os.path.join(other, ".claude", "settings.local.json")
-        _write(local, {"permissions": {"deny": list(mine)}})
-        with mock.patch.object(p4conf, "DENY_RULES", (self.MODEL_DENY,)):
-            p4conf.keep_settings(other, platform="linux")
-        self.assertEqual(self.read(local)["permissions"]["deny"], mine + [self.MODEL_DENY])
-        p4conf.keep_settings(other, platform="linux")
-        self.assertEqual(self.read(local)["permissions"]["deny"], mine, "a person's own stay, first and in order")
-
-    def test_p4_writes_no_deny_rule_on_the_model_tool(self):
-        """The app's own gate holds for set_session_model, so the keeper has no deny rule to write. This moved from
-        the case of tests/p4-phi/test_controls.py that checks p4-phi's own refusal of it."""
-        self.assertEqual(p4conf.DENY_RULES, ())
-
-    def test_the_keeper_never_removes_a_deny_rule_it_did_not_write(self):
-        """A user who wrote the same rule first owns it: the keeper takes it over neither while it wants the rule nor
-        when a later copy retires it, and a retired rule removes only the entry p4 wrote."""
-        from unittest import mock
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        mine = ["Bash(rm *)", self.MODEL_DENY]
-        _write(self.local(), {"permissions": {"deny": list(mine)}})
-        with mock.patch.object(p4conf, "DENY_RULES", (self.MODEL_DENY,)):
-            p4conf.keep_settings(self.project, platform="linux")
-        self.assertEqual(self.read(self.local())["permissions"]["deny"], mine, "the user's own, left as it is")
-        self.assertNotIn("denyRules", json.loads(Path(self.record()).read_text(encoding="utf-8")))
-        with mock.patch.object(p4conf, "DENY_RULES", ()):
-            p4conf.keep_settings(self.project, platform="linux")
-        self.assertEqual(self.read(self.local())["permissions"]["deny"], mine, "never removed: p4 did not write it")
-        other = os.path.join(self.tmp, "other")
-        os.makedirs(os.path.join(other, ".claude", "p4"))
-        _write(os.path.join(other, ".claude", "settings.local.json"), {"permissions": {"deny": ["Bash(rm *)"]}})
-        with mock.patch.object(p4conf, "DENY_RULES", (self.MODEL_DENY,)):
-            p4conf.keep_settings(other, platform="linux")
-        with mock.patch.object(p4conf, "DENY_RULES", ()):
-            p4conf.keep_settings(other, platform="linux")
-        got = json.loads(Path(other, ".claude", "settings.local.json").read_text(encoding="utf-8"))
-        self.assertEqual(got["permissions"]["deny"], ["Bash(rm *)"], "p4's own goes, the user's stays")
-        self.assertNotIn("ask", got["permissions"], "and p4 writes no ask rule")
-
-    def config(self, *parts):
-        return os.path.join(os.environ["CLAUDE_CONFIG_DIR"], *parts)
-
-    def install_phi(self, enabled=None):
-        """p4-phi as `claude plugin install` leaves it at user scope: a row of installed_plugins.json, and with
-        `enabled` its entry of `enabledPlugins` in the user's settings."""
-        _write(self.config("plugins", "installed_plugins.json"),
-               {"version": 2, "plugins": {"p4-phi@p4-marketplace": [{"scope": "user", "version": "0.11.74"}]}})
-        if enabled is not None:
-            _write(self.config("settings.json"), {"enabledPlugins": {"p4-phi@p4-marketplace": enabled}})
-
-    def two_rules(self):
-        got = self.read(self.local()).get("permissions") or {}
-        return got.get("ask"), got.get("deny")
-
-    def test_the_temportal_copy_writes_p4_phis_rules_where_p4_phi_is_installed_and_enabled(self):
-        """The rules p4 keeps for p4-phi's session tree name no plugin folder, so p4-temportal's copy writes them
-        where Claude Code's own files say p4-phi is installed for the project and not switched off. The ask rule a
-        keeper before KEEPER 15 wrote stands for them here."""
-        from unittest import mock
-        other = p4conf
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        self.install_phi(enabled=True)
-        with mock.patch.object(other, "ASK_RULES", (self.ARCHIVE_ASK,)):
-            other.keep_settings(self.project, platform="linux")
-        self.assertEqual(self.two_rules(), ([self.ARCHIVE_ASK], None))
-        self.assertNotIn("allow", self.read(self.local())["permissions"], "the allow rules are p4-phi's copy's alone")
-        rec = json.loads(Path(self.record()).read_text(encoding="utf-8"))
-        self.assertEqual(list(rec["phi"].values()), [True])
-
-    def test_the_temportal_copy_writes_neither_rule_where_p4_phi_is_not_installed(self):
-        other = p4conf
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        mine = {"ask": ["Bash(git push *)"], "deny": ["Read(./.env)"]}
-        _write(self.local(), {"permissions": mine})
-        other.keep_settings(self.project, platform="linux")
-        self.assertEqual(self.two_rules(), (mine["ask"], mine["deny"]), "the user's own rules and no other")
-        rec = json.loads(Path(self.record()).read_text(encoding="utf-8"))
-        self.assertEqual(list(rec["phi"].values()), [False])
-        self.assertNotIn("askRules", rec)
-        self.assertNotIn("denyRules", rec)
-
-    def test_a_settings_file_that_switches_p4_phi_off_decides_by_precedence(self):
-        """`enabledPlugins` is read as settings.md orders the files: the local file is over the project's, which is
-        over the user's, and an install no file names counts as enabled."""
-        other = p4conf
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        key = "p4-phi@p4-marketplace"
-        project = os.path.join(self.project, ".claude", "settings.json")
-        self.install_phi()
-        self.assertIs(other.phi_on(self.project, self.local(), "linux"), True, "installed and named by no file")
-        self.install_phi(enabled=False)
-        self.assertIs(other.phi_on(self.project, self.local(), "linux"), False, "switched off by the user's file")
-        _write(project, {"enabledPlugins": {key: True}})
-        self.assertIs(other.phi_on(self.project, self.local(), "linux"), True, "the project's file is over the user's")
-        _write(self.local(), {"enabledPlugins": {key: False}})
-        self.assertIs(other.phi_on(self.project, self.local(), "linux"), False, "the local file is over the project's")
-        os.remove(self.config("plugins", "installed_plugins.json"))
-        _write(self.local(), {"enabledPlugins": {key: True}})
-        self.assertIs(other.phi_on(self.project, self.local(), "linux"), False, "enabled and not installed")
-
-    def test_a_start_takes_both_rules_out_once_p4_phi_is_gone_and_writes_them_back_once_it_is_there(self):
-        """migrate_layout, which every plugin calls at its start, runs the keeper when p4-phi was removed, switched
-        off or installed since the record was written. The keeper then takes out its own two entries and no rule
-        of the user's, and a start with nothing changed writes nothing."""
-        from unittest import mock
-        with mock.patch.object(p4conf, "ASK_RULES", (self.ARCHIVE_ASK,)):      # as a keeper before KEEPER 15
-            self.both_rules_follow_p4_phi(p4conf)
-
-    def both_rules_follow_p4_phi(self, other):
-        p4 = os.path.join(self.project, ".claude", "p4")
-        os.makedirs(p4)
-        _write(self.local(), {"permissions": {"ask": ["Bash(git push *)"], "deny": ["Read(./.env)"]}})
-        both = (["Bash(git push *)", self.ARCHIVE_ASK], ["Read(./.env)"])
-        mine = (["Bash(git push *)"], ["Read(./.env)"])
-        self.install_phi(enabled=True)
-        other.migrate_layout(p4)
-        self.assertEqual(self.two_rules(), both)
-        self.install_phi(enabled=False)
-        other.migrate_layout(p4)
-        self.assertEqual(self.two_rules(), mine, "switched off: p4's two go and the user's stay")
-        before = (Path(self.local()).read_bytes(), os.stat(self.local()).st_mtime_ns,
-                  os.stat(self.record()).st_mtime_ns)
-        other.migrate_layout(p4)
-        self.assertEqual((Path(self.local()).read_bytes(), os.stat(self.local()).st_mtime_ns,
-                          os.stat(self.record()).st_mtime_ns), before, "nothing changed, nothing written")
-        self.install_phi(enabled=True)
-        other.migrate_layout(p4)
-        self.assertEqual(self.two_rules(), both, "switched on again: both are back")
-        os.remove(self.config("plugins", "installed_plugins.json"))
-        other.migrate_layout(p4)
-        self.assertEqual(self.two_rules(), mine, "uninstalled: p4's two go")
-
-    def test_a_checkout_loaded_by_plugin_dir_is_known_by_the_rule_the_file_asks_for(self):
-        """A checkout of p4-phi loaded by `--plugin-dir` is in no file of Claude Code's. Where p4-phi is not installed,
-        the file that asks for a rule of a folder outside the plugin cache that holds phi.py is what says it runs: the
-        keeper writes that rule and p4's other two, and the watcher writes them at its start."""
-        from unittest import mock
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        p4conf.keep_settings(self.project, platform="linux")
-        self.assertEqual(self.two_rules(), (None, None))
-        asks(self.project, *self.rules(PHI))
-        with mock.patch.object(p4conf, "claude_binary", return_value=(None, True)), \
-                mock.patch.object(p4conf, "ASK_RULES", (self.ARCHIVE_ASK,)):      # as a keeper before KEEPER 15
-            p4conf.watch(self.project, {"source": "startup", "hook_event_name": "SessionStart"})
-        self.assertEqual(self.two_rules(), ([self.ARCHIVE_ASK], None))
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], self.rules(PHI))
-
-    def test_no_file_leaves_p4s_entries_and_p4_phi_off_takes_them_out(self):
-        """The keeper can run before p4-phi's first write, so a store with no file leaves p4's entries as they are
-        and adds none, and a store whose p4-phi does not run has them taken out."""
-        from unittest import mock
-        p4 = os.path.join(self.project, ".claude", "p4")
-        os.makedirs(p4)
-        self.install_phi(enabled=True)
-        old, = self.cached("0.11.97")
-        with mock.patch.object(p4conf, "ASK_RULES", (self.ARCHIVE_ASK,)):      # as a keeper before KEEPER 15
-            asks(self.project, *self.rules(old))
-            p4conf.keep_settings(self.project, platform="win32")
-            before = self.read(self.local())["permissions"]
-            self.assertEqual(before["allow"], self.rules(old))
-            os.remove(os.path.join(p4, p4conf.ASKS))
-            p4conf.keep_settings(self.project, platform="win32")
-            self.assertEqual(self.read(self.local())["permissions"], before, "no file: left as they are")
-            self.install_phi(enabled=False)
-            asks(self.project, *self.rules(old))
-            p4conf.keep_settings(self.project, platform="win32")
-        got = self.read(self.local()).get("permissions") or {}
-        self.assertEqual((got.get("allow"), got.get("ask")), (None, None), "p4-phi off: every entry of p4's goes")
-
-    def test_a_cache_folders_rule_is_taken_out_where_p4_phi_is_not_installed(self):
-        """The file asks for a rule of a version folder of the plugin cache, but p4-phi is not installed for the
-        project and no checkout is named: p4-phi does not run, so every entry of p4's the record holds is taken out
-        and a person's rule stays."""
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        old, = self.cached("0.11.97")
-        self.install_phi(enabled=True)
-        _write(self.local(), {"permissions": {"allow": ["Bash(npm test)"]}})
-        asks(self.project, *self.rules(old))
-        p4conf.keep_settings(self.project, platform="win32")
-        got = self.read(self.local())["permissions"]
-        self.assertEqual(got["allow"], ["Bash(npm test)"] + self.rules(old))
-        os.remove(self.config("plugins", "installed_plugins.json"))
-        p4conf.keep_settings(self.project, platform="win32")
-        got = self.read(self.local())["permissions"]
-        self.assertEqual(got["allow"], ["Bash(npm test)"], "not installed: the rules it kept go, the person's stays")
-
-    def test_the_rules_follow_the_plugin_folder_and_an_entry_deleted_by_hand_stays_gone(self):
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        with open(self.local(), "w", encoding="utf-8") as f:
-            json.dump({"permissions": {"allow": ["Bash(npm test)"]}}, f)
-        first = os.path.join(self.tmp, "first", "p4-phi", "scripts")
-        fake_phi(first)
-        asks(self.project, *self.rules(first))
-        p4conf.keep_settings(self.project, platform="win32")
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], ["Bash(npm test)"] + self.rules(first))
-        moved = os.path.join(self.tmp, "plugins", "p4-phi", "scripts")
-        fake_phi(moved)
-        asks(self.project, *self.rules(moved))
-        p4conf.keep_settings(self.project, platform="win32")
-        allow = self.read(self.local())["permissions"]["allow"]
-        self.assertEqual(allow, ["Bash(npm test)"] + self.rules(moved), "the old entries replaced by the new")
-        d = self.read(self.local())
-        d["permissions"]["allow"].remove(self.rules(moved)[0])
-        with open(self.local(), "w", encoding="utf-8") as f:
-            json.dump(d, f)
-        p4conf.keep_settings(self.project, platform="win32")
-        self.assertNotIn(self.rules(moved)[0], self.read(self.local())["permissions"]["allow"],
-                         "deleted by hand: not written back")
-
-    def cached(self, *versions):
-        """Version folders of p4-phi as Claude Code's plugin cache holds them, `cache/<marketplace>/<plugin>/
-        <version>/`, each with a phi.py -> their scripts folders."""
-        out = []
-        for v in versions:
-            s = os.path.join(self.tmp, "plugins", "cache", "p4-marketplace", "p4-phi", v, "scripts")
-            os.makedirs(s, exist_ok=True)
-            fake_phi(s)
-            out.append(s)
-        return out
-
-    def test_a_session_still_running_an_older_version_keeps_its_rules_until_its_folder_is_gone(self):
-        """plugins/loading.md, "When auto-update runs": "The running session keeps the versions it loaded", and
-        "Cleanup of previous versions": the old version directory is removed "14 days later, so a session that
-        already loaded the old version keeps running". So after an update the keeper of the new copy keeps the rules
-        of each version folder still on disk beside its own, each naming its folder exactly, and drops a folder's
-        rules once the folder is gone."""
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        self.install_phi(enabled=True)
-        with open(self.local(), "w", encoding="utf-8") as f:
-            json.dump({"permissions": {"allow": ["Bash(npm test)"]}}, f)
-        old, = self.cached("0.11.46")
-        asks(self.project, *self.rules(old))
-        p4conf.keep_settings(self.project, platform="win32")
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], ["Bash(npm test)"] + self.rules(old))
-        _, new = self.cached("0.11.46", "0.11.48")
-        os.makedirs(os.path.join(os.path.dirname(os.path.dirname(new)), "0.11.47"))   # no phi.py: no copy to cover
-        asks(self.project, *self.rules(old), *self.rules(new))   # each version of p4-phi asks for its own and the rest
-        for _ in range(2):
-            p4conf.keep_settings(self.project, platform="win32")
-        both = ["Bash(npm test)"] + self.rules(old) + self.rules(new)
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], both,
-                         "the session on 0.11.46 is still covered, and the new copy's rules stand beside its")
-        self.assertFalse([r for r in both if "*/scripts" in r or "p4-phi/*" in r], "no rule spans versions by a *")
-        p4conf.keep_settings(self.project, platform="win32")        # the keeper runs again
-        self.assertEqual(sorted(self.read(self.local())["permissions"]["allow"]), sorted(both))
-        shutil.rmtree(os.path.dirname(old))                         # Claude Code's cleanup took the old version
-        p4conf.keep_settings(self.project, platform="win32")
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], ["Bash(npm test)"] + self.rules(new),
-                         "the folder is gone, and its rules with it")
-        rec = json.loads(Path(self.record()).read_text(encoding="utf-8"))
-        self.assertEqual(sorted(list(rec["rules"].values())[0]["entries"]), sorted(self.rules(new)))
-
-    def test_a_rule_of_p4s_shape_for_a_copy_that_does_not_run_is_taken_out(self):
-        """Seen on 2026-11-19 in E:/projects/p4-phi/.claude/settings.local.json: allow rules named a checkout's
-        phi.py and p4.py, the record of them was lost with a store started anew, and the keeper left them as a
-        person's, so they allowed a script that is not the plugin and kept the running copy's rules unwritten. A
-        rule exactly of p4's shape whose folder is not a copy that runs is taken out by a step of its own, which
-        only takes out. A person's rule of another shape stays, in its place, and at a ConfigChange nothing moves."""
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        self.install_phi(enabled=True)
-        checkout = os.path.join(self.tmp, "repo", "lbiza", "plugins", "p4-phi", "scripts")
-        os.makedirs(checkout)
-        fake_phi(checkout)
-        gone = os.path.join(self.tmp, "gone", "scripts")
-        old, new = self.cached("0.11.96", "0.11.97")
-        there = p4conf.fwd(checkout)
-        mine = ["Bash(npm test)", f'Bash(python -I -X utf8 "{there}/phi.py" tree)', f'Bash(python "{there}/phi.py" *)',
-                f'Bash(python -I -X utf8 "{there}/p4.py" *)']
-        strays = self.rules(checkout) + self.rules(gone)[:1]
-        before = mine[:1] + strays[:2] + mine[1:3] + strays[2:] + mine[3:]
-        wanted = self.rules(new) + self.rules(old)
-        self.assertEqual(p4conf.stray_rules(before, wanted), strays, "the checkout's two, and one for a folder gone")
-        self.assertEqual(p4conf.stray_rules(before + wanted, wanted), strays, "no rule of a copy that runs")
-        data = {"permissions": {"allow": list(before), "deny": ["Bash(rm *)"]}}
-        self.assertEqual(p4conf._drop_strays(data, {}, "f", wanted), strays)
-        self.assertEqual(data, {"permissions": {"allow": mine, "deny": ["Bash(rm *)"]}}, "the step only takes out")
-        only = {"permissions": {"allow": list(strays), "deny": ["Bash(rm *)"]}}
-        p4conf._drop_strays(only, {}, "f", wanted)
-        self.assertEqual(only, {"permissions": {"deny": ["Bash(rm *)"]}}, "a list of nothing else goes with its key")
-        same = {"permissions": {"allow": list(before)}}
-        self.assertEqual(p4conf._drop_strays(same, {}, "f", None), [], "a copy that cannot tell moves nothing")
-        self.assertEqual(same["permissions"]["allow"], before)
-        _write(self.local(), {"permissions": {"allow": list(before)}})
-        asks(self.project, *wanted)
-        p4conf.keep_settings(self.project, platform="win32", owned_only=True)
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], before, "a ConfigChange moves nothing")
-        for _ in range(2):
-            p4conf.keep_settings(self.project, platform="win32")
-        allow = self.read(self.local())["permissions"]["allow"]
-        self.assertEqual(allow[:len(mine)], mine, "the person's rules, in their order")
-        self.assertFalse([r for r in allow if r in strays], "no rule names the checkout or the folder that is gone")
-        self.assertEqual(allow[len(mine):], wanted, "and the keeper's standing step writes the running copies' own")
-        p4conf.keep_settings(self.project, platform="win32")
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], allow)
-
-    def test_a_file_that_asks_for_fewer_rules_takes_the_others_out_and_a_missing_file_takes_none(self):
-        """A checkout loaded by `--plugin-dir` is named by its rule in the file. The rules of an installed version
-        folder that is still on disk stay while the file asks for them, those of a folder that is gone go, and a
-        store with no file moves none."""
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        self.install_phi(enabled=True)
-        installed, = self.cached("0.11.97")
-        checkout = os.path.join(self.tmp, "repo", "lbiza", "plugins", "p4-phi", "scripts")
-        fake_phi(checkout)
-        gone = os.path.join(self.tmp, "plugins", "cache", "p4-marketplace", "p4-phi", "0.11.01", "scripts")
-        before = self.rules(installed) + self.rules(gone) + self.rules(checkout)
-        _write(self.local(), {"permissions": {"allow": list(before)}})
-        p4conf.keep_settings(self.project, platform="win32")
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], before, "no file: left")
-        asks(self.project, *self.rules(installed), *self.rules(checkout))
-        p4conf.keep_settings(self.project, platform="win32")
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], self.rules(installed) + self.rules(checkout))
-
-    def store_of(self, project=None):
-        p4 = os.path.join(project or self.project, ".claude", "p4")
-        os.makedirs(p4, exist_ok=True)
-        return p4
-
-    def test_an_entry_in_the_file_that_is_no_text_is_passed_over_and_no_other_key_writes_anything(self):
-        """The file is in Claude Code's settings format, but the keeper copies only the allow entries it writes
-        itself: an entry that is no text is passed over, a key other than permissions.allow writes nothing, and a
-        p4.adopt entry outside ASK_RETIRED takes out no ask rule."""
-        self.store_of()
-        mine = ["Bash(git push *)"]
-        _write(self.local(), {"permissions": {"ask": list(mine)}})
-        _write(os.path.join(self.store_of(), p4conf.ASKS),
-               {"permissions": {"allow": [5, None, ["x"], self.rules(PHI)[0]], "ask": ["Bash(git push *)"],
-                                "deny": ["Read(./.env)"], "defaultMode": "bypassPermissions"},
-                "autoMemoryDirectory": "D:/elsewhere", "env": {"X": "1"},
-                "p4": {"adopt": ["Bash(git push *)", 3]}})
-        self.assertEqual(p4conf._asked(self.store_of()), ([self.rules(PHI)[0]], []))
-        p4conf.keep_settings(self.project, platform="win32")
-        got = self.read(self.local())
-        self.assertEqual(got["permissions"]["allow"], [self.rules(PHI)[0]])
-        self.assertEqual(got["permissions"]["ask"], mine, "p4.adopt outside ASK_RETIRED takes out nothing")
-        self.assertEqual({k for k in got["permissions"]}, {"allow", "ask"}, "no other key of the file is copied")
-        self.assertEqual(got["autoMemoryDirectory"], self.memory(), "the store's own, not the file's")
-        self.assertNotIn("env", got)
-
-    def test_allowRules_false_leaves_out_the_phi_py_rules_and_copies_the_tool_rules(self):
-        """The switch claude.allowRules is the keeper's: with it off the phi.py rules are not copied and the rules
-        for p4's tools, which it never covered, are."""
-        p4 = self.store_of()
-        _write(p4conf.path(p4), {"claude": {"allowRules": False}})
-        asks(self.project, *self.rules(PHI), *p4conf.CARD_TOOLS)
-        p4conf.keep_settings(self.project, platform="win32")
-        self.assertEqual(sorted(self.read(self.local())["permissions"]["allow"]), sorted(p4conf.CARD_TOOLS))
-
-    def test_asks_moved_is_true_after_the_file_changes_and_false_after_the_keeper_ran(self):
-        """A change of the file is seen against the record's `asks`, and watch() runs the keeper once for it."""
-        from unittest import mock
-        p4 = self.store_of()
-        asks(self.project, *self.rules(PHI))
-        p4conf.keep_settings(self.project, platform="win32")
-        self.assertFalse(p4conf.asks_moved(p4, self.project))
-        asks(self.project, *self.rules(PHI), p4conf.CARD_TOOLS[0])
-        self.assertTrue(p4conf.asks_moved(p4, self.project))
-        asks(self.project, p4conf.CARD_TOOLS[0], *self.rules(PHI))
-        self.assertTrue(p4conf.asks_moved(p4, self.project), "moved from the record, whatever the order")
-        asks(self.project, *reversed(self.rules(PHI)))
-        self.assertFalse(p4conf.asks_moved(p4, self.project), "the same set in another order is not a change")
-        asks(self.project, *self.rules(PHI), p4conf.CARD_TOOLS[0])
-        calls = []
-        real = p4conf.keep_settings
-        payload = {"source": "startup", "hook_event_name": "SessionStart"}
-        with mock.patch.object(p4conf, "claude_binary", return_value=(None, True)), \
-                mock.patch.object(p4conf, "keep_settings", lambda *a, **k: calls.append(1) or real(*a, **k)):
-            p4conf.watch(self.project, payload)
-            self.assertEqual(len(calls), 1, "a changed file: the keeper runs once")
-            p4conf.watch(self.project, payload)
-            self.assertEqual(len(calls), 1, "and not again")
-        self.assertFalse(p4conf.asks_moved(p4, self.project))
-        self.assertIn(p4conf.CARD_TOOLS[0], self.read(self.local())["permissions"]["allow"])
-
-    def test_a_run_with_asks_only_moves_only_what_the_file_decides(self):
-        """With asks_only a rule the file asks for is written, and a plansDirectory taken out by hand, the import
-        line and the record's "kept" are left as they were. No managed settings are read. With no entry of the
-        record for the file, nothing is written."""
-        from unittest import mock
-        p4 = self.store_of()
-        asks(self.project, *self.rules(PHI))
-        p4conf.keep_settings(self.project, platform="win32")
-        d = self.read(self.local())
-        d.pop("plansDirectory")
-        _write(self.local(), d)
-        rec = json.loads(Path(self.record()).read_text(encoding="utf-8"))
-        local = p4conf.fwd(self.local())
-        kept = rec["kept"][local]
-        lines = sorted(os.listdir(self.project))
-        asks(self.project, *self.rules(PHI), p4conf.CARD_TOOLS[0])
-        boom = AssertionError("a run with asks_only reads no managed settings")
-        with mock.patch.object(p4conf, "plugin_enabled", side_effect=boom), \
-                mock.patch.object(p4conf, "_elsewhere", side_effect=boom):
-            p4conf.keep_settings(self.project, platform="win32", asks_only=True)
-        got = self.read(self.local())
-        self.assertIn(p4conf.CARD_TOOLS[0], got["permissions"]["allow"], "the rule the file asks for is written")
-        self.assertNotIn("plansDirectory", got, "a key taken out by hand is not written back by this run")
-        rec = json.loads(Path(self.record()).read_text(encoding="utf-8"))
-        self.assertEqual(rec["kept"][local], kept)
-        self.assertEqual(sorted(os.listdir(self.project)), lines)
-        fresh = os.path.join(self.tmp, "fresh")
-        self.store_of(fresh)
-        asks(fresh, *self.rules(PHI))
-        p4conf.keep_settings(fresh, platform="win32", asks_only=True)
-        self.assertFalse(os.path.exists(self.local(fresh)), "no PHI_PART entry for the file: nothing is written")
-
-    def test_asks_due_is_false_without_an_answer_of_a_whole_check_and_true_with_one(self):
-        """Where the record holds nothing for the file no prompt reruns a keeper that would move nothing, and
-        watch() still runs the whole check for that store; where it holds False, asks_due is true and the run
-        takes p4's rules out."""
-        from unittest import mock
-        p4 = self.store_of()
-        asks(self.project, *self.rules(PHI))
-        self.assertTrue(p4conf.asks_moved(p4, self.project))
-        self.assertFalse(p4conf.asks_due(p4, self.project), "no whole check has run for the file")
-        calls = []
-        real = p4conf.keep_settings
-        with mock.patch.object(p4conf, "claude_binary", return_value=(None, True)), \
-                mock.patch.object(p4conf, "keep_settings", lambda *a, **k: calls.append(k) or real(*a, **k)):
-            p4conf.watch(self.project, {"source": "startup", "hook_event_name": "SessionStart"})
-        self.assertEqual(len(calls), 1, "the start runs the whole check")
-        self.assertFalse(p4conf.asks_due(p4, self.project), "the record is current")
-        rec = json.loads(Path(self.record()).read_text(encoding="utf-8"))
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], self.rules(PHI))
-        rec[p4conf.PHI_PART][p4conf.fwd(self.local())] = False
-        _write(self.record(), rec)
-        asks(self.project, *self.rules(PHI), p4conf.CARD_TOOLS[0])
-        self.assertTrue(p4conf.asks_due(p4, self.project))
-        p4conf.keep_settings(self.project, platform="win32", asks_only=True)
-        got = self.read(self.local()).get("permissions") or {}
-        self.assertEqual(got.get("allow"), None, "p4-phi does not run, so p4's rules are taken out")
-
-    def test_an_entry_the_keeper_does_not_write_is_passed_over_and_the_others_are_copied(self):
-        """Each of these is passed over and the others are copied: `Bash(*)`, `Read`, `mcp__p4-phi__*`, a tool
-        `mcp__p4-phi__other`, a phi.py rule whose folder holds no phi.py, and one whose folder holds a phi.py with no
-        manifest of p4-phi above it, as a file put into a folder of the project."""
-        self.store_of()
-        nophi = os.path.join(self.tmp, "nophi", "scripts")
-        os.makedirs(nophi)
-        planted = os.path.join(self.project, "lib", "scripts")
-        os.makedirs(planted)
-        Path(planted, "phi.py").write_text("", encoding="utf-8")
-        passed = ["Bash(*)", "Read", "mcp__p4-phi__*", "mcp__p4-phi__other", self.rules(nophi)[0],
-                  self.rules(planted)[0]]
-        copied = [p4conf.CARD_TOOLS[0], p4conf.GENERAL_RULES[0], self.rules(PHI)[0]]
-        asks(self.project, *passed, *copied)
-        self.assertEqual(sorted(p4conf._asked(self.store_of())[0]), sorted(copied))
-        p4conf.keep_settings(self.project, platform="win32")
-        self.assertEqual(sorted(self.read(self.local())["permissions"]["allow"]), sorted(copied))
 
     def test_the_users_autoMemoryEnabled_is_never_touched(self):
         """autoMemoryEnabled is ezexe's switch: a local `false` stays after two checks and the record never names it,
@@ -1372,23 +705,8 @@ class ClaudeSettings(unittest.TestCase):
         p4conf.keep_settings(self.project)
         self.assertNotIn("plansDirectory", self.read(self.local()), "the user file is read beside handed settings")
 
-    def test_a_plugin_the_handed_managed_settings_switch_off_is_off(self):
-        """The managed settings decide first whether a plugin is enabled, and the ones a hooks module handed stand
-        for the managed file. With none handed, the files decide as before."""
-        target = p4conf.settings_file(self.project)
-        self.assertTrue(p4conf.plugin_enabled("p4-phi", target))
-        _write(self.local(), {"enabledPlugins": {"p4-phi@p4-marketplace": True}})
-        self.handed(policy={"enabledPlugins": {"p4-phi@p4-marketplace": False}})
-        self.assertFalse(p4conf.plugin_enabled("p4-phi", target), "the managed settings win over the local file")
-        self.handed(local={"enabledPlugins": {"p4-phi@p4-marketplace": False}})
-        self.assertTrue(p4conf.plugin_enabled("p4-phi", target), "the local file is read, never the handed local")
-        p4conf.hand_settings({}, target)
-        self.assertTrue(p4conf.plugin_enabled("p4-phi", target))
-        _write(self.local(), {"enabledPlugins": {"p4-phi@p4-marketplace": False}})
-        self.assertFalse(p4conf.plugin_enabled("p4-phi", target))
-
     def test_the_start_hook_takes_the_settings_on_its_input(self):
-        """watch, which p4-phi's SessionStart hook runs, takes the settings off the hook's input before any check, so
+        """watch, which `store make` runs at SessionStart, takes the settings off the hook's input before any check, so
         the whole check reads the managed settings from them. A start whose input holds none clears the ones an
         earlier call took."""
         os.makedirs(os.path.join(self.project, ".claude", "p4"))
@@ -1427,54 +745,6 @@ class ClaudeSettings(unittest.TestCase):
         first = p4conf.keep_settings(self.project, tell=True)["asks"]
         self.assertTrue(any("D:/mine" in a and "not from the store's" in a for a in first), first)
         self.assertEqual(p4conf.keep_settings(self.project, tell=True)["asks"], [], "said once")
-
-    def test_a_config_change_never_takes_p4s_rules_away(self):
-        """A ConfigChange records and removes nothing, whatever the file asks for."""
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        asks(self.project, *self.rules(PHI))
-        p4conf.keep_settings(self.project, platform="win32")
-        rules = self.read(self.local())["permissions"]["allow"]
-        self.assertEqual(rules, self.rules(PHI))
-        asks(self.project)
-        p4conf.keep_settings(self.project, platform="win32", owned_only=True)
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], rules, "a ConfigChange moves none")
-
-    def test_an_older_copy_leaves_p4s_rules_where_the_file_asks_for_others(self):
-        """Two plugin versions at once: a copy whose GEN is lower than the `gen` the record holds for the rules part
-        wrote none of them, so where the file asks for the rule of another folder it leaves the entries as they are."""
-        from unittest import mock
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        asks(self.project, *self.rules(PHI))
-        p4conf.keep_settings(self.project, platform="win32")
-        rules = self.read(self.local())["permissions"]["allow"]
-        name = p4conf.fwd(p4conf.settings_file(self.project))
-        held = p4conf.read_record(os.path.join(self.project, ".claude", "p4"))["rules"][name]
-        self.assertEqual(held["gen"], p4conf.GEN, "the record holds the gen of the copy that wrote them")
-        older = os.path.join(self.tmp, "older", "p4-phi", "scripts")
-        fake_phi(older)
-        asks(self.project, *self.rules(older))
-        with mock.patch.object(p4conf, "GEN", p4conf.GEN - 1):
-            p4conf.keep_settings(self.project, platform="win32")
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], rules, "the older copy leaves them")
-        p4conf.keep_settings(self.project, platform="win32")
-        self.assertEqual(self.read(self.local())["permissions"]["allow"], self.rules(older),
-                         "a copy of the gen the record holds moves them")
-
-    def test_a_rule_deleted_by_hand_stays_gone_when_the_plugin_folder_moves(self):
-        os.makedirs(os.path.join(self.project, ".claude", "p4"))
-        asks(self.project, *self.rules(PHI))
-        p4conf.keep_settings(self.project, platform="win32")
-        d = self.read(self.local())
-        gone = d["permissions"]["allow"].pop(0)
-        _write(self.local(), d)
-        p4conf.keep_settings(self.project, platform="win32")
-        moved = os.path.join(self.tmp, "moved", "p4-phi", "scripts")
-        fake_phi(moved)
-        asks(self.project, *self.rules(moved))
-        p4conf.keep_settings(self.project, platform="win32")
-        allow = self.read(self.local())["permissions"]["allow"]
-        self.assertFalse([r for r in allow if p4conf.rule_identity(r) == p4conf.rule_identity(gone)], allow)
-        self.assertEqual(len(allow), 1, "the other one moved with the folder")
 
     def test_a_file_that_is_not_json_is_checked_again_only_once_it_changes(self):
         from unittest import mock
@@ -1687,7 +957,7 @@ class Watcher(unittest.TestCase):
             raise AssertionError("the changelog read made a web call or started a process")
         with mock.patch.object(urllib.request, "urlopen", refuse), mock.patch.object(socket, "create_connection",
                                                                                       refuse), \
-                mock.patch.object(subprocess, "Popen", refuse), mock.patch.dict(os.environ, {"P4_PHI_SETTINGS": "0"}):
+                mock.patch.object(subprocess, "Popen", refuse), mock.patch.dict(os.environ, {p4conf.SETTINGS_ENV: "0"}):
             self.assertEqual(store._watch(self.project, {"hook_event_name": "SessionStart"}), [])
         got = p4conf.claim_watch(p4)
         self.assertEqual(len(got), 1, got)
@@ -1825,13 +1095,10 @@ class WatcherFiles(unittest.TestCase):
 # keeper never writes or changes them, and a local autoMemoryEnabled false would turn off the auto memory that
 # autoMemoryDirectory points at the store.
 REFERENCE = {
-    "enabledPlugins": {"p4-phi@p4-marketplace": False, "p4-temportal@p4-marketplace": False},
+    "enabledPlugins": {"p4-temportal@p4-marketplace": False},
     "autoMemoryEnabled": False,
     "autoMemoryDirectory": "<memory>",
     "attribution": {"commit": "Co-Authored-By: Anthropics Connoisseur of Hallucinations <noreply@anthropic.com>"},
-    "permissions": {"allow": [
-        'Bash(python -I -X utf8 "<scripts>/phi.py" *)',
-        'PowerShell(python -I -X utf8 "<scripts>/phi.py" *)']},
     "disableAllHooks": False,
     "disableSkillShellExecution": False,
 }
@@ -1969,10 +1236,10 @@ class SettingsVariables(unittest.TestCase):
         p4conf._keep_key(p4, self.project, new, "env.P4_SCRATCHPAD_REPO_USES_MAX", "5", owned, gone, False)
         self.assertEqual(new, data, "the key is in hand: nothing is written")
     def test_ezexes_own_keys_and_variables_stay_untouched(self):
-        """enabledPlugins, autoMemoryEnabled, every permission key but p4's own allow, ask and deny entries, ezexe's
-        own variables and a P4_* variable set by hand are left as they are, and the record never names them."""
+        """enabledPlugins, autoMemoryEnabled, every permission key, ezexe's own variables and a P4_* variable set by
+        hand are left as they are, and the record never names them."""
         self.store({"scratchpad": {"repo_uses_max": 5, "repo_uses_lines": 6, "repo_uses_min_name": 4}})
-        mine = {"enabledPlugins": {"p4-phi@p4-marketplace": False}, "autoMemoryEnabled": False,
+        mine = {"enabledPlugins": {"p4-temportal@p4-marketplace": False}, "autoMemoryEnabled": False,
                 "permissions": {"allow": ["Bash(npm test)"], "ask": ["Bash(git push *)"], "deny": ["Read(./.env)"],
                                 "defaultMode": "acceptEdits", "additionalDirectories": ["D:/x"]},
                 "env": {"FOO": "1", "P4_SCRATCHPAD_REPO_USES_LINES": "4"}}
@@ -1982,24 +1249,19 @@ class SettingsVariables(unittest.TestCase):
         got = self.read(self.local())
         for k in ("enabledPlugins", "autoMemoryEnabled"):
             self.assertEqual(got[k], mine[k])
-        self.assertEqual({k: v for k, v in got["permissions"].items() if k not in ("allow", "ask", "deny")},
-                         {k: v for k, v in mine["permissions"].items() if k not in ("allow", "ask", "deny")})
-        self.assertEqual(got["permissions"]["allow"][0], "Bash(npm test)")
-        self.assertEqual(got["permissions"]["ask"], mine["permissions"]["ask"] + list(p4conf.ASK_RULES))
-        self.assertEqual(got["permissions"]["deny"], mine["permissions"]["deny"] + list(p4conf.DENY_RULES))
+        self.assertEqual(got["permissions"], mine["permissions"])
         self.assertEqual(got["env"], mine["env"], "no entry of p4's is added")
         rec = json.dumps(json.loads(Path(self.record()).read_text(encoding="utf-8"))["files"])
         for k in ("enabledPlugins", "autoMemoryEnabled", "FOO", "P4_SCRATCHPAD_REPO_USES_LINES", "defaultMode", "deny"):
             self.assertNotIn(k, rec)
     def reference(self):
-        scripts = os.path.abspath(PHI).replace("\\", "/")
         kept = {}
         for k, v in REFERENCE.items():
             if k not in EZEXES_OWN + LEFT_TO_THE_APP:
                 kept[k] = v
                 kept.update(WRITTEN_BESIDE_IT.get(k, {}))
         text = json.dumps(kept)
-        out = json.loads(text.replace("<memory>", self.memory()).replace("<scripts>", scripts))
+        out = json.loads(text.replace("<memory>", self.memory()))
         return out
 
     def test_a_fresh_projects_file_is_the_reference_file(self):
@@ -2007,7 +1269,6 @@ class SettingsVariables(unittest.TestCase):
         the same order, apart from ezexe's own keys, the defaults left to the app and the paths; it holds no `env`,
         also after a setting changes."""
         self.store({"claude": {"attribution.commit": REFERENCE["attribution"]["commit"]}})
-        asks(self.project, *[f'{t}(python -I -X utf8 "{p4conf.fwd(PHI)}/phi.py" *)' for t in ("Bash", "PowerShell")])
         p4conf.keep_settings(self.project, platform="win32")
         got = self.read(self.local())
         self.assertEqual(got, self.reference())
@@ -2192,7 +1453,7 @@ class SettingsVariables(unittest.TestCase):
             self.assertEqual(p4conf.load(p4)["scratchpad"]["repo_uses_max"], 5)
 
 class WriteDuringARead(unittest.TestCase):
-    """The other side of a read during a replace, which tests/p4-phi/test_p4conf.py holds. A file is written whole to a temp file and moved over the old one with
+    """The other side of a read during a replace. A file is written whole to a temp file and moved over the old one with
     os.replace, and on Windows that move fails with PermissionError, WinError 5, while another process has the file
     open, as a reader that takes no lock has for the length of its read. Seen on 2026-11-22: three
     `session.json.<pid>.tmp` beside the records of two sessions, each a whole hook that died at a move made once.
@@ -2245,9 +1506,9 @@ class WriteDuringARead(unittest.TestCase):
         # p4.json's own writer, whose file every hook of every session reads
         asked, patch = self.refused(3)
         with patch:
-            p4conf._write(self.folder, {"phi": {"upkeep": True}})
+            p4conf._write(self.folder, {"scratchpad": {"asks": True}})
         self.assertEqual(len(asked), 4)
-        self.assertEqual(p4conf.read_json(p4conf.path(self.folder)), {"phi": {"upkeep": True}})
+        self.assertEqual(p4conf.read_json(p4conf.path(self.folder)), {"scratchpad": {"asks": True}})
         self.assertEqual(self.temps(), [])
 
     def test_a_write_that_stays_refused_says_so_once_its_wait_is_over_and_leaves_no_temp(self):
@@ -2458,22 +1719,14 @@ class ImportLine(unittest.TestCase):
         self.make()
         p4conf.unkeep(self.project)
         before = os.path.exists(self.local), os.path.exists(self.md)
-        p4conf.keep_settings(self.project, note={"plugins": {"p4-phi@p4-marketplace": "9.9.9"}})
+        p4conf.keep_settings(self.project, note={"plugins": {"p4-temportal@p4-marketplace": "9.9.9"}})
         self.assertEqual((os.path.exists(self.local), os.path.exists(self.md)), (False, False))
         self.assertEqual(before, (False, False))
-        self.assertEqual(self.rec()["plugins"], {"p4-phi@p4-marketplace": "9.9.9"})
+        self.assertEqual(self.rec()["plugins"], {"p4-temportal@p4-marketplace": "9.9.9"})
         p4conf.set_key(self.p4, "claude.keep", True)
         p4conf.keep_settings(self.project)
         self.assertIn("autoMemoryDirectory", self.read_json(self.local))
         self.assertEqual(self.text(self.md), p4conf.LINE + "\n")
-
-    def test_with_keep_false_a_rule_of_p4s_shape_that_a_person_wrote_stays(self):
-        self.make()
-        p4conf.unkeep(self.project)
-        rule = f'Bash(python -I -X utf8 "{self.fwd(self.tmp)}/gone/phi.py" *)'
-        _write(self.local, {"permissions": {"allow": [rule]}})
-        p4conf.keep_settings(self.project)
-        self.assertEqual(self.read_json(self.local)["permissions"]["allow"], [rule])
 
     def test_watch_runs_the_keeper_once_after_the_switch_and_not_again(self):
         from unittest import mock
@@ -2486,15 +1739,12 @@ class ImportLine(unittest.TestCase):
             p4conf.watch(self.project, self.start)
             p4conf.watch(self.project, self.start)
             self.assertEqual(keeper.call_count, 1, "and not again at every start")
-            # a P4_* setting changed, a record with no p4-phi part, another file naming autoMemoryDirectory
-            p4conf.set_key(self.p4, "phi.goal_review", False)
-            rec = self.rec()
-            rec.pop("phi", None)
-            _write(os.path.join(self.p4, "claude-settings.json"), rec)
+            # a setting changed, another file naming autoMemoryDirectory
+            p4conf.set_key(self.p4, "scratchpad.asks", True)
             _write(os.path.join(self.tmp, "config", "settings.json"), {"autoMemoryDirectory": "D:/elsewhere"})
             p4conf.watch(self.project, self.start)
             p4conf.watch(self.project, self.start)
-            self.assertEqual(keeper.call_count, 1, "none of the three runs the keeper again while keep is false")
+            self.assertEqual(keeper.call_count, 1, "neither runs the keeper again while keep is false")
         self.assertFalse(os.path.exists(self.local))
 
     def test_read_record_checks_the_shapes_of_lines_and_made(self):
@@ -2567,30 +1817,22 @@ class Defaults(unittest.TestCase):
         self.assertEqual(p4conf.GEN, max(pins))
         self.assertEqual(pins[p4conf.GEN], got, "DEFAULTS changed: raise GEN and pin it")
 
-    def test_the_phi_section_is_kept_as_it_is_and_a_key_nobody_reads_is_named(self):
-        """A p4.json that holds `phi`: load keeps it as it is, names none of its keys on stderr and writes no default
-        into it. A top-level key that neither plugin reads is named."""
+    def test_a_key_nobody_reads_is_kept_as_it_is_and_named(self):
+        """A top-level key of p4.json that p4-temportal does not read is kept as it is and named on stderr, and the
+        plugin's own defaults are written beside it."""
         import contextlib
         import io
-        held = {"phi": {"max_depth": 4, "once_was": "kept", "levels": False}}
+        held = {"nobody": {"reads": "this"}}
         with open(p4conf.path(self.p4), "w", encoding="utf-8") as f:
             json.dump(held, f)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             p4conf.load(self.p4)
-            p4conf.load(self.p4)
-        self.assertEqual(err.getvalue(), "")
+        self.assertIn("nobody", err.getvalue())
         on_disk = self.read()
-        self.assertEqual(on_disk["phi"], held["phi"])
+        self.assertEqual(on_disk["nobody"], held["nobody"])
         self.assertEqual(on_disk["scratchpad"], p4conf.DEFAULTS["scratchpad"], "its own defaults are written")
         self.assertEqual(on_disk["temportal"], p4conf.DEFAULTS["temportal"])
-        with open(p4conf.path(self.p4), "w", encoding="utf-8") as f:
-            json.dump({**held, "nobody": {"reads": "this"}}, f)
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            p4conf.load(self.p4)
-        self.assertIn("nobody", err.getvalue())
-        self.assertNotIn("phi", err.getvalue().split("kept as they are:")[-1])
 
 
 class Names(unittest.TestCase):
@@ -2598,8 +1840,8 @@ class Names(unittest.TestCase):
     so a name the split took from a plugin that still uses it fails here and not in a session."""
 
     def test_every_name_a_file_of_the_plugin_reads_of_p4conf_is_in_its_own(self):
-        """Every .py file of the plugin is parsed with ast. Each attribute read from the name `p4conf` and from
-        `PHI.p4conf`, an import inside a function included, and each `getattr(p4conf, "<text>")` is a name of the
+        """Every .py file of the plugin is parsed with ast. Each attribute read from the name `p4conf`, an import
+        inside a function included, and each `getattr(p4conf, "<text>")` is a name of the
         plugin's own p4conf. No file holds `from p4conf import` or `import p4conf as`, which this would not follow."""
         import ast
         plugin = SRC.parent
@@ -2609,9 +1851,7 @@ class Names(unittest.TestCase):
             for node in ast.walk(tree):
                 if isinstance(node, ast.Attribute):
                     base = node.value
-                    if (isinstance(base, ast.Name) and base.id == "p4conf") or (
-                            isinstance(base, ast.Attribute) and base.attr == "p4conf"
-                            and isinstance(base.value, ast.Name) and base.value.id == "PHI"):
+                    if isinstance(base, ast.Name) and base.id == "p4conf":
                         wanted.setdefault(node.attr, []).append(f"{path.name}:{node.lineno}")
                 elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr"
                       and len(node.args) > 1 and isinstance(node.args[0], ast.Name) and node.args[0].id == "p4conf"

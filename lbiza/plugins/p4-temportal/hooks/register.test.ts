@@ -1343,8 +1343,8 @@ test('a start hands every SessionStart command hook the settings of each source,
         autoMemoryDirectory: '~/notes',
         model: 'opus',
         apiKeyHelper: '/bin/secret',
-        env: { P4_PHI_MAX_CHILDREN: '6', ANTHROPIC_AUTH_TOKEN: 'secret' },
-        enabledPlugins: { 'p4-phi@p4-marketplace': true, 'other@market': true },
+        env: { P4_SCRATCHPAD_ASKS: '1', ANTHROPIC_AUTH_TOKEN: 'secret' },
+        enabledPlugins: { 'p4-temportal@p4-marketplace': true, 'other@market': true },
         permissions: { allow: ['Bash(ls *)'], additionalDirectories: ['~/beside'] },
       },
       project: { plansDirectory: 'docs/plans', autoMemoryEnabled: false },
@@ -1360,7 +1360,6 @@ test('a start hands every SessionStart command hook the settings of each source,
   expect(seen.starts[0]?.p4_settings).toEqual({
     user: {
       autoMemoryDirectory: '~/notes',
-      enabledPlugins: { 'p4-phi@p4-marketplace': true },
       permissions: { additionalDirectories: ['~/beside'] },
     },
     project: { plansDirectory: 'docs/plans', autoMemoryEnabled: false },
@@ -1369,7 +1368,7 @@ test('a start hands every SessionStart command hook the settings of each source,
   })
 })
 
-test('a permissions that is no object is handed as null, an enabledPlugins that is none is left out, and no env is handed', async ($, on) => {
+test('a permissions that is no object is handed as null, and no env and no enabledPlugins are handed', async ($, on) => {
   mock.env(on, { CLAUDE_PLUGIN_DATA: DATA })
   const seen = machine(on, { settings: { policy: { permissions: 'all', env: ['P4_X'], enabledPlugins: 7 } } })
 

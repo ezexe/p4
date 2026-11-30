@@ -15,7 +15,7 @@ switch is off, a live test skips, and a run spends nothing. A setting the caller
 test either: GIT_CONFIG_PARAMETERS, which git writes for `git -c`, and GIT_CONFIG_COUNT with its GIT_CONFIG_KEY_<n>
 and GIT_CONFIG_VALUE_<n> are removed with the caller's other GIT_CONFIG_ variables, before the process sets its own
 GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM. The variables of KEEP only point a test at fixtures on the machine, or at
-the folder its caller chose for the fixtures a test makes, as P4_PHI_TEST_TMP does for test_phi.py. After each test,
+the folder its caller chose for the fixtures a test makes. After each test,
 what it left changed in os.environ, the working folder, sys.path, tempfile.tempdir or the temp folder is put back,
 so a test file runs beside any other in one process and in any order.
 
@@ -27,8 +27,8 @@ or skipped for a missing `sh`.
 A file that tests the code of a plugin sits in the folder of tests/ named after that plugin and reaches that code by
 its SRC folder. A hooks module's `*.test.ts` file stays inside its plugin, where `claude plugin test` reads it.
 
-Both plugins hold a file named p4conf.py, each its own, which that plugin's files and tests import by that one name, and python keeps one
-module for a name in a process. So each folder of tests/ has the modules of plugin code its own files imported, and
+A plugin's files and tests import its modules by their bare names, such as p4conf, and python keeps one module for a
+name in a process. So each folder of tests/ has the modules of plugin code its own files imported, and
 `own` hands them to the process before a test file of that folder is imported and before each of its tests runs:
 `import p4conf` in a test file, or in a file of the plugin it tests, gives that plugin's copy, whichever folder's
 files were imported before it.
@@ -43,7 +43,7 @@ import tempfile
 import pytest
 
 STRIP = ("CLAUDE", "ANTHROPIC", "P4_", "GH_TOKEN", "GITHUB_TOKEN", "GIT_CONFIG_")
-KEEP = ("P4_FIXTURES", "P4_MAC_STORE", "P4_PHI_TEST_TMP")
+KEEP = ("P4_FIXTURES", "P4_MAC_STORE")
 WORKERS_MOST = 8        # half the logical processors of ezexe's machine, so a second run there has the other half
 SHELLS = ("bash.exe", "sh.exe", "bash", "sh")   # what CLAUDE_CODE_GIT_BASH_PATH may name, by the docs' env-vars.md
 GIT_SETTINGS = "[core]\n\tautocrlf = false\n\tlongpaths = true\n[user]\n\tname = tests\n\temail = tests@localhost\n"
@@ -243,13 +243,6 @@ def put_back():
     """After each test, put back what it left changed, and remove what it left in the temp folder."""
     environ, cwd, path, tempdir = dict(os.environ), os.getcwd(), list(sys.path), tempfile.tempdir
     had = set(os.listdir(TEMP))
-    # p4-phi's phi.project_conf copies a store's `phi.upkeep` into the UPKEEP of phi, controls and relay, which then
-    # holds whatever the last store a test read said; since upkeep is on by default (p4conf GEN 20) a test that reads
-    # the off path after one that read a fresh store saw it on. Each test starts from the modules' own value.
-    for name in ("phi", "controls", "relay"):
-        module = sys.modules.get(name)
-        if module is not None and hasattr(module, "UPKEEP") and of_a_plugin(module):
-            module.UPKEEP = False
     yield
     os.environ.clear()
     os.environ.update(environ)

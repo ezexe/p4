@@ -4,9 +4,8 @@
 Run: python -m pytest tests/p4-temportal/test_store.py
 
 `make` runs as Claude Code runs it, `store.py make` isolated with -I and the hook's JSON on stdin, with
-CLAUDE_PROJECT_DIR set. Checked: the store a new project gets, with its p4.json, .gitignore and git repository, and no
-`phi/store` and no `phi/models`; the `.git/info/exclude` line never added twice; the store's .gitignore seeded under
-its marker. These cases moved from tests/p4-phi/test_hooks.py with the functions.
+CLAUDE_PROJECT_DIR set. Checked: the store a new project gets, with its p4.json, .gitignore and git repository; the
+`.git/info/exclude` line never added twice; the store's .gitignore seeded under its marker.
 """
 
 import json
@@ -136,16 +135,6 @@ class Make(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(os.path.isfile(os.path.join(self.p4, "p4.json")))
 
-    def test_init_layout_makes_no_phi_store_and_no_phi_models(self):
-        self.assertEqual(store.init_layout(self.proj), [], "nothing to move in a store made now")
-        self.assertTrue(os.path.isfile(os.path.join(self.p4, "p4.json")))
-        for sub in ("store", "models"):
-            self.assertFalse(os.path.exists(p4conf.sub(self.p4, sub)), sub)
-        run_make(self.proj)
-        self.assertFalse(os.path.exists(p4conf.sub(self.p4, "store")), "the hook makes none either")
-        self.assertFalse(os.path.exists(p4conf.sub(self.p4, "models")))
-        self.assertFalse(os.path.exists(os.path.join(self.p4, ".github")), "no sync workflow is seeded")
-
     def test_an_unknown_command_exits_0_and_says_so(self):
         r = subprocess.run([sys.executable, "-I", "-X", "utf8", STORE, "nosuch"], input="{}", capture_output=True,
                            text=True, timeout=60)
@@ -172,27 +161,21 @@ class Gitignore(Base):
         self.assertRegex(tail[0], r"^# seeded by p4-recall \d{4}-\d{2}-\d{2}$")
         self.assertEqual(tail[1:], ["temportal/notebook/.out/", "temportal/projects/", "temportal/file-history/",
                                     "temportal/session-env/", "temportal/tasks/", "temportal/debug/",
-                                    "temportal/links.json", "phi/served/", ".layout.lock",
-                                    ".settings.lock", "claude-settings.json", "phi/cards.json", "settings.local.json",
-                                    "phi/claude-code-watch.pending.json*",
-                                    "temportal/claude-code-watch.pending.json*",
-                                    "phi/sessions/*/log.jsonl", "phi/sessions/*/session.md", "phi/sessions.md",
-                                    "phi/rules.md", "phi/catchup.json", "phi/**/*.tmp", "phi/**/*.lock",
-                                    "phi/sessions/*/.calls/", "phi/.agents/", "phi/.nudge/", ".venv/", "*.pyc"])
-        self.assertNotIn("phi/models", got, "no line of the removed models folder is seeded")
+                                    "temportal/links.json", ".layout.lock", ".settings.lock", "claude-settings.json",
+                                    "temportal/claude-code-watch.pending.json*", ".venv/", "*.pyc"])
         self.assertEqual(self.gitignore(), got, "a second run adds nothing")
         self.assertEqual(store.seed_gitignore(os.path.join(self.p4, ".gitignore")), [])
 
     def test_gitignore_vlds_header_counts_as_a_marker(self):
         got = self.gitignore("# Seeded by the vlds plugin (hooks/p4-layout.sh) when the repository has no .gitignore; "
-                             "ezexe's edits win.\n*.wav\nphi/served/\n")
+                             "ezexe's edits win.\n*.wav\ntemportal/links.json\n")
         self.assertIn("\n# seeded by p4-recall ", got)
         self.assertTrue(got.endswith("*.gz\n"))
         self.assertIn("temportal/notebook/.out/\n", got)
-        self.assertEqual(got.count("phi/served/\n"), 1, "a line the file already holds is never appended again")
+        self.assertEqual(got.count("temportal/links.json\n"), 1, "a line the file already holds is never appended again")
 
     def test_gitignore_without_marker_is_ezexes(self):
-        theirs = "*.wav\nphi/served/\nbuild/\n"
+        theirs = "*.wav\ntemportal/links.json\nbuild/\n"
         self.assertEqual(self.gitignore(theirs), theirs, "a seeded line present and no marker: ezexe's edits win")
         own = "# my rules\nbuild/\n*.log\n"
         got = self.gitignore(own)
@@ -213,20 +196,6 @@ class ExcludeLine(Base):
 
 
 class Watch(Base):
-    def test_the_watcher_files_move_from_phi_to_temportal_at_the_next_watch(self):
-        """A store that kept the watcher's page and pending file under phi/ gets them under temportal/ by a rename at
-        the next start, so no line a session was owed is lost."""
-        self.assertEqual(p4conf.WATCH_PAGE, ("temportal", "claude-code-watch.md"))
-        self.assertEqual(run_make(self.proj).returncode, 0)
-        write(os.path.join(self.p4, "phi", "claude-code-watch.md"), "# Claude Code changes p4 watches\n")
-        write(os.path.join(self.p4, "phi", "claude-code-watch.pending.json"), '{"lines": ["a line"]}\n')
-        r = run_make(self.proj)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        for name in ("claude-code-watch.md", "claude-code-watch.pending.json"):
-            self.assertFalse(os.path.exists(os.path.join(self.p4, "phi", name)), name)
-            self.assertTrue(os.path.exists(os.path.join(self.p4, "temportal", name)), name)
-        self.assertEqual(p4conf.claim_watch(self.p4), ["a line"])
-
     def test_the_terms_the_changelog_read_looks_for_are_p4_temportals_file(self):
         """The changelog read takes its terms from the plugin's own claude_code_limits.json, each row with the terms
         that name a limit and what changes when it lifts. A row names its issue where it has one."""

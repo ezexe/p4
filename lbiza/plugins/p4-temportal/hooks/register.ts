@@ -157,8 +157,8 @@ const ENDED = { plugin: 'p4-temportal', key: 'turnEnded' } as const
 const HANDED = 'p4_settings'
 const SOURCES = ['user', 'project', 'local', 'policy'] as const
 
-// The keys of a source the plugins' python reads whole. Of `enabledPlugins` it reads the p4 plugins, and of
-// `permissions` the write block and the directories added to it.
+// The keys of a source the plugin's python reads whole, and of `permissions` the write block and the directories
+// added to it.
 const WHOLE = ['autoMemoryDirectory', 'plansDirectory', 'autoMemoryEnabled'] as const
 const PERMISSIONS = ['blockWritesOutsideWorkingDirectories', 'additionalDirectories'] as const
 
@@ -664,21 +664,12 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-// The entries of an object whose name starts with `prefix`, or nothing where the value is no object.
-function named(value: unknown, prefix: string): Record<string, unknown> | undefined {
-  if (!isRecord(value)) return undefined
-
-  return Object.fromEntries(Object.entries(value).filter(([name]) => name.startsWith(prefix)))
-}
-
 // What of one source's settings is handed on: the keys the plugins' python reads and no other, since a source
 // crosses with its `env` and its helper commands unfiltered. A `permissions` that is no object is handed as null,
 // which p4_memory.py reads as a permissions object it cannot read.
 function kept(settings: Settings): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const key of WHOLE) if (settings[key] !== undefined) out[key] = settings[key]
-  const plugins = named(settings.enabledPlugins, 'p4-')
-  if (plugins !== undefined) out.enabledPlugins = plugins
   const permissions = settings.permissions
   if (isRecord(permissions)) {
     const held = PERMISSIONS.filter(key => key in permissions)

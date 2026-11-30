@@ -1,6 +1,5 @@
-# Sourced by each runner of p4-phi and p4-temportal, which keep equal copies, since each plugin installs alone and
-# reads nothing outside its own folder. find_python sets $py to a working python and returns 0, or returns 1 when
-# there is none.
+# Sourced by p4-temportal's runner, run-hook.sh, which reads nothing outside the plugin's own folder. find_python sets
+# $py to a working python and returns 0, or returns 1 when there is none.
 # On Windows a `python3` on PATH can be the Store stub, so there a candidate is proven with a trivial run once and
 # remembered by its absolute path; elsewhere the first python on PATH is taken without that proof.
 # The proven interpreter is remembered in the plugin's data folder: plugins/manifest-reference.md, "Environment

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""test_plan_planner.py: the places of a plan in p4-temportal's store folder plan-planner, and its skill plan-planner,
-whose places are the shelves of the lifetimes.
+"""test_plan_planner.py: the places of a plan in p4-temportal's store folder plan-planner, which are the shelves of
+the lifetimes.
 
 A plan is the one plan mode writes into the plugin's plans folder, and it is sorted into complete/, todo/ or
 unplanned/ under it, which no session reads unless ezexe names the file. The retention sweep, the copy out of Claude
@@ -12,7 +12,6 @@ Code's own plans folder and the carry out of a worktree each keep to those place
 import json
 import os
 import pathlib
-import re
 import shutil
 import stat
 import subprocess
@@ -24,8 +23,6 @@ import unittest
 PLUGIN = pathlib.Path(__file__).resolve().parents[2] / "plugins" / "p4-temportal"
 sys.path.insert(0, str(PLUGIN / "hooks"))
 import lifetime  # noqa: E402
-
-SKILL = PLUGIN / "skills" / "plan-planner"
 
 DAY = 86400
 
@@ -355,30 +352,6 @@ class FolderMove(unittest.TestCase):
         self.assertEqual(read(os.path.join(self.new, "running.md")), "# first\n# and more\n")
         aside = os.path.join(self.p4, "temportal", lifetime.p4conf.LAYOUT_CONFLICTS, "plans", "running.md")
         self.assertEqual(read(aside), "# first\n")
-
-
-class Skill(unittest.TestCase):
-    """p4-temportal holds the skill plan-planner, whose places are the shelves the sweep keeps."""
-
-    def test_the_skill_is_p4_temportals_and_names_each_place_of_a_plan(self):
-        body = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-        self.assertRegex(body, r"(?m)^name: plan-planner$")
-        self.assertEqual(sorted(lifetime.SHELVES), ["complete", "todo", "unplanned"])
-        for place in ["`.claude/p4/temportal/plan-planner/<plan>.md`"] + [
-                f"`.claude/p4/temportal/plan-planner/{shelf}/<plan>.md`" for shelf in lifetime.SHELVES]:
-            self.assertIn(place, body, place)
-
-    def test_the_prose_writes_no_parenthetical_and_each_list_item_is_one_line(self):
-        for page in sorted(SKILL.glob("*.md")):
-            body = page.read_text(encoding="utf-8")
-            prose = re.sub(r"```.*?```", "", body, flags=re.S)
-            prose = re.sub(r"`[^`]*`", "", prose)
-            prose = re.sub(r"https?://\S+", "", prose)
-            self.assertNotRegex(prose, r"\([^)]*\)", page.name)
-            lines = re.sub(r"```.*?```", "", body, flags=re.S).split("\n")
-            for i, line in enumerate(lines[:-1]):
-                if re.match(r"\s*(- |\d+\. )", line):
-                    self.assertTrue(lines[i + 1] == "" or re.match(r"\s*(- |\d+\. |#|\|)", lines[i + 1]), line)
 
 
 if __name__ == "__main__":

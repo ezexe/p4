@@ -9,8 +9,6 @@ It is test code and lives under tests/, so no plugin ships it; conftest.py puts 
 command line it knows runs in this process; any other goes to the real `subprocess.run` unchanged, and so does every
 command when the test process starts with P4_INPROC=0. It knows:
 
-  sh <hooks>/run-hook.sh <name>            p4-phi's runner: `${CLAUDE_PLUGIN_ROOT}/scripts/phi.py hook <name>`, exit 0
-                                           whatever the script does, and nothing at all when P4_PHI=0
   sh <hooks>/recall-hook.sh <name> ...     the recall runner: `${CLAUDE_PLUGIN_ROOT}/scripts/hook.py <name> ...`, exit
                                            0, with its rule that detaches a clean lookup-record, run here to its end
                                            with its output dropped. `lookup-check` runs as the plugin's hooks module
@@ -62,7 +60,7 @@ _FOLDERS = {}        # normcased folder -> folder, prepared
 _NAMES = set()       # the module names the prepared folders hold, tests and this file left out
 _SNAP = {}           # module name -> its module, its globals at import, and how each is put back
 _MAIN = {}           # script path -> the compiled body of its `if __name__ == "__main__":` block
-_RUNNERS = {}        # a runner's path -> whether it is p4-phi's run-hook.sh, whether p4-temportal's
+_RUNNERS = {}        # a runner's path -> whether it is p4-temportal's run-hook.sh
 _DEPTH = [0]
 _REAL_TIME = {n: getattr(time, n) for n in ("time", "monotonic", "sleep", "strftime", "localtime", "gmtime", "ctime")}
 
@@ -277,21 +275,15 @@ def plan(args, env=None, cwd=None):
         runner = os.path.join(here, argv[1])
         hooks, base, rest = os.path.dirname(runner), os.path.basename(runner), argv[2:]
         if runner not in _RUNNERS:
-            _RUNNERS[runner] = (
-                base == "run-hook.sh" and os.path.isfile(os.path.join(os.path.dirname(hooks), "scripts", "phi.py")),
-                base == "run-hook.sh" and os.path.isfile(os.path.join(hooks, "scratchpad.py")))
-        phi_runner, temportal = _RUNNERS[runner]
-        if phi_runner and env.get("P4_PHI", "1") == "0":
-            return "off", None, rest
+            _RUNNERS[runner] = base == "run-hook.sh" and os.path.isfile(os.path.join(hooks, "scratchpad.py"))
+        temportal = _RUNNERS[runner]
         if temportal and (rest[:1] or [""])[0] not in TEMPORTAL_PARTS:
             return "unknown-part", None, rest
         root = env.get("CLAUDE_PLUGIN_ROOT")
         if not root:
             return None
         root = os.path.join(here, root)
-        if phi_runner:
-            kind, script, rest = "run-hook", os.path.join(root, "scripts", "phi.py"), ["hook", *rest]
-        elif base == "recall-hook.sh":
+        if base == "recall-hook.sh":
             kind, script = "recall-hook", os.path.join(root, "scripts", "hook.py")
         elif temportal:
             kind, script, rest = "temportal", os.path.join(root, "hooks", TEMPORTAL_PARTS[rest[0]]), rest[1:]
@@ -353,7 +345,7 @@ def _here(args, p, kw, clock, stand_ins):
             _call(script, rest, payload, env, kw.get("cwd"), clock, stand_ins)
         else:
             _, out, err = _call(script, rest, payload, env, kw.get("cwd"), clock, stand_ins)
-    elif kind != "off":
+    else:
         rc, out, err = _call(script, rest, data, env, kw.get("cwd"), clock, stand_ins)
         if kind != "py":
             rc = 0                                                  # every runner ends with exit 0
@@ -471,8 +463,8 @@ class Clock:
     due on the way, in the call's own thread, and strftime, localtime, gmtime and ctime with no time given read it.
 
         c = inproc.Clock()
-        c.after(0.4, lambda: tree.record(late, TOP, "Late session"))
-        tree.say(late, HANDED, clock=c, P4_PHI_WAIT="5")
+        c.after(0.4, lambda: write(path, "late"))
+        inproc.run(["sh", RUN, "store", "prompt"], input=payload, capture_output=True, text=True, env=env, clock=c)
     """
 
     def __init__(self, now=None):

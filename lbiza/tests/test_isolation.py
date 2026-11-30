@@ -55,13 +55,12 @@ def origins(listed):
 class Isolation(unittest.TestCase):
     def test_no_variable_of_the_callers_session_or_account_reaches_a_test(self):
         """A session's ids, an API key, a GitHub token, a git setting handed by environment and every P4_ switch are
-        removed, in any case of letters, and a variable that only points a test at fixtures passes through. A switch
-        a test file sets for itself when it is imported, as test_phi.py sets P4_PHI, is that file's own."""
+        removed, in any case of letters, and a variable that only points a test at fixtures passes through."""
         names = ["PATH", "CLAUDE_CODE_SESSION_ID", "claude_x", "ANTHROPIC_API_KEY", "P4_LIVE", "P4_FIXTURES",
-                 "P4_MAC_STORE", "P4_PHI_TEST_TMP", "GH_TOKEN", "GITHUB_TOKEN", "GITHUB_ACTIONS", "HOME", "OTHER",
+                 "P4_MAC_STORE", "GH_TOKEN", "GITHUB_TOKEN", "GITHUB_ACTIONS", "HOME", "OTHER",
                  "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_EDITOR"]
         self.assertEqual([n for n in names if not conftest.is_the_callers(n)],
-                         ["PATH", "P4_FIXTURES", "P4_MAC_STORE", "P4_PHI_TEST_TMP", "GITHUB_ACTIONS", "HOME", "OTHER",
+                         ["PATH", "P4_FIXTURES", "P4_MAC_STORE", "GITHUB_ACTIONS", "HOME", "OTHER",
                           "GIT_EDITOR"])
 
     def test_the_temp_folder_is_the_working_folder_and_is_named_as_the_file_system_holds_it(self):
@@ -205,29 +204,6 @@ class Shell(unittest.TestCase):
                 self.assertEqual(saw["ran"][:2], [0, "ran"], saw["ran"])
                 self.assertTrue(saw["made"])
                 self.assertEqual(saw["held"], [])
-
-
-class OwnModules(unittest.TestCase):
-    """Both plugins hold a p4conf.py, which their files and their tests import by that one name. A test file gets
-    its own plugin's copy whichever folder of tests/ pytest was given first."""
-    # One case of each folder, which holds the `p4conf` of its file and of the plugin's file beside it to that
-    # plugin's own copy, and to what only that copy does.
-    CASES = ("tests/p4-temportal/test_lifetime.py::OwnCopy::test_these_tests_run_the_copy_in_p4_temportals_hooks",
-             "tests/p4-phi/test_p4conf.py::P4Conf::test_these_tests_run_the_copy_beside_phi_py")
-
-    def test_a_test_file_gets_its_own_plugins_module_in_either_order_of_the_folders(self):
-        """A child pytest runs the two cases in one process, once in each order. It imports both test files whole,
-        in the order given, before it runs either case, as a run of both folders does. Before conftest.py kept each
-        folder's modules, the second file took the first one's p4conf: with tests/p4-temportal first, five cases of
-        test_p4conf.py found no allow rules, and in the suite's own order test_lifetime.py ran p4-phi's copy."""
-        lbiza = os.path.dirname(os.path.dirname(os.path.abspath(conftest.__file__)))
-        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTEST_")}     # this run's own
-        for order in (self.CASES, self.CASES[::-1]):
-            with self.subTest(first=order[0].split("/")[1]):
-                r = subprocess.run([sys.executable, "-m", "pytest", "-n", "0", "-p", "no:cacheprovider", "-q", *order],
-                                   cwd=lbiza, env=env, capture_output=True, text=True)
-                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertIn("2 passed", r.stdout)
 
 
 class PutBack(unittest.TestCase):

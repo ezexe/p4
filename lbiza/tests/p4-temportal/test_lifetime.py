@@ -123,11 +123,8 @@ def run(*args, stdin="", cwd=None, **env):
 
 class OwnCopy(unittest.TestCase):
     def test_these_tests_run_the_copy_in_p4_temportals_hooks(self):
-        """Both plugins hold a file named p4conf.py, each its own, and import it by that one name. Whichever test
-        file was imported before this one, as the files of tests/p4-phi/ are in the suite's own order, `p4conf` here
-        and in lifetime.py is the file in p4-temportal's hooks/: the one that keeps the settings and asks for no
-        allow rule of its own. test_isolation.py runs this case after the like case of test_p4conf.py, and before
-        it."""
+        """Whichever test file was imported before this one, `p4conf` here and in lifetime.py is the file in
+        p4-temportal's hooks/: the one that keeps the settings and writes no allow rule."""
         own = os.path.join(SRC, "p4conf.py")
         self.assertEqual(os.path.normcase(os.path.realpath(p4conf.__file__)), os.path.normcase(os.path.realpath(own)))
         self.assertIs(lifetime.p4conf, p4conf)
@@ -661,22 +658,22 @@ class Lifetime(unittest.TestCase):
     def test_a_size_cap_keeps_a_copy_the_same_start_set_aside(self):
         """A hand-set max_mb on the .layout-conflicts rule clears oldest first whatever the age, so a copy a layout
         move set aside in the same start must not be the one it clears."""
-        put(os.path.join(self.p4, "recall", "store", "a.txt"), "a")
-        kept = put(os.path.join(self.p4, "recall", ".layout-conflicts", "store", "kept.txt"), "k" * 100, age_days=60)
+        put(os.path.join(self.t, "memory", "a.md"), "new\n")
+        put(os.path.join(self.p4, "memory", "a.md"), "k" * 100, age_days=60)
         with open(p4conf.path(self.p4), "w", encoding="utf-8") as f:
             json.dump({"temportal": {"cache": {".layout-conflicts": {"max_mb": 0.00001}}}}, f)
         p4conf.migrate_layout(self.p4, commit=False)
         lifetime.sweep(self.p4)
-        moved = os.path.join(self.p4, "phi", p4conf.LAYOUT_CONFLICTS, "recall", "store", "kept.txt")
-        self.assertFalse(os.path.exists(kept))
+        moved = os.path.join(self.t, p4conf.LAYOUT_CONFLICTS, "memory", "a.md")
+        self.assertFalse(os.path.exists(os.path.join(self.p4, "memory")))
         self.assertTrue(os.path.isfile(moved), "the copy set aside in this start is kept")
 
     def test_the_sweep_refuses_an_entry_set_would_refuse(self):
         """An expires.json entry written by hand for a path `set` refuses is left with its file, and `list` prints a
         cache rule that is not an object."""
         files = [put(os.path.join(self.t, "memory", "MEMORY.md")),
-                 put(os.path.join(self.p4, "phi", "store", "rules.md")), put(os.path.join(self.t, "notebook", "p.md"))]
-        entries = {"memory/MEMORY.md": {"expires": 0}, "../phi/store": {"expires": 0}, "notebook": {"expires": 0}}
+                 put(os.path.join(self.p4, "elsewhere", "rules.md")), put(os.path.join(self.t, "notebook", "p.md"))]
+        entries = {"memory/MEMORY.md": {"expires": 0}, "../elsewhere": {"expires": 0}, "notebook": {"expires": 0}}
         lifetime.write_expires(self.p4, entries)
         self.assertEqual(lifetime.sweep(self.p4), "")
         for f in files:
@@ -689,13 +686,13 @@ class Lifetime(unittest.TestCase):
     def test_an_age_of_zero_keeps_a_copy_the_same_start_set_aside(self):
         """A hand-set max_age_days of 0 on the .layout-conflicts rule spares a copy this start's move set aside, as
         the size cap does."""
-        put(os.path.join(self.p4, "recall", "store", "a.txt"), "a")
-        put(os.path.join(self.p4, "recall", ".layout-conflicts", "store", "kept.txt"), "k", age_days=60)
+        put(os.path.join(self.t, "memory", "a.md"), "new\n")
+        put(os.path.join(self.p4, "memory", "a.md"), "k", age_days=60)
         with open(p4conf.path(self.p4), "w", encoding="utf-8") as f:
             json.dump({"temportal": {"cache": {".layout-conflicts": {"max_age_days": 0}}}}, f)
         p4conf.migrate_layout(self.p4, commit=False)
         lifetime.sweep(self.p4)
-        moved = os.path.join(self.p4, "phi", p4conf.LAYOUT_CONFLICTS, "recall", "store", "kept.txt")
+        moved = os.path.join(self.t, p4conf.LAYOUT_CONFLICTS, "memory", "a.md")
         self.assertTrue(os.path.isfile(moved), "the copy set aside in this start is kept")
 
     def test_a_cache_section_that_is_not_an_object_is_no_rules(self):
@@ -745,9 +742,9 @@ class Lifetime(unittest.TestCase):
     def test_a_cache_rule_clears_only_its_own_folder_under_temportal(self):
         """A rule keyed memory/ another way, or keyed a folder outside temportal/, clears no file."""
         cleared = {}
-        for key in ("Memory", "./memory", "notebook/../memory", "../phi/store"):
+        for key in ("Memory", "./memory", "notebook/../memory", "../elsewhere"):
             mem = put(os.path.join(self.t, "memory", "a.md"), age_days=400)
-            outside = put(os.path.join(self.p4, "phi", "store", "facts.md"), age_days=400)
+            outside = put(os.path.join(self.p4, "elsewhere", "facts.md"), age_days=400)
             with open(p4conf.path(self.p4), "w", encoding="utf-8") as f:
                 json.dump({"temportal": {"cache": {key: {"max_age_days": 1}}}}, f)
             line = lifetime.sweep(self.p4)
@@ -756,57 +753,30 @@ class Lifetime(unittest.TestCase):
                 cleared[key] = gone + [line]
         self.assertEqual(cleared, {}, "a cache rule cleared files outside its own folder under temportal/")
 
-    def test_older_copies_a_layout_move_set_aside_in_phi_are_cleared_too(self):
-        """The rule of .layout-conflicts clears phi/.layout-conflicts/ as it clears temportal/.layout-conflicts/, and
-        the removal of a copy the store's git tracks is staged."""
-        old_t = set_aside(os.path.join(self.t, ".layout-conflicts", "memory", "a.md"), 31)
-        new_phi = put(os.path.join(self.p4, "phi", ".layout-conflicts", "store", "rules.md"), age_days=1)
-        old_phi = set_aside(os.path.join(self.p4, "phi", ".layout-conflicts", "store", "facts.md"), 31)
-        git = shutil.which("git")
-        if git:
-            g = lambda *a: subprocess.run([git, "-C", self.p4, *a], capture_output=True, text=True, check=True).stdout
-            g("init", "-q")
-            g("add", "-A")
-            g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "store")
-        line = lifetime.sweep(self.p4)
-        self.assertEqual([os.path.exists(p) for p in (old_t, old_phi, new_phi)], [False, False, True], line)
-        if git:
-            self.assertIn("D\tphi/.layout-conflicts/store/facts.md", g("diff", "--cached", "--name-status"))
-
     def test_a_copy_set_aside_at_a_start_survives_the_sweep_of_that_start(self):
         """A copy last changed 40 days ago that the layout move of a start sets aside in temportal/.layout-conflicts/
-        and in phi/.layout-conflicts/ is still there after the retention sweep the same tick runs next. The line of the
-        move that says it was kept is all the tick says."""
+        is still there after the retention sweep the same tick runs next. The line of the move that says it was kept
+        is all the tick says."""
         put(os.path.join(self.t, "memory", "a.md"), "new\n")
         put(os.path.join(self.p4, "memory", "a.md"), "old\n", age_days=40)
-        put(os.path.join(self.p4, "phi", "store", "facts.md"), "new\n")
-        put(os.path.join(self.p4, "store", "facts.md"), "old\n", age_days=40)
         r = run("tick", CLAUDE_PROJECT_DIR=self.root)
-        kept = [os.path.join(self.t, ".layout-conflicts", "memory", "a.md"),
-                os.path.join(self.p4, "phi", ".layout-conflicts", "store", "facts.md")]
+        kept = [os.path.join(self.t, ".layout-conflicts", "memory", "a.md")]
         self.assertEqual((json.loads(r.stdout)["said"], [read(p) if os.path.exists(p) else "gone" for p in kept]),
                          (["moved memory/ to temportal/memory/, differing files: 1, kept in "
-                           "temportal/.layout-conflicts/; moved store/ to phi/store/, differing files: 1, kept in "
-                           "phi/.layout-conflicts/."], ["old\n", "old\n"]))
+                           "temportal/.layout-conflicts/."], ["old\n"]))
 
     def test_a_copy_whose_file_and_folder_are_past_the_rule_is_cleared(self):
-        """A copy in temportal/.layout-conflicts/ or phi/.layout-conflicts/ whose file and folder both last changed
-        40 days ago is past the rule of 30 days, and the retention sweep clears it."""
-        copies = [set_aside(os.path.join(self.t, ".layout-conflicts", "memory", "a.md"), 40),
-                  set_aside(os.path.join(self.p4, "phi", ".layout-conflicts", "store", "facts.md"), 40)]
+        """A copy in temportal/.layout-conflicts/ whose file and folder both last changed 40 days ago is past the
+        rule of 30 days, and the retention sweep clears it."""
+        copies = [set_aside(os.path.join(self.t, ".layout-conflicts", "memory", "a.md"), 40)]
         r = run("--p4", self.p4, "now")
         self.assertEqual((r.stdout, [os.path.exists(p) for p in copies]),
-                         ("p4-temportal: cleared files past the cache rule: 1, in .layout-conflicts/; files past the "
-                          "cache rule: 1, in ../phi/.layout-conflicts/.\n", [False, False]))
+                         ("p4-temportal: cleared files past the cache rule: 1, in .layout-conflicts/.\n", [False]))
 
     def test_no_layout_conflicts_folder_is_cleared_through_a_link(self):
-        """A phi/ or a .layout-conflicts/ that is a link clears nothing in the folder it reaches, where a file past the
-        rule of 30 days stays. The links of phi/ and phi/.layout-conflicts/ reach folders outside the store, and the
-        link of temportal/.layout-conflicts/ reaches the notebook."""
-        outside = os.path.join(self.root, "outside")
-        cases = [("phi", os.path.join(outside, "phi"), (".layout-conflicts", "store", "facts.md")),
-                 ("phi/.layout-conflicts", os.path.join(outside, "conflicts"), ("store", "facts.md")),
-                 ("temportal/.layout-conflicts", os.path.join(self.t, "notebook"), ("plan.md",))]
+        """A .layout-conflicts/ that is a link clears nothing in the folder it reaches, where a file past the rule of
+        30 days stays: the link of temportal/.layout-conflicts/ reaches the notebook."""
+        cases = [("temportal/.layout-conflicts", os.path.join(self.t, "notebook"), ("plan.md",))]
         cleared = {}
         for place, target, inside in cases:
             reached = set_aside(os.path.join(target, *inside), 40)
@@ -832,7 +802,7 @@ class Lifetime(unittest.TestCase):
         pad = put(os.path.join(self.t, "tmp", "s1", "n.md"), "n\n")
         page = put(os.path.join(self.t, "notebook", "page.html"))
         probe = put(os.path.join(self.t, "notebook", "probe", "out.txt"))
-        set_aside(os.path.join(self.p4, "phi", ".layout-conflicts", "store", "facts.md"), 31)
+        set_aside(os.path.join(self.t, ".layout-conflicts", "memory", "old.md"), 31)
         g("init", "-q")
         g("add", "-A")
         g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "store")
@@ -845,7 +815,7 @@ class Lifetime(unittest.TestCase):
         staged = g("diff", "--cached", "--name-status").splitlines()
         print(f"staged after the sweep: {len(staged)}, of them changes it did not make: "
               f"{sum(not s.startswith('D') for s in staged)}")
-        self.assertEqual(staged, ["D\tphi/.layout-conflicts/store/facts.md", "D\ttemportal/notebook/page.html",
+        self.assertEqual(staged, ["D\ttemportal/.layout-conflicts/memory/old.md", "D\ttemportal/notebook/page.html",
                                   "D\ttemportal/notebook/probe/out.txt"])
         self.assertEqual(g("diff", "--name-only").split(), ["temportal/memory/a.md", "temportal/tmp/s1/n.md"])
 
@@ -1142,8 +1112,7 @@ class PlansAge(unittest.TestCase):
 
 
 class Layout(unittest.TestCase):
-    """A store with files in an earlier place of the layout moves them into each plugin's folder, once, as one
-    commit."""
+    """A store with files in an earlier place of the layout moves them into temportal/, once, as one commit."""
 
     def setUp(self):
         self.p4 = tempfile.mkdtemp(prefix="p4-temportal-layout-")
@@ -1157,106 +1126,80 @@ class Layout(unittest.TestCase):
 
     def test_a_flat_store_moves_and_is_committed(self):
         put(os.path.join(self.p4, "memory", "MEMORY.md"), "- [a](a.md)\n")
-        put(os.path.join(self.p4, "store", "facts.md"), "f\n")
-        put(os.path.join(self.p4, "models", "eval.tsv"), "round\n")
-        put(os.path.join(self.p4, "models", "served", "x.json"), "{}")
+        put(os.path.join(self.p4, "src", "x.py"), "x = 1\n")
         put(os.path.join(self.p4, "scratchpad", "note.md"), "n\n")
         put(os.path.join(self.p4, "tmp", "sid1", "a.md"), "a\n")
-        put(os.path.join(self.p4, ".gitignore"), "scratchpad/.out/\nmodels/served/\n/models/*.tmp\n__pycache__/\n")
-        put(os.path.join(self.p4, ".gitattributes"), "models/*.pt filter=lfs\n")
+        put(os.path.join(self.p4, ".gitignore"), "scratchpad/.out/\nsrc/served/\n/src/*.tmp\n__pycache__/\n")
+        put(os.path.join(self.p4, ".gitattributes"), "src/*.pt filter=lfs\n")
         if self.git:
             self.g("init", "-q")
             self.g("add", "-A")
             self.g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "flat")
         lines = p4conf.migrate_layout(self.p4)
-        self.assertEqual(len(lines), 4, lines)
+        self.assertEqual(len(lines), 3, lines)
         for k in p4conf.LAYOUT:
-            if k != "src":
-                self.assertFalse(os.path.exists(os.path.join(self.p4, k)), k)
+            self.assertFalse(os.path.exists(os.path.join(self.p4, k)), k)
         self.assertTrue(os.path.isfile(os.path.join(self.p4, "temportal", "memory", "MEMORY.md")))
-        self.assertTrue(os.path.isfile(os.path.join(self.p4, "phi", "store", "facts.md")))
+        self.assertTrue(os.path.isfile(os.path.join(self.p4, "temportal", "src", "x.py")))
         self.assertTrue(os.path.isfile(os.path.join(self.p4, "temportal", "notebook", "note.md")))
         self.assertTrue(os.path.isfile(os.path.join(self.p4, "tmp", "sid1", "a.md")), "an old tmp/ is left as it is")
         with open(os.path.join(self.p4, ".gitignore"), encoding="utf-8") as f:
-            self.assertEqual(f.read(), "temportal/notebook/.out/\nphi/models/served/\n/phi/models/*.tmp\n"
+            self.assertEqual(f.read(), "temportal/notebook/.out/\ntemportal/src/served/\n/temportal/src/*.tmp\n"
                                        "__pycache__/\n")
         with open(os.path.join(self.p4, ".gitattributes"), encoding="utf-8") as f:
-            self.assertEqual(f.read(), "phi/models/*.pt filter=lfs\n")
+            self.assertEqual(f.read(), "temportal/src/*.pt filter=lfs\n")
         if self.git:
             self.assertEqual(self.g("status", "--porcelain").strip(), "", "the move is committed whole")
-            self.assertIn("R100\tstore/facts.md\tphi/store/facts.md",
+            self.assertIn("R100\tsrc/x.py\ttemportal/src/x.py",
                           self.g("show", "-M", "--name-status", "--format=", "HEAD"))
         self.assertEqual(p4conf.migrate_layout(self.p4), [], "a second start has nothing to move")
-
-    def test_a_store_of_the_recall_plugin_moves_into_phi(self):
-        put(os.path.join(self.p4, "recall", "store", "rules.md"), "r\n")
-        put(os.path.join(self.p4, "recall", "models", "eval.tsv"), "round\n")
-        put(os.path.join(self.p4, "phi", "sessions", "s", "session.json"), "{}")
-        put(os.path.join(self.p4, "models", "late.json"), "{}")         # from a machine whose plugin is behind
-        put(os.path.join(self.p4, ".gitignore"), "recall/models/served/\nmodels/view/\n")
-        if self.git:
-            self.g("init", "-q")
-            self.g("add", "-A")
-            self.g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "recall layout")
-        lines = p4conf.migrate_layout(self.p4)
-        self.assertIn("moved recall/store/ to phi/store/", lines)
-        self.assertIn("moved recall/models/ to phi/models/", lines)
-        self.assertIn("moved models/ to phi/models/", lines)
-        self.assertFalse(os.path.exists(os.path.join(self.p4, "recall")), "recall/ is gone once emptied")
-        for rel in (("phi", "store", "rules.md"), ("phi", "models", "eval.tsv"), ("phi", "models", "late.json"),
-                    ("phi", "sessions", "s", "session.json")):
-            self.assertTrue(os.path.isfile(os.path.join(self.p4, *rel)), rel)
-        self.assertEqual(read(os.path.join(self.p4, ".gitignore")), "phi/models/served/\nphi/models/view/\n")
-        if self.git:
-            self.assertEqual(self.g("status", "--porcelain").strip(), "", "the move is committed whole")
-        self.assertEqual(p4conf.migrate_layout(self.p4), [])
 
     def test_the_layout_commit_holds_the_move_and_nothing_else(self):
         """A pending hook edit stays pending, a seed block appended to .gitignore before the start stays an edit of
         its own rather than going into the layout commit, and its line in the earlier form is not left twice."""
         if not self.git:
             self.skipTest("no git")
-        put(os.path.join(self.p4, "phi", "store", "facts.md"), "a fact\n")
-        put(os.path.join(self.p4, ".gitignore"), "phi/models/index.json\n")
+        put(os.path.join(self.p4, "temportal", "memory", "facts.md"), "a fact\n")
+        put(os.path.join(self.p4, ".gitignore"), "temportal/src/index.json\n")
         self.g("init", "-q")
         self.g("add", "-A")
         self.g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "new layout")
-        put(os.path.join(self.p4, "phi", "store", "facts.md"), "a fact\na second fact, not yet committed\n")
-        put(os.path.join(self.p4, "store", "messages", "old.md"), "an old plugin's row\n")
-        put(os.path.join(self.p4, "models", "tasks.tsv"), "id\ttext\n")
+        put(os.path.join(self.p4, "temportal", "memory", "facts.md"), "a fact\na second fact, not yet committed\n")
+        put(os.path.join(self.p4, "memory", "messages", "old.md"), "an old plugin's row\n")
+        put(os.path.join(self.p4, "src", "tasks.tsv"), "id\ttext\n")
         with open(os.path.join(self.p4, ".gitignore"), "a", encoding="utf-8") as f:
-            f.write("# seeded by p4-recall\nmodels/index.json\n")
+            f.write("# seeded by p4-recall\nsrc/index.json\n")
         p4conf.migrate_layout(self.p4)
         committed = self.g("show", "--name-only", "--format=", "HEAD").split()
-        self.assertEqual(sorted(committed), ["phi/models/tasks.tsv", "phi/store/messages/old.md"])
+        self.assertEqual(sorted(committed), ["temportal/memory/messages/old.md", "temportal/src/tasks.tsv"])
         status = sorted(self.g("status", "--porcelain").split())
-        self.assertEqual(status, [".gitignore", "M", "M", "phi/store/facts.md"])
-        self.assertEqual(read(os.path.join(self.p4, ".gitignore")).splitlines().count("phi/models/index.json"), 1)
+        self.assertEqual(status, [".gitignore", "M", "M", "temportal/memory/facts.md"])
+        self.assertEqual(read(os.path.join(self.p4, ".gitignore")).splitlines().count("temportal/src/index.json"), 1)
 
     def test_a_flat_line_for_a_folder_that_never_existed_is_rewritten_too(self):
         """A store with no scratchpad/ at its top still has its `scratchpad/.out/` line rewritten, and so does the
         line of the notebook's place before it moved to temportal/notebook/."""
-        put(os.path.join(self.p4, "store", "facts.md"), "f\n")
-        put(os.path.join(self.p4, ".gitignore"), "scratchpad/.out/\nmodels/served/\ntemportal/scratchpad/.out/\n")
+        put(os.path.join(self.p4, "src", "x.py"), "x = 1\n")
+        put(os.path.join(self.p4, ".gitignore"), "scratchpad/.out/\nsrc/served/\ntemportal/scratchpad/.out/\n")
         p4conf.migrate_layout(self.p4, commit=False)
         self.assertEqual(read(os.path.join(self.p4, ".gitignore")),
-                         "temportal/notebook/.out/\nphi/models/served/\n", "rewritten, and not left twice")
+                         "temportal/notebook/.out/\ntemportal/src/served/\n", "rewritten, and not left twice")
 
     def test_the_older_of_two_differing_ignored_caches_is_set_aside_uncommitted(self):
         """Of two differing copies of a cache the store ignores, the newer stays and the older is set aside in the
-        plugin's .layout-conflicts/, as a tracked file's is, and is never committed."""
+        temportal/.layout-conflicts/, as a tracked file's is, and is never committed."""
         if not self.git:
             self.skipTest("no git")
-        put(os.path.join(self.p4, ".gitignore"), "recall/models/index.json\n")
-        put(os.path.join(self.p4, "phi", "models", "index.json"), "new", age_days=0)
-        put(os.path.join(self.p4, "recall", "models", "index.json"), "old", age_days=1)
-        put(os.path.join(self.p4, "recall", "store", "facts.md"), "f\n")
+        put(os.path.join(self.p4, ".gitignore"), "src/index.json\n")
+        put(os.path.join(self.p4, "temportal", "src", "index.json"), "new", age_days=0)
+        put(os.path.join(self.p4, "src", "index.json"), "old", age_days=1)
+        put(os.path.join(self.p4, "src", "facts.md"), "f\n")
         self.g("init", "-q")
         self.g("add", "-A")
         self.g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "split")
         p4conf.migrate_layout(self.p4)
-        self.assertEqual(read(os.path.join(self.p4, "phi", "models", "index.json")), "new", "the newer stays")
-        self.assertEqual(read(os.path.join(self.p4, "phi", ".layout-conflicts", "models", "index.json")), "old",
+        self.assertEqual(read(os.path.join(self.p4, "temportal", "src", "index.json")), "new", "the newer stays")
+        self.assertEqual(read(os.path.join(self.p4, "temportal", ".layout-conflicts", "src", "index.json")), "old",
                          "the older is set aside, not deleted")
         self.assertNotIn(".layout-conflicts", self.g("ls-files"))
 
@@ -1274,113 +1217,6 @@ class Layout(unittest.TestCase):
         aside = os.path.join(self.p4, "temportal", ".layout-conflicts", "memory", "a.md")
         self.assertEqual(read(aside), "old\n")
         self.assertFalse(os.path.exists(os.path.join(self.p4, "memory")))
-
-
-class Unstamped(unittest.TestCase):
-    """The retention sweep moves a plan of complete/ that `plan close` did not stamp back into plan-planner/, and
-    stamps what complete/ holds on the first sweep, so plans closed before the gate stay."""
-
-    STATUS = "STATUS: COMPLETED 2026-01-01: 1 sections; audit a..b: 0 findings, 0 fixed, 0 answered"
-
-    def setUp(self):
-        self.base = tempfile.mkdtemp(prefix="p4-temportal-unstamped-")
-        self.addCleanup(wipe, self.base)
-        self.p4 = os.path.join(self.base, "proj", ".claude", "p4")
-        self.plans = os.path.join(self.p4, "temportal", "plan-planner")
-        self.done = os.path.join(self.plans, "complete")
-        self.record = os.path.join(self.done, ".closed.jsonl")
-        os.makedirs(self.done)
-
-    def plan(self, name="a-plan.md", folder=None):
-        return put(os.path.join(folder or self.done, name), f"# A plan\n{self.STATUS}\n\nbody\n")
-
-    def stamp(self, name, sha=None):
-        import hashlib
-        with open(os.path.join(self.done, name), "rb") as f:      # the LF text, as plan close hashes it
-            sha = sha or hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
-        with open(self.record, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"name": name, "sha256": sha, "closed": "2026-01-01", "audit": "x"}) + "\n")
-
-    def test_a_hand_copied_plan_moves_back_without_its_status_line(self):
-        self.stamp(self.plan("closed.md").rsplit(os.sep, 1)[1])
-        hand = self.plan("by-hand.md")
-        said = lifetime.sweep(self.p4)
-        back = os.path.join(self.plans, "by-hand.md")
-        self.assertFalse(os.path.exists(hand))
-        self.assertEqual(read(back).splitlines()[:2], [
-            "# A plan", "Unclosed: " + time.strftime("%Y-%m-%d") + ": moved back from complete/, since plan close did not close it"])
-        self.assertNotIn("STATUS: COMPLETED", read(back))
-        self.assertIn("by-hand.md", said)
-        self.assertNotIn("closed.md", said)
-
-    def test_a_stamped_plan_stays(self):
-        kept = self.plan("closed.md")
-        self.stamp("closed.md")
-        self.assertEqual(lifetime.sweep(self.p4), "")
-        self.assertTrue(os.path.exists(kept))
-        with open(kept, "a", encoding="utf-8") as f:
-            f.write("an edit after the close\n")
-        self.assertIn("closed.md", lifetime.sweep(self.p4))
-        self.assertFalse(os.path.exists(kept))
-
-    def test_the_first_sweep_stamps_what_complete_holds(self):
-        kept = self.plan("old.md")
-        self.assertEqual(lifetime.sweep(self.p4), "")
-        self.assertTrue(os.path.exists(kept))
-        row = json.loads(read(self.record))
-        self.assertEqual((row["name"], row["audit"]), ("old.md", "before the gate"))
-        self.assertEqual(set(row), {"name", "sha256", "closed", "audit"})
-        hand = self.plan("later.md")
-        self.assertIn("later.md", lifetime.sweep(self.p4))
-        self.assertFalse(os.path.exists(hand))
-        self.assertTrue(os.path.exists(kept))
-
-    def test_a_taken_name_is_numbered(self):
-        self.stamp(self.plan("other.md").rsplit(os.sep, 1)[1])
-        self.plan("a-plan.md", self.plans)
-        self.plan("a-plan.md", os.path.join(self.plans, "todo"))
-        self.plan("a-plan.2.md", os.path.join(self.plans, "unplanned"))
-        self.plan("a-plan.md")
-        lifetime.sweep(self.p4)
-        self.assertTrue(os.path.exists(os.path.join(self.plans, "a-plan.3.md")))
-        self.assertTrue(os.path.exists(os.path.join(self.plans, "todo", "a-plan.md")))
-
-    def test_crlf_stays_and_a_plan_with_no_status_line_still_gets_the_unclosed_line(self):
-        self.stamp(self.plan("other.md").rsplit(os.sep, 1)[1])
-        with open(os.path.join(self.done, "crlf.md"), "wb") as f:
-            f.write(b"# Crlf\r\nbody\r\n")
-        lifetime.sweep(self.p4)
-        with open(os.path.join(self.plans, "crlf.md"), "rb") as f:
-            data = f.read()
-        self.assertEqual(data.split(b"\r\n")[0::2][0], b"# Crlf")
-        self.assertTrue(data.split(b"\r\n")[1].startswith(b"Unclosed: "))
-        self.assertTrue(data.endswith(b"body\r\n"))
-
-    def test_a_plan_closed_with_lf_stays_rewritten_with_crlf_cr_or_a_bom(self):
-        """Section 20 of audit-before-a-plan-closes: the hash is over the text with a leading BOM out and every
-        CRLF and CR read as LF, so a git autocrlf checkout of the synced store moves no closed plan back."""
-        kept = os.path.join(self.done, "closed.md")
-        lf = f"# A plan\n{self.STATUS}\n\nbody\n".encode("utf-8")
-        with open(kept, "wb") as f:
-            f.write(lf)
-        self.stamp("closed.md")
-        for data in (lf.replace(b"\n", b"\r\n"), lf.replace(b"\n", b"\r"), b"\xef\xbb\xbf" + lf,
-                     b"\xef\xbb\xbf" + lf.replace(b"\n", b"\r\n")):
-            with open(kept, "wb") as f:
-                f.write(data)
-            self.assertEqual(lifetime.sweep(self.p4), "", data[:12])
-            self.assertTrue(os.path.exists(kept))
-        with open(kept, "wb") as f:
-            f.write(lf + b"an edit\n")
-        self.assertIn("closed.md", lifetime.sweep(self.p4))
-        self.assertFalse(os.path.exists(kept))
-
-    def test_grandfathering_hashes_the_lf_text_without_a_bom(self):
-        import hashlib
-        with open(os.path.join(self.done, "old.md"), "wb") as f:
-            f.write(b"\xef\xbb\xbf# Old\r\nbody\r\n")
-        lifetime.sweep(self.p4)
-        self.assertEqual(json.loads(read(self.record))["sha256"], hashlib.sha256(b"# Old\nbody\n").hexdigest())
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ esac
 f="${CLAUDE_PLUGIN_ROOT}/hooks/find-python.sh"   # a missing finder ends in the message below, never in exit 2
 known="${CLAUDE_PLUGIN_ROOT}/.python"
 if [ -r "$f" ]; then
-  . "$f"   # an equal copy of p4-phi's, held so by test_run_hook.py
+  . "$f"
   if find_python; then
     "$py" -I -X utf8 "${CLAUDE_PLUGIN_ROOT}/hooks/$script" "$@" || true
     exit 0

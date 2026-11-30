@@ -77,14 +77,13 @@ def run_sub(sub, payload, extra=None, **kw):
 
 def said(printed, pad=None):
     """What a hook's stdout says to a session: plain text as it is, and of the hook's JSON the `additionalContext`,
-    '' when it holds none. With `pad`, the JSON names that folder and the store's settings.local.json, the file p4-phi
-    asks the keeper in, as `watchPaths`."""
+    '' when it holds none. With `pad`, the JSON names that folder as `watchPaths`."""
     try:
         out = json.loads(printed)["hookSpecificOutput"]
     except (ValueError, KeyError, TypeError):
         return printed
     if pad is not None:
-        assert out["watchPaths"] == [pad, os.path.join(os.path.dirname(os.path.dirname(pad)), "settings.local.json")] and os.path.isabs(pad), out
+        assert out["watchPaths"] == [pad] and os.path.isabs(pad), out
     return out.get("additionalContext", "")
 
 
@@ -414,7 +413,6 @@ class AppScratchpad(unittest.TestCase):
         ended = "dddd4444-0000-4000-8000-00000000000d"
         kept = os.path.join(self.p4, "temportal", "tmp", ended)
         put(kept, "old.md", "old\n")
-        put(self.p4, f"phi/sessions/local_x/session.json", json.dumps({"sessionId": ended, "archived": True}))
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "an ended session's folder")
         long_ago = time.time() - 8 * 86400
