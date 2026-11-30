@@ -58,7 +58,6 @@ A plan's measured run starts a worker of each interactive kind live: at least on
 | a fence that does not fit the tree | it stops and reports, writing no approach of its own |
 | the plan file | never edited: its report holds the lines each fence landed at and each check's output |
 | versions | none |
-| done | one report file, which `phi.py coworkers --wait --report <file>` waits for and no message carries |
 
 The session that holds the plan writes each section's Evidence from the report; a section that holds its Evidence is landed and left out of the next `--land`.
 A subagent that lands a run keeps the same rules, and the session that started it mends a fence it reports as not fitting and sends the mend by `SendMessage`.

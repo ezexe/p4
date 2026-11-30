@@ -52,8 +52,6 @@ the purpose of the work, at its first branch that matches
 │         ├─ yes → an agent team led by a terminal worker, `Runner: team` on its section
 │         └─ no  → an agent team led by a terminal session, by the start file the skill `p4-phi:phi` gives
 │                  under "A team in a terminal session"
-├─ a body of work that splits into pieces under sessions of its own → a new orchestrator: `phi.py draft` with
-│  no parent, a desktop session under this one
 ├─ a piece held to `Files:` of its own that lands, builds, tests, checks or plans, and ends on a report
 │    → an offscreen `claude -p` run: a draft with `Runner: print`, or `print api` or `print max` for its pool
 └─ a piece a person answers in its tab: a plan put to ezexe by ExitPlanMode, or a tab ezexe steers or watches
@@ -67,10 +65,10 @@ A draft states its vehicle on its `Runner:` line, and its brief says the purpose
 
 | Vehicle | Can | Cannot | How it is handed the level "Model and effort" chooses |
 |---|---|---|---|
-| subagent | "Each subagent runs in its own context window", and returns its summary; continues with its whole history when sent a message by `SendMessage` with its id; nests "up to three layers below the main conversation"; 20 run at once by default | `AskUserQuestion`, `EnterPlanMode`, `ExitPlanMode`, `ScheduleWakeup` and `Workflow` are taken from it; "the main conversation's auto memory isn't loaded" | its agent type's `model` and `effort`, or `model`, an alias, and `effort` on the Agent call, which come first: sub-agents.md, "Choose a model" |
+| subagent | "Each subagent runs in its own context window", and returns its summary; continues with its whole history when sent a message by `SendMessage` with its id; nests "up to three layers below the main conversation" | `AskUserQuestion`, `EnterPlanMode`, `ExitPlanMode`, `ScheduleWakeup` and `Workflow` are taken from it; "the main conversation's auto memory isn't loaded" | its agent type's `model` and `effort`, or `model`, an alias, and `effort` on the Agent call, which come first: sub-agents.md, "Choose a model" |
 | workflow | a script holds "the loop, the branching, and the intermediate results"; "Dozens to hundreds of agents per run"; runs "in the CLI, the Desktop app, the IDE extensions, non-interactive mode with `claude -p`" | "No mid-run user input"; the keyword `ultracode` in a `-p` prompt starts none | "A model the script names for a stage counts as the per-invocation model", else the session's model: workflows.md, "Cost" |
 | agent team | "teammates share a task list, claim work, and communicate directly with each other"; teammates load CLAUDE.md, MCP servers and skills | "Spawning teammates also requires an interactive session. In non-interactive mode with the `-p` flag, including Agent SDK sessions, Claude doesn't spawn teammates"; "One team per session"; "No nested teams"; "Two teammates editing the same file leads to overwrites." | "The model your spawn prompt names for that teammate", and "a teammate on the lead's model inherits the lead's effort level": agent-teams.md |
-| offscreen `claude -p` | "runs once and exits"; `--output-format json` holds `total_cost_usd`; `--resume` continues it; runs a workflow and subagents | spawns no teammate, so its several sides are read by subagents; answers no ExitPlanMode card | its brief's `Model:` and `Effort:` lines, else the integrator's level, `coworker.level`, and a planner's, `coworker.planner_level` |
+| offscreen `claude -p` | "runs once and exits"; `--output-format json` holds `total_cost_usd`; `--resume` continues it; runs a workflow and subagents | spawns no teammate, so its several sides are read by subagents; answers no ExitPlanMode card | its brief's `Model:` and `Effort:` lines, as "What p4-phi starts" says |
 | interactive Terminal tab | a person answers its prompts and its ExitPlanMode card; leads a team with the team variable set | p4-phi starts none in the background: it is named as needing a tab | as an offscreen run |
 
 A team is never run offscreen: agent-teams.md gives teammates only to an interactive session, so a headless run that wants several sides reads them with subagents, as a headless planner does.
@@ -83,8 +81,8 @@ A team is never run offscreen: agent-teams.md gives teammates only to an interac
 | `Runner: print api`, `Runner: print max` | the same | that pool alone |
 | `Runner: interactive` | an interactive `claude` in a Terminal tab | the Max plan |
 | `Runner: team` on a plan's section | an interactive `claude` with the team variable set, whose lead forms the team | the Max plan |
-| a planner's draft, offscreen | a headless planner, which writes the plan file `draft --start` names and reads it with three subagents | as `print` |
-| a planner's draft, interactive | a planner in plan mode with the team variable set, which reads with three teammates and ends at ExitPlanMode | the Max plan |
+| a planner's draft, offscreen | a headless planner, which writes the plan file `draft --start` names and reads it with subagents | as `print` |
+| a planner's draft, interactive | a planner in plan mode with the team variable set, which reads with teammates and ends at ExitPlanMode | the Max plan |
 | `coworkers --plan-sections` | each section planner of a top plan as an interactive team planner | the Max plan |
 | `coworkers --land --planner <name>` | the planner that wrote the section plan builds it in its own tab where a Max slot is free and the Max plan is not low, else offscreen workers do | the Max plan |
 | a draft with no parent | a desktop session, an orchestrator under its starter | the starter's |
@@ -100,11 +98,11 @@ See more: https://code.claude.com/docs/en/headless.md
 |---|---|
 | research across files for a section | a `p4-phi:finder`, or a `web-fetch` subagent for a live page, one page a call |
 | the read of a group that earns no team, as `phi.py coworkers` prints it | one reader, by "The one read" |
-| the read of a group that earns a team, by an interactive planner | teammates, one a lens, on the level of "readers" below |
-| the read of a group that earns a team, by a headless planner | read-only subagents, one a lens, on the level of "readers" below |
+| the read of a group that earns a team, by an interactive planner | teammates, counted by "The count", on the level of "readers" below |
+| the read of a group that earns a team, by a headless planner | read-only subagents, counted by "The count", on the level of "readers" below |
 | a reader that ended before its list | one `p4-phi:check` reads what it was to read, as its last round |
 | the landing of an approved plan's runs, where a Terminal panel is there | offscreen workers by `phi.py coworkers --land`, each run by its section's `Runner:` line |
-| the landing, where no Terminal panel is there | one `p4-phi:integrator` subagent a run, in parallel where runs share no file |
+| the landing, where no Terminal panel is there | `p4-phi:integrator` subagents, in parallel where runs share no file |
 | the plan's audit | the bundled skill `code-review` on the merged range and one `p4-phi:check`, the pair the plan's `Audited:` line names |
 | each fix the plan's audit confirms | an offscreen worker, as a run is landed |
 
@@ -112,7 +110,7 @@ See more: https://code.claude.com/docs/en/headless.md
 
 | Vehicle | How many | Rests on |
 |---|---|---|
-| subagents | one a piece of independent work; 20 at most running at once by default | sub-agents.md: "when 20 subagents are running in a session, spawning another with the Agent tool fails"; workflows.md: "A few delegated tasks per turn" |
+| subagents | one a piece of independent work, a plan's run or a lens of a plan's read each a piece; 20 at most running at once by default | sub-agents.md: "when 20 subagents are running in a session, spawning another with the Agent tool fails"; workflows.md: "A few delegated tasks per turn" |
 | workflow agents | the session's size guideline, `medium` by default: "Fewer than 10 agents"; past it only where ezexe's prompt asks for that scale or ultracode is on, and said so in the shape line | workflows.md: "Claude Code sends the guideline to Claude as advice, not a cap, so a prompt that calls for a different scale still overrides it." |
 | teammates | three to five; a plan's read takes one a lens | agent-teams.md: "Start with 3-5 teammates for most workflows." and "Three focused teammates often outperform five scattered ones." |
 | terminal workers | one a shard, each held to `Files:` paths disjoint from every other shard's; at once only as many as the pools have free slots, four of the API credit and two of the Max plan by default, the rest printed as waiting | `phi.pool_slots`, `phi.slot_assigner` |
@@ -166,7 +164,7 @@ A session started by `mcp__ccd_session__start_session` loads its CLAUDE.md and i
 | a plan's rounds | as the skill `plan-planner` gives them in `planner.md`, "Reading in rounds" | |
 | workflows | one stage a run where its result is read before the next: the next is launched after, never queued ahead | workflows.md: "For sign-off between stages, run each stage as its own workflow" |
 | a subagent | `maxTurns` in its file, after which its output is partial and it is continued | sub-agents.md: "When a subagent stops at its `maxTurns` limit, Claude Code marks the returned output as partial, and Claude can resume the subagent to continue its work." |
-| a terminal worker | its goal, the line `Done looks like:` of its brief, and its report file | `plans.DONE_LINE` |
+| a terminal worker | its goal, which p4-phi sets from its brief's done-when, and it ends once its report is written | `plans.DONE_LINE` |
 
 ## The one read
 
