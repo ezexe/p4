@@ -6,12 +6,13 @@ For a planner, the readers of its plan and the one session that writes a plan wh
 
 ```
 phi.py draft "<the words>", then phi.py draft --start <draft id>
-     the run it starts: the skill sub-agentic, "The vehicle"
-├─ print → a headless planner, as the skill sub-agentic's "What p4-phi starts" gives; its prompt names the plan file
-│          `.claude/p4/temportal/plan-planner/<name>.md` of the starter's store
+     the run it starts: its `Runner:` line, as the skill sub-agentic picks it under "The vehicle"
+├─ print api, print max → a headless planner, as the skill sub-agentic's "What p4-phi starts" gives; its prompt
+│          names the plan file `.claude/p4/temportal/plan-planner/<name>.md` of the starter's store
 │          → write → read in rounds → report → end; no ExitPlanMode
-└─ interactive → an interactive planner in plan mode, as the skill sub-agentic's "What p4-phi starts" gives
-           → write in plan mode → read in rounds → report → ExitPlanMode
+├─ interactive, team → an interactive planner in plan mode, as the skill sub-agentic's "What p4-phi starts" gives
+│          → write in plan mode → read in rounds → report → ExitPlanMode
+└─ no `Runner:` line, or a bare print → the start is refused, as the skill sub-agentic's "What p4-phi starts" gives
 ```
 
 | Both planners | |
@@ -44,7 +45,7 @@ phi.py draft "<the words>", then phi.py draft --start <draft id>
 | `**Files:**` | the paths it writes, or `none` | `sections.py`, `starts.files_of` |
 | `**Depends on:**` | the section numbers that land before it, or `none` | `sections.py`, `DEPENDS` |
 | `**Checks:**` | the commands that prove it | `sections.py`, `CHECKS` |
-| `**Runner:**` | `print api`, `print max`, `print`, `interactive` or `team`, with `Model:` and `Effort:` lines, each as the skill sub-agentic picks it | `sections.py`, `RUNNERS` |
+| `**Runner:**` | `print api`, `print max`, `interactive` or `team`, on every section that changes files, with `Model:` and `Effort:` lines, each as the skill sub-agentic picks it under "The vehicle", "The pool" and "Model and effort" | `sections.py`, `RUNNERS` |
 | `**Evidence:**` | written once landed, as one line under the section's heading: the commit sha, the lines landed as `<path:line>` or as `[path:N-M](../../../../path:N-M)` links, and each check's result | `sections.py`, `EVIDENCE`; `planclose.py`, `SHA` |
 
 A fence, a comment and a sentence state as fact only what an Observed line holds, and one that rests on an Assumed line says so.
