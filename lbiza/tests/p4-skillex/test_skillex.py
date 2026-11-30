@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """test_skillex.py: p4-skillex, the plugin that holds the skills no plugin's directive owns.
 
-It holds lib-first, sub-agentic, plan-planner and native. Each is there with its name, none is left at an old path,
-and no file of the repository names one of them by the plugin that held it before. The text of each skill is held
-to the plugin files it names: the table of sub-agentic to the agents and the start levels of p4-phi, and the places
-of plan-planner to the shelves of p4-temportal's lifetimes.
+It holds lib-first, sub-agentic and native. Each is there with its name, none is left at an old path, and no file of
+the repository names one of them by the plugin that held it before, nor plan-planner by p4-skillex, which held it
+until p4-temportal took it back. The table of sub-agentic is held to the agents and the start levels of p4-phi.
 
     python -m pytest tests/p4-skillex/test_skillex.py
 """
@@ -21,13 +20,15 @@ PLUGINS = ROOT / "lbiza" / "plugins"
 SKILLEX = PLUGINS / "p4-skillex"
 PHI = PLUGINS / "p4-phi"
 TEMPORTAL = PLUGINS / "p4-temportal"
-SKILLS = ("lib-first", "sub-agentic", "plan-planner", "native")
+SKILLS = ("lib-first", "sub-agentic", "native")
 OLD = ("lbiza/plugins/p4-phi/skills/lib-first", "lbiza/plugins/p4-phi/skills/sub-agentic",
-       "lbiza/plugins/p4-temportal/skills/plan-planner", ".claude/skills/native")
+       "lbiza/plugins/p4-skillex/skills/plan-planner", ".claude/skills/native")
 # the old names, written in parts so that this file does not say them
-OLD_NAMES = re.compile("|".join((r"p4-phi:(lib-first|sub-agentic)", r"p4-temportal:" + "plan-planner",
+OLD_NAMES = re.compile("|".join((r"p4-phi:(lib-first|sub-agentic)", r"p4-skillex:" + "plan-planner",
                                  r"\.claude/skills/" + "native",
-                                 r"p4-(phi|temportal)/skills/(lib-first|sub-agentic|plan-planner)")))
+                                 r"p4-(phi|temportal)/skills/(lib-first|sub-agentic)",
+                                 r"p4-skillex/skills/" + "plan-planner",
+                                 r"p4-skillex's skill (?:`|<code>)?" + "plan-planner")))
 FAMILY = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
 # Each role of the table of sub-agentic, the agent p4-phi ships for it, its model alias and effort, and the kinds of
 # step whose start carries that role.
@@ -150,22 +151,11 @@ class SubAgentic(unittest.TestCase):
             self.assertRegex(head(PHI / "agents" / f"{name}.md"), r"(?m)^skills:\n  - p4-skillex:lib-first$", name)
 
 
-class PlanPlanner(unittest.TestCase):
-    def test_the_plan_is_the_one_plan_mode_writes_into_the_store_folder_of_p4_temportal(self):
-        body = text(skill("plan-planner"))
-        shelves = run_in(TEMPORTAL / "hooks", "import json, lifetime; print(json.dumps(list(lifetime.SHELVES)))")
-        self.assertEqual(sorted(shelves), ["complete", "todo", "unplanned"])
-        for place in ["`.claude/p4/temportal/plan-planner/<plan>.md`"] + [
-                f"`.claude/p4/temportal/plan-planner/{shelf}/<plan>.md`" for shelf in shelves]:
-            self.assertIn(place, body, place)
-
-
 class Prose(unittest.TestCase):
     def test_the_prose_writes_no_parenthetical_and_each_list_item_is_one_line(self):
-        for name in ("sub-agentic", "plan-planner"):
+        for name in ("sub-agentic",):
             body = text(skill(name))
-            # the section rules of a plan hold a parenthesis round the evidence link, so the scan stops before them
-            own = body.split("---\n", 2)[2].split("## What every section of a plan holds")[0]
+            own = body.split("---\n", 2)[2]
             prose = re.sub(r"```.*?```", "", own, flags=re.S)
             prose = re.sub(r"`[^`]*`", "", prose)
             prose = re.sub(r"https?://\S+", "", prose)

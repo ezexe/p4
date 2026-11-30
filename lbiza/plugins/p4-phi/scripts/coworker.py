@@ -19,8 +19,9 @@ read on 2026-11-24:
 - `claude --help`: `--session-id <uuid>`, "Use a specific session ID for the conversation", which finds a worker's
   transcripts and which `--resume` continues.
 - cli-reference.md: `--settings` takes "Path to a settings JSON file or an inline JSON string".
-The settings file turns p4's plugins off, but p4-skillex for a planner, which has hooks of none, so
-no hook of p4 runs in the coworker and none sets up a store. The lead of the first read run this way, on 2026-11-23
+The settings file turns p4's plugins off, but p4-temportal and p4-skillex for a planner: p4-temportal holds the
+skill plan-planner and p4-skillex the skills lib-first and sub-agentic that it cites, so no hook of p4-phi runs in
+any coworker, and a lander runs no hook of p4 at all. The lead of the first read run this way, on 2026-11-23
 with p4-phi and p4-temportal off, led three teammates, where no `.claude` folder appeared. Neither has `--add-dir`:
 for a folder Claude Code has not seen it asks whether the folder is trusted, and a `claude -p` in auto mode read and
 wrote a file of another folder's nested store by its whole path with none, on 2026-11-23.
@@ -51,17 +52,18 @@ PLAIN = re.compile(r"[^\w .,:#/-]")               # a task line holds no quote o
 
 
 def settings(checkout, planner=False, home=""):
-    """The settings file's text: p4-phi, p4-temportal and p4-skillex off, p4-skillex turned on with `planner`, which
-    a planner needs for the skill `plan-planner`, and `claudeMdExcludes` naming, with forward slashes,
+    """The settings file's text: p4-phi, p4-temportal and p4-skillex off, p4-temportal and p4-skillex turned on with
+    `planner`, since p4-temportal holds the skill `plan-planner` and p4-skillex the skills it cites, and
+    `claudeMdExcludes` naming, with forward slashes,
     each CLAUDE.local.md in a folder above `checkout` that holds the line p4conf.LINE, the key left out where there
     is none. Such a file's import resolves outside the checkout, and Claude Code then asks "Allow external CLAUDE.md
     file imports?" and starts nothing; with the file excluded an interactive `claude` asked nothing, on 2026-11-23.
     memory.md's "Exclude specific CLAUDE.md files" is the key; no setting approves the import, and the session has
     the p4 plugins off, so it needs no store text."""
-    d = {"enabledPlugins": {f"{n}@{p4conf.MARKET}": bool(planner and n == "p4-skillex")
+    d = {"enabledPlugins": {f"{n}@{p4conf.MARKET}": bool(planner and n != "p4-phi")
                             for n in ("p4-phi", "p4-temportal", "p4-skillex")}}
-    if planner and home:               # a planner writes its plan into the store, not into ~/.claude/plans: this file
-        # names the folder itself, so p4-temportal's keeper, which names it for a session of the project, stays off
+    if planner and home:               # a planner writes its plan into the starter's store, not into ~/.claude/plans:
+        # this file names that folder itself, and a --settings file wins over the key p4-temportal's keeper writes
         d["plansDirectory"] = p4conf.sub(os.path.abspath(home), "plans").replace("\\", "/")
     out, at = [], os.path.abspath(checkout)
     while True:
@@ -524,7 +526,7 @@ def worker(name, brief, done, checkout, home, starter, nums=(), windows=None, te
     line `typed` in its tab, with `resume_file`, `resume_lines` and `resume_typed` for the file that continues the
     session. `done` is what the goal waits for, one sentence with no quote. The worker has no worktree and no p4
     plugin, and its goal is its prompt. With `prompt`, a planner's, that line stands in place of the goal, closed with
-    the brief's file, and the settings file turns p4-skillex on for the skill plan-planner; a headless planner's
+    the brief's file, and the settings file turns p4-temportal on for the skill plan-planner; a headless planner's
     mode is LAND_MODE whatever `mode` is, since `plan` cannot be approved under `-p`, its prompt is a /goal, and
     `plan_file` is where its plan is. A planner starts on planner_level(), the kind `plan`'s, and `level`, what its
     brief names itself, is laid over it."""

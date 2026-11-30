@@ -34,8 +34,8 @@ WATCHED = ("session.json", "plan.json", "log.jsonl", "turns.jsonl", "upkeep.json
 TEAM = "team.json"               # hooks/register.ts writes it: the teammates `$.agent.list()` answered in the lead
 OVER = ("completed", "failed", "killed")
 
-# plan-planner, "The plan loop": "under a last heading `## Loop log`, one line a round as
-# `- Round <n>: <k> held, <m> minutes: <what the mends changed>`", and a clean round as
+# plan-planner, planner.md, "The plan's head and end": under a last heading `## Loop log`, one line a round as
+# `- Round <n>: <k> held, <m> minutes: <what the mends changed>`, and a clean round as
 # `- Round <n>: clean, <m> minutes`. The indented lines beneath a round, one a finding, open with no `Round`.
 # A line of the earlier shape, `- Round <n> of 5: ...`, still gives its round.
 LOG = re.compile(r"(?im)^## +Loop log[ \t]*$")
@@ -45,7 +45,7 @@ CLEAN = re.compile(r"(?i)^clean\b")
 EVIDENCE = sections.EVIDENCE
 # A plan a brief names, as sections.brief words it: "of the plan `<path>`", a file directly in a plans folder.
 NAMED = re.compile(r"`([^`\n]*[\\/]plan-planner[\\/][^`\\/\n]+\.md)`")
-# plan-planner, "The plan loop": where the last round held findings and no round follows, since every group's loop
+# plan-planner, planner.md, "The plan's head and end": where the last round held findings and no round follows, since every group's loop
 # has ended, the log closes with `- Ended: <the groups that stopped and the groups that ended clean>`.
 ENDED = re.compile(r"(?im)^[ \t]*[-*][ \t]+Ended[ \t]*:[ \t]*(.+?)[ \t]*$")
 # A round read by groups holds one indented line for each, `  - group <name>: <k> held, <m> minutes`.

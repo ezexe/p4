@@ -106,7 +106,7 @@ class Coworker(unittest.TestCase):
         coworker.write([found], "/repo")
         with open(os.path.join(found["folder"], "coworker-settings.json"), encoding="utf-8") as f:
             on = json.load(f)["enabledPlugins"]
-        self.assertEqual(on, {"p4-phi@p4-marketplace": False, "p4-temportal@p4-marketplace": False,
+        self.assertEqual(on, {"p4-phi@p4-marketplace": False, "p4-temportal@p4-marketplace": True,
                                 "p4-skillex@p4-marketplace": True})
         plain = coworker.worker("tw-plain-0002", "Do it.", "It is done", "/repo", self.home, PLANNER, self.home,
                                 windows=False)

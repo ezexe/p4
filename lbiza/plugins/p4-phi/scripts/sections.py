@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sections.py: an approved plan's sections as the starts of the workers that land them, for `phi.py sections`.
 
-A plan is shaped by p4-skillex's skill plan-planner: each section that changes files names them on a line
+A plan is shaped by p4-temportal's skill plan-planner: each section that changes files names them on a line
 `**Files:**`, the sections that land before it on a line `**Depends on:**`, and what proves it on a line
 `**Checks:**`, and its runner on a line `**Runner:**`. For reading, sections that share a file or depend on one
 another are one run, runs(), joined into groups of five fences, groups(). For landing, only a shared file joins two
@@ -32,7 +32,7 @@ RUNNER = re.compile(LINE % r"runner")
 RUNNERS = {"print api": ("print", "api"), "print max": ("print", "max"), "print": ("print", ""),
            "interactive": ("interactive", "max"), "team": ("interactive", "max")}
 EVIDENCE = re.compile(LINE % r"evidence")      # a landed section holds this line; progress.py reads it for the pane too
-# plan-planner, "What every section of a plan holds": `**Assumed:**` stands after `**Observed:**`, with one line for
+# plan-planner, planner.md, "What a section holds": `**Assumed:**` stands after `**Observed:**`, with one line for
 # each thing the section takes to be so, or the one word `none`.
 ASSUMED = re.compile(r"(?im)^[ \t>*-]*\*\*assumed[ \t]*:?[ \t]*\*\*[ \t]*:?[ \t]*(.*?)[ \t]*$")
 ITEM = re.compile(r"^[ \t]*[-*][ \t]+(.+?)[ \t]*$")

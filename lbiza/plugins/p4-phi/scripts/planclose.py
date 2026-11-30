@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """planclose.py: the one way a plan closes into `plan-planner/complete/`, past the gate of its Evidence and audit.
 
-A plan is shaped by p4-skillex's skill plan-planner: each section that changes files names them on a `Files:`
+A plan is shaped by p4-temportal's skill plan-planner: each section that changes files names them on a `Files:`
 line and, once landed, holds its `Evidence:`. The session that holds the plan then writes its audit under a heading
 `## Audit`:
 
@@ -12,7 +12,7 @@ line and, once landed, holds its `Evidence:`. The session that holds the plan th
     - Finding: none
 
 check() is what stops the close, close() writes the STATUS line on line 2 and moves the plan into `complete/` under
-its title's name, numbered where that name is taken, as plan-planner's `Moving a plan` says, and stamps it in
+its title's name, numbered where that name is taken, as the names table of plan-planner's `The moves` says, and stamps it in
 `complete/.closed.jsonl`, and guard() is the deny reason for every other way into `complete/`. A text guard cannot
 follow every spelling a shell builds, so the stamp is the gate's own record: stamped() tells a plan the gate closed,
 and p4-temportal's sweep moves one with no stamp back out.
@@ -29,7 +29,7 @@ import subprocess
 
 COMPLETE = "complete"
 SHELVES = ("complete", "todo", "unplanned")     # plan-planner's places of a sorted plan, beside the plans folder
-TITLE_CHARS = 60                                # plan-planner, `Moving a plan`: the slug is cut within 60 characters
+TITLE_CHARS = 60                                # plan-planner, `The moves`: the slug is cut within 60 characters
 FENCE = re.compile(r"(?ms)^(`{3,}|~{3,}).*?^\1[ \t]*$")
 TITLE = re.compile(r"(?m)^# +(.+?)\s*$")
 HEAD = re.compile(r"(?m)^## +(.+?)\s*$")

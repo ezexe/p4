@@ -4,7 +4,7 @@
     python -m pytest tests/p4-phi/test_progress.py
 
 goal.md names no hook event and no file for a goal, so its state is read from p4-phi's own record on session.json,
-and from the transcript's goal row for a goal a person typed. plan-planner, "The plan loop", gives the loop log its
+and from the transcript's goal row for a goal a person typed. plan-planner's planner.md, "The plan's head and end", gives the loop log its
 shape: a last heading `## Loop log` and one line a round.
 """
 
