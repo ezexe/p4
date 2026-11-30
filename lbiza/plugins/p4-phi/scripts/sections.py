@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sections.py: an approved plan's sections as the starts of the workers that land them, for `phi.py sections`.
 
-A plan is shaped by p4-temportal's skill plan-planner: each section that changes files names them on a line
+A plan is shaped by p4-skillex's skill plan-planner: each section that changes files names them on a line
 `**Files:**`, the sections that land before it on a line `**Depends on:**`, and what proves it on a line
 `**Checks:**`, and its runner on a line `**Runner:**`. For reading, sections that share a file or depend on one
 another are one run, runs(), joined into groups of five fences, groups(). For landing, only a shared file joins two

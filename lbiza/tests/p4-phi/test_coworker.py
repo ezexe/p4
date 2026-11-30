@@ -35,7 +35,8 @@ PLAN = ("# The exporter's move\n\n## Context\n\nNo worker lands this.\n\n"
         "## 2. The page\n\n- **Files:** `docs/export.md`\n- **Depends on:** none\n\n" + FIVE)
 SMALL = "# A note\n\n## 1. The page\n\n- **Files:** `docs/export.md`\n\n" + f"{TICKS}markdown\nA line.\n{TICKS}\n"
 WHO = "Plan: the exporter's \"move\" $HOME"
-TODAY = '{"enabledPlugins": {"p4-phi@p4-marketplace": false, "p4-temportal@p4-marketplace": false}}'
+TODAY = ('{"enabledPlugins": {"p4-phi@p4-marketplace": false, "p4-temportal@p4-marketplace": false, '
+         '"p4-skillex@p4-marketplace": false}}')
 PLANNER = "local_plan0001"
 TOP3 = ("# Top plan\n\n## Context\n\nNo planner.\n\n" + "".join(
     f"## {k}. Part {k}\n\n- **Files:** `src/p{k}.py`\n- **Depends on:** none\n- **Done when:** MARK{k}\n\n"
@@ -101,14 +102,15 @@ class Coworker(unittest.TestCase):
         self.assertIn("Write the plan for the move in plan mode", run)
         self.assertIn(found["brief_file"], run, "its prompt names its brief")
         self.assertEqual(found["typed"], f"sh '{self.node('tw-plan-0001')}/start-tw-plan-0001.sh'")
-        self.assertTrue(found["temportal"])
+        self.assertTrue(found["planner"])
         coworker.write([found], "/repo")
         with open(os.path.join(found["folder"], "coworker-settings.json"), encoding="utf-8") as f:
             on = json.load(f)["enabledPlugins"]
-        self.assertEqual(on, {"p4-phi@p4-marketplace": False, "p4-temportal@p4-marketplace": True})
+        self.assertEqual(on, {"p4-phi@p4-marketplace": False, "p4-temportal@p4-marketplace": False,
+                                "p4-skillex@p4-marketplace": True})
         plain = coworker.worker("tw-plain-0002", "Do it.", "It is done", "/repo", self.home, PLANNER, self.home,
                                 windows=False)
-        self.assertFalse(plain["temportal"])
+        self.assertFalse(plain["planner"])
         self.assertNotIn(coworker.TEAMS, "\n".join(plain["lines"]))
         self.assertIn("--permission-mode bypassPermissions ", plain["lines"][-1])
 
@@ -149,7 +151,7 @@ class Coworker(unittest.TestCase):
         self.assertIn("into the file " + coworker.plain(plan_file), found["goal"])
         self.assertIn("ExitPlanMode", found["goal"], "the prompt forbids it")
         self.assertEqual(found["plan"], plan_file)
-        self.assertTrue(found["temportal"])
+        self.assertTrue(found["planner"])
 
     def test_the_start_line_of_each_mode(self):
         sid = "11111111-2222-4333-8444-555555555555"
@@ -289,7 +291,7 @@ class Coworker(unittest.TestCase):
         self.assertEqual([x for x in settings.get("claudeMdExcludes", []) if x.startswith(self.base.replace("\\", "/"))],
                          [], "no exclude is of this test's own making; one above the temp folder is the machine's")
         self.assertEqual(sorted(settings["enabledPlugins"]),
-                         ["p4-phi@p4-marketplace", "p4-temportal@p4-marketplace"])
+                         ["p4-phi@p4-marketplace", "p4-skillex@p4-marketplace", "p4-temportal@p4-marketplace"])
         self.assertEqual(set(settings["enabledPlugins"].values()), {False})
         with open(os.path.join(found[0]["folder"], found[0]["file"]), encoding="utf-8") as f:
             self.assertEqual(f.read().rstrip("\n").split("\n"), found[0]["lines"])

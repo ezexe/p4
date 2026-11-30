@@ -178,7 +178,7 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--line);font-si
   <p class="lede">p4-phi delegates each piece of work to where Claude Code runs it best, so a session's own turn is never held by it. Choose a kind of task below, see where it goes, and step through the path its result takes back.</p>
   <ul class="facts">
     <li class="f-phi"><b>Workers do the writing.</b>An orchestrator plans and lands, and starts a worker for work that writes files, which the <a href="session-tree.html">session tree</a> page shows.</li>
-    <li class="f-you"><b>Each role has its agent.</b>The plugin's skill <code>sub-agentic</code> decides whether to delegate, how many agents, and each one's type, model and effort by its role. A read across files goes to <code>p4-phi:finder</code> on <code>haiku</code> at <code>low</code>, a review of a code change to Claude Code's bundled skill <code>code-review</code>, a result that is no code change to <code>p4-phi:check</code> on <code>sonnet</code> at <code>medium</code>, and a subagent that writes to <code>p4-phi:writer</code> on <code>opus</code> or <code>p4-phi:integrator</code> on <code>sonnet</code>, each at <code>medium</code>.</li>
+    <li class="f-you"><b>Each role has its agent.</b>p4-skillex's skill <code>sub-agentic</code> decides whether to delegate, how many agents, and each one's type, model and effort by its role. A read across files goes to <code>p4-phi:finder</code> on <code>haiku</code> at <code>low</code>, a review of a code change to Claude Code's bundled skill <code>code-review</code>, a result that is no code change to <code>p4-phi:check</code> on <code>sonnet</code> at <code>medium</code>, and a subagent that writes to <code>p4-phi:writer</code> on <code>opus</code> or <code>p4-phi:integrator</code> on <code>sonnet</code>, each at <code>medium</code>.</li>
     <li class="f-app"><b>Nobody waits in the foreground.</b>The session that asked goes on or ends its turn. A completion notification brings the result in a later turn.</li>
   </ul>
 
@@ -224,7 +224,7 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--line);font-si
 
   <section class="block" aria-label="The model and effort a worker starts with">
     <h2>A worker's model and effort</h2>
-    <p class="intro">The start calls p4-phi drafts carry the <code>model</code> and the <code>effort</code> of the step's role in the skill <code>sub-agentic</code>, and an orchestrator under the session that started it carries neither, so it keeps its starter's. The start tool takes a model id of the same family as the starter's or cheaper, and ignores a higher one. The kind of the step decides both, and the brief says them in one line, <code>Model and effort: &lt;model&gt; at &lt;effort&gt; effort</code>.</p>
+    <p class="intro">The start calls p4-phi drafts carry the <code>model</code> and the <code>effort</code> of the step's role in p4-skillex's skill <code>sub-agentic</code>, and an orchestrator under the session that started it carries neither, so it keeps its starter's. The start tool takes a model id of the same family as the starter's or cheaper, and ignores a higher one. The kind of the step decides both, and the brief says them in one line, <code>Model and effort: &lt;model&gt; at &lt;effort&gt; effort</code>.</p>
     <div class="tablewrap">
       <table>
         <thead><tr><th>Kind of step</th><th>Role</th><th>Model</th><th>Effort</th></tr></thead>

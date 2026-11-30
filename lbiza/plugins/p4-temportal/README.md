@@ -1,6 +1,6 @@
 # p4-temportal
 
-Keeps what a session leaves behind, by lifetime: the store, the scratchpad and the plans. Its page is the skill `skills/temportal/SKILL.md`; its plan rules are in `skills/plan-planner/SKILL.md`.
+Keeps what a session leaves behind, by lifetime: the store, the scratchpad and the plans. Its page is the skill `skills/temportal/SKILL.md`; its plan rules are in the skill `plan-planner` of p4-skillex, `lbiza/plugins/p4-skillex/skills/plan-planner/SKILL.md`.
 
 ## Plans that closed
 

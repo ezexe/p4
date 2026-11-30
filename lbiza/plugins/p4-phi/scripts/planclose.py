@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """planclose.py: the one way a plan closes into `plan-planner/complete/`, past the gate of its Evidence and audit.
 
-A plan is shaped by p4-temportal's skill plan-planner: each section that changes files names them on a `Files:`
+A plan is shaped by p4-skillex's skill plan-planner: each section that changes files names them on a `Files:`
 line and, once landed, holds its `Evidence:`. The session that holds the plan then writes its audit under a heading
 `## Audit`:
 

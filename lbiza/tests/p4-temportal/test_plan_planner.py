@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""test_plan_planner.py: p4-temportal's skill plan-planner, its front matter and its places.
+"""test_plan_planner.py: the places of a plan in p4-temportal's store folder plan-planner. The text of the skill plan-planner,
+which p4-skillex holds, is held by tests/p4-skillex/test_skillex.py.
 
 A plan is the one plan mode writes into the plugin's plans folder, and it is sorted into complete/, todo/ or
 unplanned/ under it, which no session reads unless ezexe names the file. The retention sweep, the copy out of Claude
@@ -11,7 +12,6 @@ Code's own plans folder and the carry out of a worktree each keep to those place
 import json
 import os
 import pathlib
-import re
 import shutil
 import stat
 import subprocess
@@ -21,15 +21,10 @@ import time
 import unittest
 
 PLUGIN = pathlib.Path(__file__).resolve().parents[2] / "plugins" / "p4-temportal"
-SKILL = PLUGIN / "skills" / "plan-planner" / "SKILL.md"
 sys.path.insert(0, str(PLUGIN / "hooks"))
 import lifetime  # noqa: E402
 
 DAY = 86400
-
-
-def text():
-    return SKILL.read_text(encoding="utf-8")
 
 
 def wipe(path):
@@ -60,33 +55,6 @@ def read(path):
 def git(root, *args):
     who = ["-c", "user.name=p4", "-c", "user.email=p4@example.invalid", "-c", "commit.gpgsign=false"]
     return subprocess.run(["git", "-C", root, *who, *args], check=True, capture_output=True)
-
-
-class SkillText(unittest.TestCase):
-    def test_the_skill_is_the_plugins_own_and_named_plan_planner(self):
-        head = re.match(r"---\n(.*?)\n---\n", text(), re.S)
-        self.assertIsNotNone(head)
-        self.assertIn("name: plan-planner\n", head.group(1) + "\n")
-        self.assertRegex(head.group(1), r"(?m)^description: .+$")
-
-    def test_the_plan_is_the_one_plan_mode_writes_into_the_plugins_folder(self):
-        body = text()
-        places = ["`.claude/p4/temportal/plan-planner/<plan>.md`"]
-        places += [f"`.claude/p4/temportal/plan-planner/{shelf}/<plan>.md`" for shelf in lifetime.SHELVES]
-        for place in places:
-            self.assertIn(place, body, place)
-
-    def test_the_prose_writes_no_parenthetical_and_each_list_item_is_one_line(self):
-        # the section rules hold a parenthesis round the evidence link, so the scan stops before them
-        own = text().split("---\n", 2)[2].split("## What every section of a plan holds")[0]
-        prose = re.sub(r"```.*?```", "", own, flags=re.S)
-        prose = re.sub(r"`[^`]*`", "", prose)
-        prose = re.sub(r"\[[^\]]*\]\([^)]*\)", "", prose)
-        self.assertNotRegex(prose, r"\([^)]*\)")
-        lines = text().split("\n")
-        for i, line in enumerate(lines[:-1]):
-            if re.match(r"\s*- ", line):
-                self.assertTrue(lines[i + 1] == "" or re.match(r"\s*(- |#)", lines[i + 1]), line)
 
 
 class Places(unittest.TestCase):

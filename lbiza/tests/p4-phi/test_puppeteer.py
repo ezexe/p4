@@ -1015,7 +1015,8 @@ class Terminal(Base):
         with open(os.path.join(folder, f"resume-{name}.{ext}"), encoding="utf-8") as f:
             resume = f.read()
         with open(os.path.join(folder, "coworker-settings.json"), encoding="utf-8") as f:
-            self.assertTrue(json.load(f)["enabledPlugins"]["p4-temportal@p4-marketplace"])
+            on = json.load(f)["enabledPlugins"]
+        self.assertEqual({k: v for k, v in on.items() if v}, {"p4-skillex@p4-marketplace": True})
         return start, resume, r.stdout, name
 
     def kept_draft(self, title, brief, did="drf-0abcdef012"):
