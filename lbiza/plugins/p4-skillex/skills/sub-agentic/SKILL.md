@@ -7,7 +7,8 @@ description: The one rubric of delegation - whether to delegate at all, the vehi
 
 One job: each choice of delegation is made here, once.
 The skill `plan-planner` of p4-temportal holds a plan's own usage and names the heading of this skill that decides each delegation of a plan.
-Each row names the page or the code it rests on, and a live page wins over the row: the pages are under "Pages".
+Each row names what it rests on: a page, the code, or `house rule`, which is ezexe's word.
+A live page wins over a row that rests on a page, and no page overrides a house rule: the pages are under "Pages".
 
 ## The flow
 
@@ -114,6 +115,7 @@ See more: https://code.claude.com/docs/en/headless.md
 | workflow agents | the session's size guideline, `medium` by default: "Fewer than 10 agents"; past it only where ezexe's prompt asks for that scale or ultracode is on, and said so in the shape line | workflows.md: "Claude Code sends the guideline to Claude as advice, not a cap, so a prompt that calls for a different scale still overrides it." |
 | teammates | three to five; a plan's read takes one a lens | agent-teams.md: "Start with 3-5 teammates for most workflows." and "Three focused teammates often outperform five scattered ones." |
 | terminal workers | one a shard, its paths as "The brief" gives them; at once only as many as the pools have free slots, four of the API credit and two of the Max plan by default, the rest printed as waiting | `phi.pool_slots`, `phi.slot_assigner` |
+| any vehicle | more than ten agents only where ezexe asked for that scale or ultracode is on | house rule |
 
 Ultracode changes the opt-in and not this rubric: workflows.md says that with it on "The `Large workflow` warning doesn't appear", the concurrent subagent limit "isn't enforced" and the first workflow launch is not asked about, and "each request uses more tokens".
 
@@ -153,6 +155,12 @@ The brief is the agent's only context: sub-agents.md, "It doesn't see your conve
 | for a subagent, the memory it needs, since it loads the CLAUDE.md files and no auto memory | sub-agents.md: "the main conversation's auto memory isn't loaded" |
 | for a terminal worker, the one checkout with no worktree and no branch, commits only by `phi.py commit` naming each path, no push, and the report file it ends on | `coworker.worker`, `phi.py commit` |
 | for an agent in a git worktree, the lines `phi.py shared` prints | `phi.py shared` |
+| each premise about the tree, as a question with the file that answers it | house rule |
+| for a brief that writes code, the repository's code-style rule in its done-when, which its reader's brief checks | house rule |
+| no ask for a test of a document's or a string's wording, since a test checks what code does | house rule |
+| what was asked, the files and what done looks like, and no step nobody asked for: no research or plan document, no decision log, no leftover of another session's work, no stop at a context mark | house rule |
+| for a brief that adopts a skill or a document from elsewhere: build it on the feature the project already uses, name each departure from the source, and ask for no word-for-word copy | house rule |
+| for a session, the ask that its first report name everything the task needs from ezexe | house rule |
 
 A session started by `mcp__ccd_session__start_session` loads its CLAUDE.md and its memory index itself, so its brief names only the skills, plans and files of its task.
 
@@ -165,6 +173,9 @@ A session started by `mcp__ccd_session__start_session` loads its CLAUDE.md and i
 | workflows | one stage a run where its result is read before the next: the next is launched after, never queued ahead | workflows.md: "For sign-off between stages, run each stage as its own workflow" |
 | a subagent | `maxTurns` in its file, after which its output is partial and it is continued | sub-agents.md: "When a subagent stops at its `maxTurns` limit, Claude Code marks the returned output as partial, and Claude can resume the subagent to continue its work." |
 | a terminal worker | its goal, which p4-phi sets from its brief's done-when, and it ends once its report is written | `plans.DONE_LINE` |
+| a verify-and-fix loop | its maximum rounds, named before it starts | house rule |
+| loop-until-dry | it stops after two dry rounds | house rule |
+| a baseline | it runs only where ezexe asked for the comparison | house rule |
 
 ## The one read
 
