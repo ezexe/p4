@@ -102,20 +102,19 @@ def worker_name(plan, numbers):
     return _named("tw", title, list(numbers), plan)
 
 
+# A terminal worker is a `claude` its start file runs in a tab or offscreen, whose `--effort` sets "the effort level
+# for the current session" (https://code.claude.com/docs/en/cli-reference.md): the cap of plans.capped is
+# start_session's, which starts no session above its starter's effort, and holds for no start p4-phi runs here.
 def level():
-    """The model and effort a coworker starts on: the kind `static`, an integrator's, since it lands written fences,
-    with the effort held to the starting session's own."""
-    out = dict(plans.CHILD_LEVELS["static"])
-    out["effort"] = plans.capped(out["effort"])
-    return out
+    """The model and effort a coworker starts on: the kind `static`, an integrator's, since it lands written
+    fences."""
+    return dict(plans.CHILD_LEVELS["static"])
 
 
 def planner_level():
     """The model and effort a planner starts on: the kind `plan`'s, Fable at `high`, its default by
-    https://platform.claude.com/docs/en/models/overview, held to the starting session's own."""
-    out = dict(plans.CHILD_LEVELS["plan"])
-    out["effort"] = plans.capped(out["effort"])
-    return out
+    https://platform.claude.com/docs/en/models/overview."""
+    return dict(plans.CHILD_LEVELS["plan"])
 
 
 def planner_task(title, plan_file=""):
@@ -187,8 +186,6 @@ def script(name, checkout, mode, said, folder, windows=None, team=True, extra=()
     if resume and not session:
         raise ValueError("a resume names the session it continues")
     lv = {**globals()["level"](), **{k: v for k, v in (level or {}).items() if k in ("model", "effort") and v}}
-    if lv.get("effort") in plans.EFFORTS:
-        lv["effort"] = plans.capped(lv["effort"])
     flags = "".join(f" --{k} {lv[k]}" for k in ("model", "effort") if str(lv.get(k) or "inherit") != "inherit")
     log = f"{at}{sep}{LOG.format(name)}"
     run = (f"claude{' -p' if headless else ''} --name {name}"

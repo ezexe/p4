@@ -97,6 +97,21 @@ class Coworker(unittest.TestCase):
                                 prompt=coworker.planner_task("the move", "/p/plan.md"), plan_file="/p/plan.md")
         self.assertIn("--model claude-fable-5-2 --effort medium ", found["lines"][-1])
 
+    def test_a_terminal_start_takes_its_roles_effort_above_its_starters_since_its_own_flag_sets_it(self):
+        self.addCleanup(setattr, coworker.plans, "PARENT_EFFORT", "")
+        coworker.plans.PARENT_EFFORT = "low"
+        self.assertEqual(coworker.planner_level()["effort"], "high")
+        self.assertEqual(coworker.level()["effort"], "high")
+        planner = coworker.worker("tw-plan-0008", "Plan the move.", "The plan is put", "/repo", self.home, PLANNER,
+                                  self.home, windows=False, team=True, mode="plan", headless=False,
+                                  prompt=coworker.planner_task("the move"))
+        self.assertIn("--model claude-fable-5-2 --effort high ", planner["lines"][-1])
+        lander = coworker.worker("tw-land-0009", "Do it.", "It is done", "/repo", self.home, PLANNER, self.home,
+                                 windows=False)
+        self.assertIn("--model claude-sonnet-5-5 --effort high ", lander["lines"][-1])
+        self.assertEqual(coworker.plans.child_level("Write the docs page")["effort"], "low",
+                         "a desktop start by start_session is still held to its starter's")
+
     def test_an_interactive_planner_is_a_worker_in_plan_mode_with_the_team_variable_a_prompt_and_p4_temportal_on(self):
         found = coworker.worker("tw-plan-0001", "Plan the move.", "The plan is put", "/repo", self.home, PLANNER,
                                 self.home, windows=False, team=True, mode="plan", headless=False,
