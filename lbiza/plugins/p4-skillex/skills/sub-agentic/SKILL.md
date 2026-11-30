@@ -59,8 +59,8 @@ the purpose of the work, at its first branch that matches
      → an interactive Terminal tab: a draft with `Runner: interactive`
 ```
 
-A draft states its vehicle on its `Runner:` line, and its brief says the purpose that picked it.
-`draft --start` and `coworkers --land` print each worker's mode and where it came from: a mode that did not come from the `Runner:` line is named in the report, and a draft with no `Runner:` line is routed by a keyword guess labelled `fallback: no Runner: line`.
+A draft states its vehicle on its `Runner:` line, which decides it whatever `worker_mode` or a session's `workerMode` holds, and its brief says the purpose that picked it.
+`draft --start` and `coworkers --land` print each worker's mode and where it came from: a mode that did not come from the `Runner:` line is named in the report, and a draft with no `Runner:` line is routed by the session's `workerMode`, else `worker_mode`, else a keyword guess labelled `fallback: no Runner: line`.
 
 ### What each vehicle can do
 
@@ -81,15 +81,15 @@ A team is never run offscreen: agent-teams.md gives teammates only to an interac
 | `Runner: print` | `claude -p` in `bypassPermissions`, its output teed into its node's log | by `coworkers --land`, an API-credit slot while one is free, else a Max-plan slot; by `draft --start`, the profile `p4-workers` unless the API credit is low |
 | `Runner: print api`, `Runner: print max` | the same | that pool alone |
 | `Runner: interactive` | an interactive `claude` in a Terminal tab | the Max plan |
-| `Runner: team` on a plan's section | an interactive `claude` with the team variable set, whose lead forms the team | the Max plan |
+| `Runner: team`, on a plan's section or a draft | an interactive `claude` with the team variable set, whose lead forms the team | the Max plan |
 | a planner's draft, offscreen | a headless planner, which writes the plan file `draft --start` names and reads it with subagents | as `print` |
 | a planner's draft, interactive | a planner in plan mode with the team variable set, which reads with teammates and ends at ExitPlanMode | the Max plan |
 | `coworkers --plan-sections` | each section planner of a top plan as an interactive team planner | the Max plan |
-| `coworkers --land --planner <name>` | the planner that wrote the section plan builds it in its own tab where a Max slot is free and the Max plan is not low, else offscreen workers do | the Max plan |
+| `coworkers --land --planner <name>` | offscreen workers build the section, as `coworkers --land`; only where a store or a session sets `build_in_planner` true does the planner that wrote it build it in its own tab, where a Max slot is free and the Max plan is not low | as `print`, or the Max plan for the planner's build |
 | a draft with no parent | a desktop session, an orchestrator under its starter | the starter's |
 
-A terminal worker starts on the integrator's level unless its brief carries `Model:` and `Effort:` lines, so a draft for any other role carries its role's level on them; a desktop start takes its kind's level, `plans.child_level`, where a brief's own lines win too.
-p4-phi starts no session above its starter's effort, a limit of the app that no page states.
+A terminal worker starts on the integrator's level, and a planner on the planner's, unless its brief carries `Model:` and `Effort:` lines, so a draft for any other role carries its role's level on them; a desktop start takes its kind's level, `plans.child_level`, where a brief's own lines win too.
+A desktop start is held to its starter's effort, a limit of `start_session` that no page states; a terminal start is not, since its `--effort` sets "the effort level for the current session" by cli-reference.md.
 The worker profile `p4-workers` bills a Claude Console credit that covers `claude -p` and not interactive Claude Code, measured on 2026-11-24, so an offscreen run spends the API credit and an interactive tab the Max plan.
 See more: https://code.claude.com/docs/en/headless.md
 
@@ -132,7 +132,7 @@ Every role's level is set where its vehicle takes it, by "What each vehicle can 
 | cross-check, judge, grader, truth check | `p4-phi:check` / sonnet / high, or the bundled skill `code-review` without `--fix` for a code change | `claude-sonnet-5-5` at `high` | choosing-a-model.md: Claude Sonnet 5.5 for "data analysis" and "agentic tool use", at its default |
 | evidence finder | `p4-phi:finder` / haiku / medium | none: a finder is a subagent | choosing-a-model.md: Claude Haiku 5.5 for "The lowest latency and price", "high-volume intelligent processing" and "subagent tasks", at its default `medium` |
 | readers | a read-only subagent with `model` sonnet and `effort` high, or a teammate on Sonnet | a team's lead, `--model sonnet --effort high` | choosing-a-model.md: Claude Sonnet 5.5 at its default; costs.md adds "Use Sonnet for teammates." |
-| planner | none: a planner is a session | `claude-fable-5-2` at `high`, by the line `Effort: high` in its brief, since the kind `plan` gives its starter's own effort | choosing-a-model.md: Claude Fable 5.2 for "The highest available capability", "multistep deep research, analysis carried through to a finished document", at its default, which models/overview gives as `high` |
+| planner | none: a planner is a session | `claude-fable-5-2` at `high` | choosing-a-model.md: Claude Fable 5.2 for "The highest available capability", "multistep deep research, analysis carried through to a finished document", at its default, which models/overview gives as `high` |
 | orchestrator, fork, a run of the day-to-day agent | the session's model | no `model` and no `effort` | models/overview: "If you're unsure which model to use, start with Claude Opus 5.5 for most workloads."; choosing-a-model.md: "an orchestrator that delegates bulk work to lower-cost workers" |
 
 | When | Then | Rests on |
@@ -206,6 +206,7 @@ After a run the report names the agents launched and finished, their spend, and 
 | https://code.claude.com/docs/en/sub-agents.md | when a subagent helps, its context, its tools, its model order, its limits |
 | https://code.claude.com/docs/en/agent-teams.md | when a team fits, its size, its interactive session, its limits |
 | https://code.claude.com/docs/en/headless.md | what `claude -p` runs and reports |
+| https://code.claude.com/docs/en/cli-reference.md | what `--effort` and `--model` set for a session a start file runs |
 | https://code.claude.com/docs/en/workflows.md | when a workflow fits, its opt-in, its size guideline, its cost |
 | https://code.claude.com/docs/en/costs.md | usage per subagent, a team's cost |
 | https://code.claude.com/docs/en/best-practices.md | what subagents cost, a reviewer, checks a run can pass |
@@ -215,4 +216,4 @@ After a run the report names the agents launched and finished, their spend, and 
 ## Not measured
 
 - A teammate on a model other than its lead's: agent-teams.md says a teammate on the lead's model inherits its effort, and its page for another model was not read. See more: https://code.claude.com/docs/en/agent-teams.md
-- A session's effort held to its starter's: no page states it, and p4-temportal's `hooks/claude_code_limits.json` logs it.
+- A desktop session's effort held to its starter's by `start_session`: no page states it, and p4-temportal's `hooks/claude_code_limits.json` logs it.

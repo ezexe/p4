@@ -28,7 +28,7 @@ the plan is a top plan of briefs?
 | start a run again whose worker reported and its section holds no Evidence | `--land --rerun <N>` |
 | continue a worker that ended with no report | its `resume-<name>` file, by the line `--land` printed for it, in a Terminal tab |
 | start the offscreen workers as background processes where every terminal tab is held | `--land --background` |
-| have the planner that wrote a section plan build it | `--land --planner <name>`, which starts what the skill sub-agentic gives under "What p4-phi starts" |
+| have the planner that wrote a section plan build it, where a store or a session sets `build_in_planner` true | `--land --planner <name>`, which starts what the skill sub-agentic gives under "What p4-phi starts" |
 | print an approved plan's starts and write their nodes from the folder you are in | `phi.py sections "<plan>"`, the same as `coworkers --land` with the checkout left out |
 
 ## Cutting a plan into sections
@@ -75,7 +75,7 @@ and no intents, research, fences or Evidence of its own
      each section's plan file, its report and its Read: line
 → the orchestrator reads each, mends a mismatch by a message to the planner whose section holds it,
   and puts the whole set to ezexe; ezexe answers the planners' cards only after that
-→ each approved section: --land --planner <name>, as the flow above
+→ each approved section: --land, as the flow above, by offscreen workers
 → each section plan closed → under its brief the orchestrator writes the closed plan's name and the commits its
   report names as the brief's Evidence → the top plan closes by Close
 ```

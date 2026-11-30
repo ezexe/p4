@@ -4,7 +4,7 @@
 A terminal worker is a node, relay.claim makes it a folder of phi/tree nested in its starter's, where its start file, resume file,
 settings file, brief, report and log are, and it runs in the checkout and reaches them by their whole paths: one
 worker lands each group of an approved plan's sections, sections.groups, and one starts for each draft that has a
-parent. By default (phi.json `worker_mode` `print`) a worker runs as `claude -p` with `--output-format stream-json
+parent. A worker whose `Runner:` line says `print` runs as `claude -p` with `--output-format stream-json
 --verbose`, its output teed into its node's log, because the workers' sign-in bills a Console credit that covers
 `claude -p` and not interactive Claude Code (measured on 2026-11-24: every interactive request got 400 "Your credit
 balance is too low"). No teammate spawns under `-p`, so a headless planner reads its plan with three read-only
