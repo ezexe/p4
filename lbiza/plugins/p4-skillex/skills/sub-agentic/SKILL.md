@@ -42,7 +42,7 @@ the purpose of the work, at its first branch that matches
 │    → a subagent of its role's agent type, "Model and effort"
 ├─ more agents than one conversation coordinates, one step across many items, or agents that review each
 │  other's findings before a result is reported, where ezexe asked for a workflow or ultracode is on
-│    → a workflow, one stage a run
+│    → a workflow
 ├─ one question read, reviewed or argued from several sides, lenses or competing explanations, whose readers
 │  gain from challenging each other, and none of whom writes
 │    this session is a terminal session whose environment sets CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS to 1?
@@ -66,9 +66,9 @@ A draft states its vehicle on its `Runner:` line, and its brief says the purpose
 | Vehicle | Can | Cannot | How it is handed the level "Model and effort" chooses |
 |---|---|---|---|
 | subagent | "Each subagent runs in its own context window", and returns its summary; continues with its whole history when sent a message by `SendMessage` with its id; nests "up to three layers below the main conversation" | `AskUserQuestion`, `EnterPlanMode`, `ExitPlanMode`, `ScheduleWakeup` and `Workflow` are taken from it; "the main conversation's auto memory isn't loaded" | its agent type's `model` and `effort`, or `model`, an alias, and `effort` on the Agent call, which come first: sub-agents.md, "Choose a model" |
-| workflow | a script holds "the loop, the branching, and the intermediate results"; "Dozens to hundreds of agents per run"; runs "in the CLI, the Desktop app, the IDE extensions, non-interactive mode with `claude -p`" | "No mid-run user input"; the keyword `ultracode` in a `-p` prompt starts none | "A model the script names for a stage counts as the per-invocation model", else the session's model: workflows.md, "Cost" |
+| workflow | a script holds "the loop, the branching, and the intermediate results"; runs "in the CLI, the Desktop app, the IDE extensions, non-interactive mode with `claude -p`" | "No mid-run user input"; the keyword `ultracode` in a `-p` prompt starts none | "A model the script names for a stage counts as the per-invocation model", else the session's model: workflows.md, "Cost" |
 | agent team | "teammates share a task list, claim work, and communicate directly with each other"; teammates load CLAUDE.md, MCP servers and skills | "Spawning teammates also requires an interactive session. In non-interactive mode with the `-p` flag, including Agent SDK sessions, Claude doesn't spawn teammates"; "One team per session"; "No nested teams"; "Two teammates editing the same file leads to overwrites." | "The model your spawn prompt names for that teammate", and "a teammate on the lead's model inherits the lead's effort level": agent-teams.md |
-| offscreen `claude -p` | "runs once and exits"; `--output-format json` holds `total_cost_usd`; `--resume` continues it; runs a workflow and subagents | spawns no teammate, so its several sides are read by subagents; answers no ExitPlanMode card | its brief's `Model:` and `Effort:` lines, as "What p4-phi starts" says |
+| offscreen `claude -p` | "runs once and exits"; `--resume` continues it; runs a workflow and subagents | spawns no teammate, so its several sides are read by subagents; answers no ExitPlanMode card | its brief's `Model:` and `Effort:` lines, as "What p4-phi starts" says |
 | interactive Terminal tab | a person answers its prompts and its ExitPlanMode card; leads a team with the team variable set | p4-phi starts none in the background: it is named as needing a tab | as an offscreen run |
 
 A team is never run offscreen: agent-teams.md gives teammates only to an interactive session, so a headless run that wants several sides reads them with subagents, as a headless planner does.
@@ -113,7 +113,7 @@ See more: https://code.claude.com/docs/en/headless.md
 | subagents | one a piece of independent work, a plan's run or a lens of a plan's read each a piece; 20 at most running at once by default | sub-agents.md: "when 20 subagents are running in a session, spawning another with the Agent tool fails"; workflows.md: "A few delegated tasks per turn" |
 | workflow agents | the session's size guideline, `medium` by default: "Fewer than 10 agents"; past it only where ezexe's prompt asks for that scale or ultracode is on, and said so in the shape line | workflows.md: "Claude Code sends the guideline to Claude as advice, not a cap, so a prompt that calls for a different scale still overrides it." |
 | teammates | three to five; a plan's read takes one a lens | agent-teams.md: "Start with 3-5 teammates for most workflows." and "Three focused teammates often outperform five scattered ones." |
-| terminal workers | one a shard, each held to `Files:` paths disjoint from every other shard's; at once only as many as the pools have free slots, four of the API credit and two of the Max plan by default, the rest printed as waiting | `phi.pool_slots`, `phi.slot_assigner` |
+| terminal workers | one a shard, its paths as "The brief" gives them; at once only as many as the pools have free slots, four of the API credit and two of the Max plan by default, the rest printed as waiting | `phi.pool_slots`, `phi.slot_assigner` |
 
 Ultracode changes the opt-in and not this rubric: workflows.md says that with it on "The `Large workflow` warning doesn't appear", the concurrent subagent limit "isn't enforced" and the first workflow launch is not asked about, and "each request uses more tokens".
 

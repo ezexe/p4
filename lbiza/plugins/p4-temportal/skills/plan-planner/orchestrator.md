@@ -47,7 +47,7 @@ Each section is the brief of one worker, so the cutting is decided while the pla
 | the `Distribution` | each wave's runs, each run's sections, files and runner with its model and effort as the skill sub-agentic picks them, and the groups the readers read them by |
 | the merge row, last | the session that started the planner reads each run's commits, raises the version, runs the test files of the paths the runs touched once on the merged commit, and the whole test folder only where no workflow runs it after a push, then closes the plan by Close in `SKILL.md` |
 
-A plan's measured run starts a worker of each interactive kind live: at least one interactive worker through to its first turn, and a planner through to `ExitPlanMode`, in a checkout ezexe trusted; an interactive route that never ran is reported as unverified.
+A plan's measured run starts each route its Distribution names live, in a checkout ezexe trusted, and reports a route that never ran as unverified.
 
 ## A worker
 

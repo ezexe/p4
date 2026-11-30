@@ -106,7 +106,7 @@ each group earns a team?
 | an assumption a round touched | shown: moved to Observed with its source; shown wrong: corrected with every fence on it; not shown: stays under Assumed |
 | a finding on another group's section | listed on a line that opens `Other` with that section's number, mended as any, read in that group's next round |
 | a live page a Documented line names | the reader `sources` sends the planner the page and the words; the planner reads them, as the skill sub-agentic gives a live page's read under "A plan's delegations", and hands the answers back before the challenge |
-| a teammate an API error stopped | one message to carry on from where it stopped; no count of teams is lowered for it |
+| a teammate an API error stopped | one message to carry on from where it stopped, and the team stays as it is |
 | a teammate that ended | its name is gone from `ListAgents` or a request brought no list: the skill sub-agentic, "A plan's delegations", reads that group's mends as its last round |
 | a reader that returned a partial read | the skill sub-agentic, "The one read" |
 | idle notices | none asked for: a planner's turn ends with a round's result, a mend or a question for ezexe |
