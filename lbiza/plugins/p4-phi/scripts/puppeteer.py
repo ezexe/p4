@@ -1453,7 +1453,8 @@ def start_draft(home, s, did, base, task="", background=False):
     """`draft --start`: the terminal worker of a kept draft. It claims the worker's node in the store nested in this
     session's, writes its brief, settings and start file there, and returns the lines to print: the worker's name and
     its report, the `mcp__terminal__run_in_terminal` call and the wait for its report. A draft with no parent is an
-    orchestrator's and raises ValueError. `task` is a file of the task in the starter's own words, which the brief
+    orchestrator's and raises ValueError, as one does whose brief and task name no vehicle a start can carry out on a
+    `Runner:` line (sections.refusal), with no node claimed. `task` is a file of the task in the starter's own words, which the brief
     carries under `## The task`. With `background` a `print` worker is started by `coworker.start_background` and its
     log's path printed, where every Terminal tab is held; an interactive worker is named as needing a tab. An
     interactive planner, and a draft whose `Runner:` line says `team`, start with the team variable set, so the
@@ -1469,7 +1470,7 @@ def start_draft(home, s, did, base, task="", background=False):
     brief = with_task(d["brief"], text) if text else d["brief"]
     # the brief with the task in it is what routes: a planner's plan-mode lines can come from the task alone
     planner = plans.is_planner(d["title"], text) or plans.child_kind(d["title"] + "\n" + brief) == "plan"
-    settings = phi.worker_settings(home, s["sessionId"], d["title"] + "\n" + brief)
+    settings = phi.worker_settings(home, s["sessionId"], d["title"] + "\n" + brief, what=f"the draft {did}")
     level = plans.own_level("\n".join([str(d.get("words") or ""), d["brief"], text]))
     name = free_name(home, coworker.draft_name(d["title"], d["id"]))
     headless = settings["mode"] == "print"

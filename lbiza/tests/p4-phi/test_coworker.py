@@ -11,6 +11,7 @@ starter's, where their files are.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -673,6 +674,10 @@ class Coworker(unittest.TestCase):
                              ("silent", 20), "a line from before the watch")
 
     def test_the_command_prints_the_groups_and_with_land_writes_each_node_and_the_call_that_starts_it(self):
+        with open(self.path, encoding="utf-8") as f:
+            text = f.read()
+        with open(self.path, "w", encoding="utf-8") as f:     # each section names its vehicle, as a land needs
+            f.write(re.sub(r"(?m)^(- \*\*Files:\*\*.*)$", r"\1\n- **Runner:** print api", text))
         command = [sys.executable, "-I", "-X", "utf8", os.path.join(SRC, "phi.py"), "coworkers", self.path,
                    "--p4", self.home, "--session", "cli-0001", "--checkout", self.base]
         ran = subprocess.run(command, capture_output=True, text=True, timeout=60)

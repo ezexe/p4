@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""The choice of a terminal worker's mode: the draft's `Runner:` line, which the session agent writes by the purpose
-of the piece of work, decides it whatever the session's `workerMode` and phi.json's `worker_mode` hold; those fill in
-only where a draft has no `Runner:` line, ahead of plans.worker_mode_for, the keyword rule, said as the fallback.
+"""A terminal worker's mode: the draft's `Runner:` line, which the session agent writes by the flow of the skill
+sub-agentic, decides it, and nothing else does: a draft with no `Runner:` line is refused, whatever any key holds.
 
     python -m pytest tests/p4-phi/test_worker_choice.py
 """
@@ -42,14 +41,27 @@ class WorkerChoice(tp.Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
 
-    def test_runner_interactive_wins_over_a_brief_the_rule_calls_print(self):
-        self.assertEqual(plans.worker_mode_for(LAND)[0], "print")
+    def start_raw(self, brief, task="", did="drf-0123456789"):
+        """Starts a kept draft of TOP as start() does, and returns the finished process whatever its exit."""
+        t = self.t
+        t.say(TOP, TASK)
+        os.makedirs(os.path.join(t.dir(TOP), "drafts"), exist_ok=True)
+        write(os.path.join(t.dir(TOP), "drafts", did + ".json"), json.dumps({
+            "id": did, "title": "Fix the ports table", "parent": TOP, "verdict": "start", "context": "fresh",
+            "brief": brief, "gate": []}))
+        args = ["draft", "--start", did]
+        if task:
+            path = os.path.join(t.tmp, "task.md")
+            write(path, task)
+            args += ["--task", path]
+        return t.cli(TOP, *args)
+
+    def test_runner_interactive_starts_an_interactive_worker_with_its_profile_off(self):
         s = self.settings(LAND + "\nRunner: interactive")
         self.assertEqual((s["mode"], s["mode_from"]), ("interactive", "the draft's Runner: interactive"))
         self.assertEqual(s["profile"], "", "an interactive worker pairs with off")
 
-    def test_runner_print_wins_over_a_brief_with_team_words(self):
-        self.assertEqual(plans.worker_mode_for(TEAM)[0], "interactive")
+    def test_runner_print_starts_a_print_worker_whatever_its_words(self):
         s = self.settings(TEAM + "\n- **Runner:** `print`")
         self.assertEqual((s["mode"], s["mode_from"]), ("print", "the draft's Runner: print"))
         self.assertEqual(s["profile"], "p4-workers")
@@ -61,33 +73,25 @@ class WorkerChoice(tp.Base):
         self.assertEqual((s["mode"], s["mode_from"]), ("print", "the draft's Runner: print max"))
         self.assertEqual(s["profile"], "", "print max runs -p on the Max plan, its profile off")
 
-    def test_no_runner_line_falls_back_to_the_rule_and_says_fallback(self):
-        s = self.settings(TEAM)
-        self.assertEqual(s["mode"], plans.worker_mode_for(TEAM)[0])
-        self.assertTrue(s["mode_from"].startswith("fallback: no Runner: line"), s["mode_from"])
-        self.assertIn("agent team", s["reason"])
-        s = self.settings(LAND)
-        self.assertEqual(s["mode"], "print")
-        self.assertTrue(s["mode_from"].startswith("fallback"), s["mode_from"])
-
-    def test_runner_wins_over_session_and_phi_json_which_fill_in_only_where_none_is_said(self):
+    def test_no_runner_line_is_refused_whatever_worker_mode_and_workermode_hold(self):
         t = self.t
         t.say(TOP, TASK)
-        write(os.path.join(t.p4, "phi", "phi.json"), json.dumps({"worker_mode": "print", "worker_profile": "p4-bill"}))
-        s = self.settings(LAND + "\nRunner: interactive")
-        self.assertEqual((s["mode"], s["mode_from"]), ("interactive", "the draft's Runner: interactive"))
-        self.assertEqual((s["profile"], s["profile_from"]), ("", "the draft's Runner: interactive"))
-        s = self.settings(LAND + "\nRunner: print max")
-        self.assertEqual((s["mode"], s["profile"]), ("print", ""), "print max is the Max plan whatever worker_profile holds")
-        s = self.settings(TEAM)
-        self.assertEqual((s["mode"], s["mode_from"]), ("print", "phi.json worker_mode"), "ahead of the keyword guess")
-        self.assertEqual(t.cli(TOP, "worker_for", "--mode", "interactive").returncode, 0)
-        s = self.settings(LAND + "\nRunner: print")
-        self.assertEqual((s["mode"], s["mode_from"]), ("print", "the draft's Runner: print"))
-        self.assertEqual((s["profile"], s["profile_from"]), ("p4-bill", "phi.json worker_profile"),
-                         "a Runner that names no pool leaves the profile to the set keys")
-        s = self.settings(LAND)
-        self.assertEqual((s["mode"], s["mode_from"]), ("interactive", "the session's workerMode"))
+        write(os.path.join(t.p4, "phi", "phi.json"), json.dumps({"worker_mode": "print"}))
+        rec = os.path.join(t.dir(TOP), "session.json")
+        with open(rec, encoding="utf-8") as f:
+            d = json.load(f)
+        write(rec, json.dumps({**d, "workerMode": "interactive"}))
+        for text in (TEAM, LAND, ""):
+            with self.assertRaises(ValueError) as e:
+                self.settings(text)
+            self.assertIn('"The vehicle"', str(e.exception))
+
+    def test_draft_start_with_no_runner_is_refused_and_starts_nothing(self):
+        r = self.start_raw(TEAM, task="Review the ports table with an agent team.\n")
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("the draft drf-0123456789 names no vehicle", r.stderr)
+        self.assertEqual(phi.read_rows(os.path.join(self.t.p4, "phi", "worker-starts.jsonl")), [])
+        self.assertFalse(os.path.isdir(os.path.join(self.t.p4, "phi", "tree")), "no node is claimed")
 
     def test_draft_start_names_the_runner_of_its_task_file(self):
         out = self.start(LAND, task="Fix the writer.\nRunner: interactive\n")
@@ -106,15 +110,6 @@ class WorkerChoice(tp.Base):
                     if p != start]
         with open(later, encoding="utf-8") as f:
             self.assertNotIn(coworker.TEAMS, f.read(), "Runner: interactive forms no team")
-
-    def test_draft_start_with_no_runner_prints_the_facts_and_asks_for_one(self):
-        out = self.start(TEAM, title="Review the ports table")
-        self.assertIn("mode interactive (fallback: no Runner: line)", out)
-        (hint,) = [line for line in out.splitlines() if "Billing" in line]
-        for words in ("Purpose", "What you lose", "p4-workers", "claude -p", "teammates", "Runner:"):
-            self.assertIn(words, hint)
-        (row,) = phi.read_rows(os.path.join(self.t.p4, "phi", "worker-starts.jsonl"))
-        self.assertEqual(row["mode_from"], "fallback: no Runner: line")
 
 
 if __name__ == "__main__":

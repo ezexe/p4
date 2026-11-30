@@ -886,6 +886,12 @@ class Scorers(Base):
 class Terminal(Base):
     """`draft --start`: a worker's draft starts in the Terminal panel, an orchestrator's with the desktop call."""
 
+    def task(self, text="Step one.\n", runner="print api", name="task.md"):
+        """A task file of `text` with the line `Runner: <runner>`, which names the worker's vehicle; its path."""
+        path = os.path.join(self.t.tmp, name)
+        write(path, text + (f"Runner: {runner}\n" if runner else ""))
+        return path
+
     def drafted(self, words=RETRY):
         t = self.t
         t.say(TOP, TASK)
@@ -898,7 +904,7 @@ class Terminal(Base):
         ctx, did = self.drafted()
         self.assertIn(f"draft --start {did}", ctx)
         self.assertNotIn("mcp__ccd_session__start_session` with", ctx)
-        r = t.cli(TOP, "draft", "--start", did)
+        r = t.cli(TOP, "draft", "--start", did, "--task", self.task())
         self.assertEqual(r.returncode, 0, r.stderr)
         title = jload(os.path.join(t.dir(TOP), "drafts", did + ".json"))["title"]
         name = coworker.draft_name(title, did)
@@ -909,14 +915,13 @@ class Terminal(Base):
         for f in (f"brief-{name}.md", "coworker-settings.json"):
             self.assertTrue(os.path.isfile(os.path.join(node, f)), f)
         self.assertEqual(relay.node_record(t.p4, name)["kind"], "worker")
-        again = t.cli(TOP, "draft", "--start", did)
+        again = t.cli(TOP, "draft", "--start", did, "--task", self.task())
         self.assertEqual(again.returncode, 2, "a worker is started once")
 
     def test_a_draft_started_with_a_task_file_gives_the_worker_the_starters_task_and_its_done_line(self):
         t = self.t
         ctx, did = self.drafted()
-        task = os.path.join(t.tmp, "task.md")
-        write(task, "Step one: run the exporter.\nDone looks like: the report holds X\n")
+        task = self.task("Step one: run the exporter.\nDone looks like: the report holds X\n")
         r = t.cli(TOP, "draft", "--start", did, "--task", task)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("--task <file>", r.stdout)
@@ -935,12 +940,11 @@ class Terminal(Base):
 
     def test_a_draft_started_without_a_task_file_says_how_to_give_one(self):
         t = self.t
-        ctx, did = self.drafted()
+        did = self.kept_draft("Fix the ports table", "Fix the ports table.\nFiles: src/ports.py\nRunner: print api")
         r = t.cli(TOP, "draft", "--start", did)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("pass `--task <file>`", r.stdout)
-        title = jload(os.path.join(t.dir(TOP), "drafts", did + ".json"))["title"]
-        name = coworker.draft_name(title, did)
+        name = coworker.draft_name("Fix the ports table", did)
         with open(os.path.join(relay.nodes(t.p4)[name], f"brief-{name}.md"), encoding="utf-8") as f:
             self.assertNotIn("## The task", f.read())
 
@@ -981,7 +985,7 @@ class Terminal(Base):
         t = self.t
         t.say(TOP, TASK)
         plan = os.path.join(t.tmp, "plan.md")
-        write(plan, "# A note\n\n## 1. The page\n\n- **Files:** `docs/export.md`\n")
+        write(plan, "# A note\n\n## 1. The page\n\n- **Files:** `docs/export.md`\n- **Runner:** print api\n")
         r = t.cli(TOP, "sections", plan)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("`mcp__terminal__run_in_terminal` with ", r.stdout)
@@ -994,7 +998,7 @@ class Terminal(Base):
         self.assertEqual(waited.returncode, 0, waited.stderr)
         self.assertIn("is there", waited.stdout)
 
-    def planner_draft(self, settings=None, extra=()):
+    def planner_draft(self, settings=None, extra=(), runner="print api"):
         """Starts a planner's draft; its start file's text, its resume file's text, the output and the node folder."""
         t = self.t
         if settings is not None:
@@ -1004,7 +1008,8 @@ class Terminal(Base):
         os.makedirs(os.path.join(t.dir(TOP), "drafts"), exist_ok=True)
         write(os.path.join(t.dir(TOP), "drafts", did + ".json"), json.dumps({
             "id": did, "title": "Plan the ports table move", "parent": TOP, "verdict": "start", "context": "fresh",
-            "brief": "Plan the ports table move.\nThis session starts in plan mode.\nFiles: none", "gate": []}))
+            "brief": "Plan the ports table move.\nThis session starts in plan mode.\nFiles: none\n"
+                     f"Runner: {runner}", "gate": []}))
         r = t.cli(TOP, "draft", "--start", did, *extra)
         self.assertEqual(r.returncode, 0, r.stderr)
         name = coworker.draft_name("Plan the ports table move", did)
@@ -1038,11 +1043,11 @@ class Terminal(Base):
         """Seen on 0.11.176: the drafted brief alone routed, so the task's plan-mode lines were never read."""
         t = self.t
         did = self.kept_draft("README line", "Add one README line.\nFiles: README.md")
-        task = os.path.join(t.tmp, "task.md")
-        write(task, "This session starts in plan mode.\nezexe approves the plan with ExitPlanMode.\n")
+        task = self.task("This session starts in plan mode.\nezexe approves the plan with ExitPlanMode.\n",
+                         runner="interactive")
         r = t.cli(TOP, "draft", "--start", did, "--task", task)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("mode interactive (fallback: no Runner: line)", r.stdout)
+        self.assertIn("mode interactive (the draft's Runner: interactive)", r.stdout)
         start = self.start_file(coworker.draft_name("README line", did))
         self.assertIn("--permission-mode plan", start)
         self.assertIn(coworker.TEAMS, start)
@@ -1057,15 +1062,14 @@ class Terminal(Base):
     def test_a_draft_started_again_after_its_worker_reported_starts_a_new_worker_and_a_running_one_is_refused(self):
         t = self.t
         did = self.kept_draft("Fix the ports table", "Fix the ports table.\nFiles: src/ports.py")
-        task = os.path.join(t.tmp, "task.md")
-        write(task, "Step one.\n")
+        task = self.task("Step one.\n")
         self.assertEqual(t.cli(TOP, "draft", "--start", did, "--task", task).returncode, 0)
         name = coworker.draft_name("Fix the ports table", did)
         running = t.cli(TOP, "draft", "--start", did, "--task", task)
         self.assertEqual(running.returncode, 2)
         self.assertIn("still runs", running.stderr)
         write(os.path.join(relay.nodes(t.p4)[name], f"report-{name}.md"), "done")
-        write(task, "Step two.\n")
+        task = self.task("Step two.\n")
         again = t.cli(TOP, "draft", "--start", did, "--task", task)
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertIn(f"worker `{name}-2`", again.stdout)
@@ -1078,8 +1082,7 @@ class Terminal(Base):
         did = self.kept_draft("Fix the ports table", "Fix the ports table.\nFiles: src/ports.py\nModel: claude-opus-5-5\n"
                               "\nModel and effort: claude-opus-5-5 at medium effort, since this is a build that "
                               "changes behaviour, a writer's, as the skill sub-agentic gives it.")
-        task = os.path.join(t.tmp, "task.md")
-        write(task, "Step one.\nEffort: high\n")
+        task = self.task("Step one.\nEffort: high\n")
         r = t.cli(TOP, "draft", "--start", did, "--task", task)
         self.assertEqual(r.returncode, 0, r.stderr)
         start = self.start_file(coworker.draft_name("Fix the ports table", did))
@@ -1091,7 +1094,7 @@ class Terminal(Base):
 
     def test_a_start_opens_and_shows_the_workers_tab_before_it_types_the_command(self):
         t = self.t
-        did = self.kept_draft("Fix the ports table", "Fix the ports table.\nFiles: src/ports.py")
+        did = self.kept_draft("Fix the ports table", "Fix the ports table.\nFiles: src/ports.py\nRunner: print api")
         r = t.cli(TOP, "draft", "--start", did)
         self.assertEqual(r.returncode, 0, r.stderr)
         line = next(x for x in r.stdout.split("\n") if "mcp__terminal__open_terminal_tab" in x)
@@ -1115,7 +1118,7 @@ class Terminal(Base):
         """Where every tab is held: `--background` starts the `-p` worker detached and prints its log; an interactive
         worker is named as needing a tab and keeps its tab lines."""
         t = self.t
-        did = self.kept_draft("Fix the ports table", "Fix the ports table.\nFiles: src/ports.py")
+        did = self.kept_draft("Fix the ports table", "Fix the ports table.\nFiles: src/ports.py\nRunner: print api")
         with mock.patch.object(subprocess, "Popen") as popen:
             r = t.cli(TOP, "draft", "--start", did, "--background")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -1125,8 +1128,8 @@ class Terminal(Base):
         self.assertIn(f"started in the background, its log {log}", r.stdout.replace("\\", "/"))
         self.assertNotIn("mcp__terminal__", r.stdout)
         did2 = self.kept_draft("Fix the ports map", "Fix the ports map.\nFiles: src/map.py", did="drf-0abcdef013")
-        task = os.path.join(t.tmp, "task.md")
-        write(task, "This session starts in plan mode.\nezexe approves the plan with ExitPlanMode.\n")
+        task = self.task("This session starts in plan mode.\nezexe approves the plan with ExitPlanMode.\n",
+                         runner="interactive")
         with mock.patch.object(subprocess, "Popen") as popen:
             r = t.cli(TOP, "draft", "--start", did2, "--task", task, "--background")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -1138,7 +1141,7 @@ class Terminal(Base):
         """Where `start_background` raises (no shell on PATH), the start row gets an outcome row `failed` with the
         error, which is printed, so the slot is not held for RUNNING_HOURS."""
         t = self.t
-        did = self.kept_draft("Fix the ports table", "Fix the ports table.\nFiles: src/ports.py")
+        did = self.kept_draft("Fix the ports table", "Fix the ports table.\nFiles: src/ports.py\nRunner: print api")
         with mock.patch.object(subprocess, "Popen", side_effect=FileNotFoundError("no powershell on PATH")):
             r = t.cli(TOP, "draft", "--start", did, "--background")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -1151,7 +1154,7 @@ class Terminal(Base):
         self.assertIn("no powershell on PATH", r.stdout)
 
     def test_an_interactive_planners_draft_starts_in_plan_mode_with_the_team_variable(self):
-        start, resume, out, name = self.planner_draft({"worker_mode": "interactive"})
+        start, resume, out, name = self.planner_draft(runner="interactive")
         self.assertIn("--permission-mode plan", start)
         self.assertIn(coworker.TEAMS, start)
         self.assertNotIn("/goal", start)
@@ -1162,7 +1165,7 @@ class Terminal(Base):
         self.assertNotIn("log-", out)
 
     def test_an_interactive_draft_start_prints_the_trust_line_and_a_tab_with_no_cwd(self):
-        start, resume, out, name = self.planner_draft({"worker_mode": "interactive"})
+        start, resume, out, name = self.planner_draft(runner="interactive")
         self.assertEqual(out.count("trust screen"), 1, out)
         self.assertIn("read_terminal", out)
         tab = next(x for x in out.splitlines() if "mcp__terminal__open_terminal_tab" in x)
@@ -1186,7 +1189,7 @@ class Terminal(Base):
         self.assertIn(plan_file, out)
         self.assertIn("--land", out)
 
-    def started_file(self, name_words="Fix the ports table", settings=None):
+    def started_file(self, name_words="Fix the ports table", settings=None, runner="print api"):
         t = self.t
         if settings is not None:
             write(os.path.join(t.p4, "phi", "phi.json"), json.dumps(settings))
@@ -1194,47 +1197,24 @@ class Terminal(Base):
         t.stop(TOP, TASK, report="planned")
         ctx = context(t.say(TOP, RETRY))
         did = re.search(r"draft (drf-[0-9a-f]{10})", ctx).group(1)
-        self.assertEqual(t.cli(TOP, "draft", "--start", did).returncode, 0)
+        self.assertEqual(t.cli(TOP, "draft", "--start", did, "--task", self.task(runner=runner)).returncode, 0)
         title = jload(os.path.join(t.dir(TOP), "drafts", did + ".json"))["title"]
         folder = relay.nodes(t.p4)[coworker.draft_name(title, did)]
         name = [f for f in os.listdir(folder) if f.startswith("start-")][0]
         with open(os.path.join(folder, name), encoding="utf-8") as f:
             return f.read()
 
-    def test_a_drafted_workers_start_file_names_the_workers_profile_by_default_and_not_when_it_is_off(self):
+    def test_a_drafted_print_api_workers_start_file_names_the_workers_profile(self):
         self.assertIn("ANTHROPIC_PROFILE", self.started_file())
 
-    def test_the_profile_and_the_mode_combine_all_four_ways(self):
-        for profile in ("p4-workers", ""):
-            for mode in ("print", "interactive"):
-                with self.subTest(profile=profile, mode=mode):
-                    self.setUp()
-                    text = self.started_file(settings={"worker_profile": profile, "worker_mode": mode})
-                    self.assertEqual("ANTHROPIC_PROFILE" in text, bool(profile))
-                    self.assertEqual("claude -p" in text, mode == "print")
-                    self.assertEqual("stream-json" in text, mode == "print")
-
-    def test_worker_mode_reads_print_where_the_key_is_absent_and_the_command_writes_it(self):
-        t = self.t
-        t.say(TOP, TASK)
-        path = os.path.join(t.p4, "phi", "phi.json")
-        self.assertEqual(phi.worker_mode(t.p4), "print")
-        self.assertIn("worker_mode is print", t.cli(TOP, "worker_mode").stdout)
-        self.assertFalse(os.path.exists(path) and "worker_mode" in jload(path), "reading writes nothing")
-        write(path, json.dumps({"book": False}))
-        r = t.cli(TOP, "worker_mode", "interactive")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(jload(path), {"book": False, "worker_mode": "interactive"}, "the other keys are kept")
-        self.assertEqual(phi.worker_mode(t.p4), "interactive")
-        r = t.cli(TOP, "worker_mode", "print")
-        self.assertIn("worker_mode is print", r.stdout)
-        self.assertEqual(jload(path), {"book": False, "worker_mode": "print"})
-        bad = t.cli(TOP, "worker_mode", "tab")
-        self.assertEqual(bad.returncode, 2)
-        self.assertIn("phi:", bad.stderr)
-        self.assertEqual(jload(path)["worker_mode"], "print", "a bad word writes nothing")
-        write(path, json.dumps({"worker_mode": "nonsense"}))
-        self.assertEqual(phi.worker_mode(t.p4), "print")
+    def test_each_runner_starts_its_own_vehicle_on_its_own_pool(self):
+        for runner in ("print api", "print max", "interactive"):
+            with self.subTest(runner=runner):
+                self.setUp()
+                text = self.started_file(runner=runner)
+                self.assertEqual("ANTHROPIC_PROFILE" in text, runner == "print api")
+                self.assertEqual("claude -p" in text, runner.startswith("print"))
+                self.assertEqual("stream-json" in text, runner.startswith("print"))
 
     def test_wait_report_prints_ended_with_the_result_row_where_the_log_ends_with_no_report(self):
         t = self.t
@@ -1268,9 +1248,6 @@ class Terminal(Base):
         self.assertIn("Credit balance is too low", r.stdout)
         self.assertIn("error", r.stdout)
 
-    def test_an_empty_profile_in_phi_json_leaves_the_start_file_without_the_line(self):
-        self.assertNotIn("ANTHROPIC_PROFILE", self.started_file(settings={"worker_profile": ""}))
-
     def test_worker_profile_reads_p4_workers_where_the_key_is_absent_and_the_command_writes_it(self):
         t = self.t
         t.say(TOP, TASK)
@@ -1291,9 +1268,7 @@ class Terminal(Base):
         r = t.cli(TOP, "worker_profile", "default")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(jload(path), {"book": False}, "default removes the key and keeps the others")
-        self.assertEqual(phi.worker_settings(t.p4, TOP)["profile_from"], "the pair of print")
-        write(path, json.dumps({"book": False, "worker_mode": "interactive"}))
-        self.assertEqual(phi.worker_settings(t.p4, TOP)["profile"], "", "an interactive worker pairs with off")
+        self.assertEqual(phi.worker_profile(t.p4), "p4-workers")
 
     def test_a_session_another_session_started_is_an_orchestrator_whether_or_not_it_started_one(self):
         s = {"sessionId": KID, "spawnedFrom": {"sessionId": TOP}}
@@ -1304,12 +1279,10 @@ class Terminal(Base):
 
 
 class WorkerSettings(Base):
-    """A session's own worker mode and profile, the paired defaults, the draft's Runner: line and the fallback rule."""
+    """A session's own worker profile, and the draft's Runner: line, which alone decides how its worker starts."""
 
     LAND = "Fix the ports table writer.\nFiles: src/writer.py"
     TEAM = "Review the ports table move with an agent team.\nFiles: none"
-    APPROVE = ("Plan the ports table move.\nThis session starts in plan mode and ezexe approves it with "
-               "ExitPlanMode.\nFiles: none")
 
     def start(self, host, brief, title="Fix the ports table", did="drf-0123456789"):
         """Starts a draft of `host` with `brief`; the text of its start file."""
@@ -1327,100 +1300,47 @@ class WorkerSettings(Base):
                   encoding="utf-8") as f:
             return f.read()
 
-    def test_worker_for_writes_a_sessions_override_default_removes_it_and_a_bad_word_exits_2(self):
+    def test_worker_for_writes_a_sessions_profile_default_removes_it_and_a_bad_word_exits_2(self):
         t = self.t
         t.say(TOP, TASK)
         t.record(TOP2, title="the other top")
         t.say(TOP2, TASK)
         r = t.cli(TOP, "worker_for")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("mode print (the default), profile p4-workers (the pair of print)", r.stdout)
-        r = t.cli(TOP, "worker_for", "--mode", "interactive")
-        self.assertIn("mode interactive (the session's workerMode), profile off (the pair of interactive)", r.stdout)
-        self.assertEqual(t.session(TOP)["workerMode"], "interactive")
-        self.assertEqual(phi.worker_settings(t.p4, TOP)["mode"], "interactive")
-        self.assertEqual(phi.worker_settings(t.p4, TOP2)["mode"], "print", "another session's own")
+        self.assertIn("profile p4-workers (the pair of print)", r.stdout)
         r = t.cli(TOP, "worker_for", "--profile", "p4-bill")
         self.assertIn("profile p4-bill (the session's workerProfile)", r.stdout)
-        self.assertEqual(t.cli(TOP, "worker_for", "--profile", "off").returncode, 0)
-        self.assertEqual(t.session(TOP)["workerProfile"], "")
-        r = t.cli(TOP, "worker_for", "--session", TOP2, "--mode", "interactive")
+        r = t.cli(TOP, "worker_for", "--session", TOP2, "--profile", "p4-other")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(t.session(TOP2)["workerMode"], "interactive")
-        r = t.cli(TOP, "worker_for", "--mode", "default", "--profile", "default")
-        self.assertIn("mode print (the default)", r.stdout)
-        self.assertNotIn("workerMode", t.session(TOP))
+        self.assertEqual(t.session(TOP2)["workerProfile"], "p4-other")
+        self.assertEqual(t.session(TOP)["workerProfile"], "p4-bill", "another session's own")
+        r = t.cli(TOP, "worker_for", "--profile", "default")
+        self.assertIn("profile p4-workers (the pair of print)", r.stdout)
         self.assertNotIn("workerProfile", t.session(TOP))
-        for args in (("--mode", "tab"), ("--profile", "bad name"), ("--session", "local_nobody", "--mode", "print")):
+        for args in (("--profile", "bad name"), ("--session", "local_nobody", "--profile", "p4-bill"),
+                     ("--mode", "print")):
             bad = t.cli(TOP, "worker_for", *args)
             self.assertEqual(bad.returncode, 2, args)
-            self.assertIn("phi:", bad.stderr)
 
-    def test_two_sessions_of_one_store_start_their_workers_in_their_own_modes(self):
-        t = self.t
-        t.record(TOP2, title="the docs top")
-        t.say(TOP, TASK)
-        t.say(TOP2, TASK)
-        self.assertEqual(t.cli(TOP, "worker_for", "--mode", "interactive").returncode, 0)
-        self.assertEqual(t.cli(TOP2, "worker_for", "--mode", "print").returncode, 0)
-        one = self.start(TOP, self.LAND, did="drf-0123456789")
-        self.assertIn("mode interactive (the session's workerMode)", self.out)
-        two = self.start(TOP2, self.LAND, did="drf-0123456790")
-        self.assertIn("mode print (the session's workerMode)", self.out)
-        self.assertNotIn("claude -p", one)
-        self.assertIn("claude -p", two)
-
-    def test_the_paired_defaults_and_the_explicit_profile_that_wins(self):
-        t = self.t
+    def test_print_api_names_the_console_profile_and_the_other_runners_name_none(self):
         # PowerShell's `$env:ANTHROPIC_PROFILE = 'p4-workers'` or sh's `export ANTHROPIC_PROFILE=p4-workers`
-        self.assertRegex(self.start(TOP, self.LAND), r"ANTHROPIC_PROFILE ?= ?'?p4-workers")
-        self.assertIn("mode print (fallback: no Runner: line), profile p4-workers (the pair of print)", self.out)
-        self.setUp()
-        t = self.t
-        write(os.path.join(t.p4, "phi", "phi.json"), json.dumps({"worker_mode": "interactive"}))
-        self.assertNotIn("ANTHROPIC_PROFILE", self.start(TOP, self.LAND))
-        for mode in ("print", "interactive"):
+        self.assertRegex(self.start(TOP, self.LAND + "\nRunner: print api"), r"ANTHROPIC_PROFILE ?= ?'?p4-workers")
+        self.assertIn("mode print (the draft's Runner: print api), profile p4-workers", self.out)
+        for runner in ("print max", "interactive"):
             self.setUp()
-            t = self.t
-            write(os.path.join(t.p4, "phi", "phi.json"), json.dumps({"worker_mode": mode, "worker_profile": "p4-bill"}))
-            self.assertIn("p4-bill", self.start(TOP, self.LAND), mode)
+            self.assertNotIn("ANTHROPIC_PROFILE", self.start(TOP, self.LAND + f"\nRunner: {runner}"), runner)
         self.setUp()
-        t = self.t
-        t.say(TOP, TASK)
-        self.assertEqual(t.cli(TOP, "worker_for", "--profile", "off").returncode, 0)
-        self.assertNotIn("ANTHROPIC_PROFILE", self.start(TOP, self.LAND))
-        self.assertIn("profile off (the session's workerProfile)", self.out)
+        write(os.path.join(self.t.p4, "phi", "phi.json"), json.dumps({"worker_profile": "p4-bill"}))
+        self.assertIn("p4-bill", self.start(TOP, self.LAND + "\nRunner: print api"))
 
-    def test_worker_mode_for_reads_the_piece_and_an_explicit_mode_overrides_it(self):
-        import plans
-        self.assertEqual(plans.worker_mode_for(self.LAND)[0], "print")
-        self.assertEqual(plans.worker_mode_for(self.TEAM)[0], "interactive")
-        self.assertEqual(plans.worker_mode_for(self.APPROVE)[0], "interactive")
-        self.assertEqual(plans.worker_mode_for("Plan it.\nThis session starts in plan mode.\nFiles: none")[0], "print")
-        self.assertEqual(plans.worker_mode_for("Fix it in a tab ezexe steers.")[0], "interactive")
-        self.assertEqual(plans.worker_mode_for("Fix it in an interactive tab.")[0], "interactive")
-        self.assertEqual(plans.worker_mode_for("Document worker_mode, print or interactive, and ExitPlanMode in the "
-                                               "README.\nFiles: README.md")[0], "print",
-                         "a landing brief that only names the modes lands headless")
+    def test_each_start_appends_one_row_with_its_settings(self):
         t = self.t
-        t.say(TOP, TASK)
-        self.assertEqual(phi.worker_settings(t.p4, TOP, self.TEAM)["mode"], "interactive")
-        write(os.path.join(t.p4, "phi", "phi.json"), json.dumps({"worker_mode": "print"}))
-        s = phi.worker_settings(t.p4, TOP, self.TEAM)
-        self.assertEqual((s["mode"], s["mode_from"]), ("print", "phi.json worker_mode"))
-        self.assertEqual(t.cli(TOP, "worker_for", "--mode", "interactive").returncode, 0)
-        s = phi.worker_settings(t.p4, TOP, self.LAND)
-        self.assertEqual((s["mode"], s["mode_from"]), ("interactive", "the session's workerMode"))
-
-    def test_each_start_appends_one_row_with_its_settings_and_the_rules_reason(self):
-        t = self.t
-        self.start(TOP, self.TEAM, title="Review the ports table")
+        self.start(TOP, self.TEAM + "\nRunner: team", title="Review the ports table")
         (row,) = phi.read_rows(os.path.join(t.p4, "phi", "worker-starts.jsonl"))
         self.assertEqual((row["event"], row["mode"], row["profile"], row["starter"], row["mode_from"]),
-                         ("start", "interactive", "", TOP, "fallback: no Runner: line"))
-        self.assertIn("agent team", row["reason"])
+                         ("start", "interactive", "", TOP, "the draft's Runner: team"))
         self.assertTrue(row["report"].endswith(f"report-{row['name']}.md"))
-        self.assertIn("mode interactive (fallback: no Runner: line), profile off (the pair of interactive)", self.out)
+        self.assertIn("mode interactive (the draft's Runner: team), profile off (the draft's Runner: team)", self.out)
 
 
 class Parallel(Base):

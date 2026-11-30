@@ -558,15 +558,6 @@ RUNS = re.compile(r"^\W*(?:run|re-?run|execute)\b", re.I)
 WRITES = re.compile(r"\b(?:fix\w*|writ\w*|add\w*|chang\w*|edit\w*|implement\w*|updat\w*|remov\w*|renam\w*|creat\w*|"
                     r"mak\w+|mov\w+|commit\w*|refactor\w*|port\w*|delet\w*|migrat\w*|rewrit\w*|replac\w*|patch\w*|"
                     r"push\w*|merg\w*|land\w*|releas\w*|ship\w*|install\w*)\b", re.I)
-# agent-teams.md, "Compare with subagents": "Use agent teams when teammates need to share findings, challenge each
-# other, and coordinate on their own." A step asks for one by its own words: several sides or lenses, competing
-# hypotheses, or a team named as the means. One that only names agent teams as its subject asks for none.
-TEAMS = re.compile(r"\b(?:with|by) an? agent[- ]team\b"
-                   r"|\bfrom (?:several|multiple|many|different|opposing|competing|two|three|four|all) "
-                   r"(?:sides|angles|perspectives|viewpoints|lenses)\b"
-                   r"|\b(?:with|by) competing (?:hypothes[ie]s|theories|explanations)\b", re.I)
-# A step that opens on a word of making is a writer's, whatever sides it names: WRITES holds no such word of its own.
-TEAM_NOT = re.compile(r"^\W*(?:build|draft|develop|generat|convert|extract|document)\w*\b", re.I)
 
 
 # --- the model and effort a worker is started with ---------------------------------------------------------
@@ -610,30 +601,6 @@ DESIGNS = re.compile(r"^\W*(?:re-?)?(?:design|architect|specif|spec\b|propos|inv
 # mode, where it holds and writes the plan
 PLANNER = re.compile(r"(?im)^[ \t>*-]*(?:this session|it) starts in plan mode\b")
 REVIEWS = re.compile(r"^\W*(?:re-?)?(?:review|audit|evaluat|assess|verif|cross-check|check|judg|grad)\w*", re.I)
-# a brief that says ezexe steers or watches the worker's own tab, or names an interactive tab or session for it; the
-# bare word `interactive` is no such sign, since a landing section that documents worker_mode holds it
-STEERED = re.compile(r"\b(?:ezexe|the user)\s+(?:steers|watches)\b|\b(?:in|an?)\s+interactive\s+(?:tab|session)\b",
-                     re.I)
-# a planner's brief that says ezexe approves its plan in its tab, which only an interactive session can ask
-APPROVES = re.compile(r"\b(?:ezexe|the user)\s+approves\b|\bExitPlanMode\b", re.I)
-
-
-def worker_mode_for(text):
-    """The fallback only: (`interactive` or `print`, the reason) for a piece of work whose draft names no `Runner:`
-    line, by keywords of its brief. The session agent decides a worker's mode by the purpose of the work and states
-    it as `Runner:`, which phi.worker_settings reads first; this rule guesses for a draft that left it out and whose
-    session and store set no worker mode:
-    interactive where it wants an agent team, TEAMS, a planner whose plan ezexe approves in its tab, PLANNER with
-    APPROVES, or a tab ezexe steers, STEERED; print for the rest, since headless landing, test and check work runs
-    on the API credit."""
-    text = str(text or "")
-    if TEAMS.search(text):
-        return "interactive", "the brief wants an agent team, which forms only in an interactive session"
-    if PLANNER.search(text) and APPROVES.search(text):
-        return "interactive", "a planner that puts its plan to ezexe with ExitPlanMode needs a person in its tab"
-    if STEERED.search(text):
-        return "interactive", "ezexe steers this tab"
-    return "print", "landing, test and check work runs headless on the API credit"
 
 
 BUILD_IN_PLANNER = False          # an approved section is built by offscreen workers unless a store or a session sets it true

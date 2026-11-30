@@ -31,6 +31,10 @@ CHECKS = re.compile(LINE % r"checks?")
 RUNNER = re.compile(LINE % r"runner")
 RUNNERS = {"print api": ("print", "api"), "print max": ("print", "max"), "print": ("print", ""),
            "interactive": ("interactive", "max"), "team": ("interactive", "max")}
+# what a start refuses: the skill sub-agentic picks the vehicle under "The vehicle" and the pool under "The pool", and
+# a start carries out the `Runner:` line that states its pick, so one that states none, or no pool, is not started
+NO_VEHICLE = ("{what} names no vehicle: name one on a `Runner:` line, `print api`, `print max`, `interactive` or "
+              "`team`, as the skill sub-agentic picks one under \"The vehicle\"")
 EVIDENCE = re.compile(LINE % r"evidence")      # a landed section holds this line; progress.py reads it for the pane too
 # plan-planner, planner.md, "What a section holds": `**Assumed:**` stands after `**Observed:**`, with one line for
 # each thing the section takes to be so, or the one word `none`.
@@ -85,6 +89,24 @@ def runner_of(body):
     level = plans.said_level(body)
     if level:
         out["level"] = level
+    return out
+
+
+def refusal(runner, what="this draft"):
+    """The words a start refuses `runner` (runner_of's) with, `what` naming the draft, section or brief, or "" where
+    it names a vehicle a start can carry out."""
+    if not (runner or {}).get("mode"):
+        return NO_VEHICLE.format(what=what)
+    return ""
+
+
+def refusals(found, what="section {n}"):
+    """The refusal of each section of `found` (parse's) not landed, in the plan's order."""
+    out = []
+    for s in found:
+        said = "" if s.get("landed") else refusal(s.get("runner"), what.format(n=s["n"]))
+        if said:
+            out.append(said)
     return out
 
 
@@ -344,8 +366,8 @@ def plan_name(title, s):
 
 
 def plan_brief(title, s):
-    """The brief of the team planner of one section: the lines plans.PLANNER and plans.APPROVES route to an
-    interactive planner, the section's own text and nothing of any other section."""
+    """The brief of the team planner of one section: the plan-mode lines plans.PLANNER reads as a planner's,
+    the section's own text and nothing of any other section."""
     task = f"Plan section {s['n']} of the plan {title}: " + re.sub(r"^\s*\d+(?:\.\d+)*[.):]?\s*", "", s["head"])
     return "\n".join([
         f"# {task}", "", f"Task: {task}.", "", "## The task", "",
