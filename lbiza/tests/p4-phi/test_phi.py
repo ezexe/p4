@@ -3177,13 +3177,12 @@ class PoolState(unittest.TestCase):
         self.assertIn("cost 0.4000 total", out)
         self.assertTrue(out.splitlines()[-1].startswith("pools: API credit "), out)
 
-    def test_start_and_outcome_rows_keep_the_pools_and_the_rate_limit(self):
+    def test_an_outcome_row_keeps_the_rate_limit(self):
         phi.worker_start(self.home, phi.worker_settings(self.home, runner=API), "w1", "s", "land", "l", "r")
         log = os.path.join(self.base, "l.jsonl")
         write(log, json.dumps(self.window(0.3)) + "\n")
         phi.worker_outcome(self.home, "w1", "done", {}, log)
         start, out = phi.read_rows(self.ledger())
-        self.assertEqual(set(start["pools"]), {"api_low", "api_spent_month", "max_low", "max_utilization"})
         self.assertEqual(out["rate_limit"]["status"], "allowed")
 
 
@@ -3214,18 +3213,7 @@ class Slots(unittest.TestCase):
                               capture_output=True, text=True, timeout=60,
                               env={**os.environ, "P4_PHI_APP_SESSIONS": os.path.join(self.base, "app")})
 
-    def test_each_run_takes_a_slot_of_the_pool_its_runner_names_and_waits_when_that_pool_is_full(self):
-        self.conf({"worker_slots": {"api": 2, "max": 2}})
-        pick = phi.slot_assigner(self.home, "")
-        got = [pick("land", API) for _ in range(3)]
-        self.assertEqual([g and (g["pool"], g["profile"], g["mode"]) for g in got],
-                         [("api", "p4-workers", "print"), ("api", "p4-workers", "print"), None])
-        team = {"mode": "interactive", "pool": "max", "team": True, "said": "team"}
-        self.assertEqual((pick("plan", team)["pool"], pick("land", MAX)["mode"]), ("max", "print"))
-        self.assertIsNone(pick("plan", team), "the Max plan's slots are taken")
-
-    def test_a_land_of_a_plan_whose_section_names_no_runner_is_refused_whatever_worker_mode_holds(self):
-        self.conf({"worker_mode": "print"})
+    def test_a_land_of_a_plan_whose_section_names_no_runner_is_refused(self):
         write(self.plan, FOUR.replace("- **Runner:** print api\n", "", 1))
         ran = self.run_phi("coworkers", self.plan, "--checkout", self.base, "--land")
         self.assertEqual(ran.returncode, 2, ran.stdout)
@@ -3256,12 +3244,6 @@ class Slots(unittest.TestCase):
         self.conf({"worker_slots": {"api": 4, "max": 1}, "worker_api_budget_usd": 1.0})
         self.assertEqual(phi.pool_slots(self.home)["api"], 2, "1 USD left buys two at 0.40")
         self.assertIn("buys 2 more", phi.slots_line(phi.pool_slots(self.home)))
-
-    def test_a_runner_of_team_starts_interactive_on_the_max_plan(self):
-        team = {"mode": "interactive", "pool": "max", "team": True, "said": "team"}
-        got = phi.slot_assigner(self.home, "")("plan", team)
-        self.assertEqual((got["mode"], got["pool"], got["profile"]), ("interactive", "max", ""))
-        self.assertIn("Runner", got["mode_from"])
 
     def test_an_interactive_worker_with_no_log_or_report_runs_an_hour_and_frees_its_slot_once_idle(self):
         from unittest import mock

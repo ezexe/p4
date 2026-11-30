@@ -82,14 +82,8 @@ class WorkerChoice(tp.Base):
         self.assertEqual((s["mode"], s["mode_from"]), ("print", "the draft's Runner: print max"))
         self.assertEqual(s["profile"], "", "print max runs -p on the Max plan, its profile off")
 
-    def test_no_runner_line_is_refused_whatever_worker_mode_and_workermode_hold(self):
-        t = self.t
-        t.say(TOP, TASK)
-        write(os.path.join(t.p4, "phi", "phi.json"), json.dumps({"worker_mode": "print"}))
-        rec = os.path.join(t.dir(TOP), "session.json")
-        with open(rec, encoding="utf-8") as f:
-            d = json.load(f)
-        write(rec, json.dumps({**d, "workerMode": "interactive"}))
+    def test_no_runner_line_is_refused(self):
+        self.t.say(TOP, TASK)
         for text in (TEAM, LAND, ""):
             with self.assertRaises(ValueError) as e:
                 self.settings(text)

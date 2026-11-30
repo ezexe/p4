@@ -2954,9 +2954,8 @@ def peak_at_once(home):
 
 
 def worker_start(home, settings, name, starter, kind, log, report):
-    """The row a start of a terminal worker appends, with the state of the pools as it started, and the line it
-    prints."""
-    p = settings.get("pools") or (pool_state(home) if home else None)
+    """The row a start of a terminal worker appends, and the line it prints."""
+    p = settings.get("pools")
     worker_record(home, {"event": "start", "name": name, "starter": starter, "kind": kind, "mode": settings["mode"],
                          "profile": settings["profile"], "mode_from": settings["mode_from"],
                          "profile_from": settings["profile_from"], "reason": settings["reason"],

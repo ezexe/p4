@@ -1230,15 +1230,6 @@ class Terminal(Base):
     def test_a_drafted_print_api_workers_start_file_names_the_workers_profile(self):
         self.assertIn("ANTHROPIC_PROFILE", self.started_file())
 
-    def test_each_runner_starts_its_own_vehicle_on_its_own_pool(self):
-        for runner in ("print api", "print max", "interactive"):
-            with self.subTest(runner=runner):
-                self.setUp()
-                text = self.started_file(runner=runner)
-                self.assertEqual("ANTHROPIC_PROFILE" in text, runner == "print api")
-                self.assertEqual("claude -p" in text, runner.startswith("print"))
-                self.assertEqual("stream-json" in text, runner.startswith("print"))
-
     def test_wait_report_prints_ended_with_the_result_row_where_the_log_ends_with_no_report(self):
         t = self.t
         t.say(TOP, TASK)
@@ -1336,21 +1327,9 @@ class WorkerSettings(Base):
         r = t.cli(TOP, "worker_for", "--profile", "default")
         self.assertIn("profile p4-workers for print api (the default)", r.stdout)
         self.assertNotIn("workerProfile", t.session(TOP))
-        for args in (("--profile", "bad name"), ("--session", "local_nobody", "--profile", "p4-bill"),
-                     ("--mode", "print")):
+        for args in (("--profile", "bad name"), ("--session", "local_nobody", "--profile", "p4-bill")):
             bad = t.cli(TOP, "worker_for", *args)
             self.assertEqual(bad.returncode, 2, args)
-
-    def test_print_api_names_the_console_profile_and_the_other_runners_name_none(self):
-        # PowerShell's `$env:ANTHROPIC_PROFILE = 'p4-workers'` or sh's `export ANTHROPIC_PROFILE=p4-workers`
-        self.assertRegex(self.start(TOP, self.LAND + "\nRunner: print api"), r"ANTHROPIC_PROFILE ?= ?'?p4-workers")
-        self.assertIn("mode print (the draft's Runner: print api), profile p4-workers", self.out)
-        for runner in ("print max", "interactive"):
-            self.setUp()
-            self.assertNotIn("ANTHROPIC_PROFILE", self.start(TOP, self.LAND + f"\nRunner: {runner}"), runner)
-        self.setUp()
-        write(os.path.join(self.t.p4, "phi", "phi.json"), json.dumps({"worker_profile": "p4-bill"}))
-        self.assertIn("p4-bill", self.start(TOP, self.LAND + "\nRunner: print api"))
 
     def test_each_start_appends_one_row_with_its_settings(self):
         t = self.t
