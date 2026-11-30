@@ -1,55 +1,27 @@
 ---
 name: plan-planner
-description: Where a plan sits in the store's .claude/p4/temportal/plan-planner, who writes it, reads it in rounds, lands it and moves it, and the line shapes p4's code parses in it. Invoke BEFORE writing, looping on, handing to workers, landing, closing, parking, dropping, reviving or reading a plan, a design doc, a top plan of briefs or a section plan of one brief. Never the repo root, the scratchpad or an ad-hoc directory.
+description: Where a plan sits in the store's .claude/p4/temportal/plan-planner and who reads each place, how a plan moves, what a section and the plan's head and Loop log hold, how a plan is read in rounds by the lenses fences, sources and checks, a prep, and the four things ezexe is asked. Invoke BEFORE writing, reading in rounds, closing, parking, dropping, reviving or reading a plan. Never the repo root, the scratchpad or an ad-hoc directory.
 ---
 
 # plan-planner
 
-One job: a plan is written, read in rounds, landed and moved in p4-temportal's folder `.claude/p4/temportal/plan-planner/`, the folder p4-temportal's settings keeper names in `plansDirectory`.
-Each rule is stated once, under the reader it is for: this file holds what every session needs, `planner.md` what a planner and its readers do, `orchestrator.md` what a session that hands a plan to workers does.
-
-## Who you are, and what you do next
+One job: a plan is written, read in rounds and moved in p4-temportal's folder `.claude/p4/temportal/plan-planner/`, the folder p4-temportal's settings keeper names in `plansDirectory`.
 
 ```
-who are you?
-├─ a worker landing sections of a plan
-│    └─ land your sections, write your report, edit no plan file → orchestrator.md, "A worker"
-├─ a reader of a plan: a teammate or subagent named fences, sources or checks, or one p4-phi:check
-│    └─ read by your lens, send one list → planner.md, "The lenses"
-├─ a planner: your prompt says "Write the plan for ... by the skill plan-planner"
-│    ├─ it names the plan file and says the run is headless → planner.md, "How a planner starts", the print branch
-│    └─ it says plan mode and ExitPlanMode                  → planner.md, "How a planner starts", the interactive branch
-├─ an orchestrator: your plan's sections are briefs → orchestrator.md, "Two levels"
-└─ a session ezexe is at, or any other session no planner prompt started
-     what are you about to do?
-     ├─ write a plan, or read one in rounds
-     │    p4-phi is installed?
-     │    ├─ yes → `phi.py draft "<the words>"` with the `Runner:` line the skill sub-agentic picks under
-     │    │        "The vehicle", then the `draft --start` line it prints, which starts a planner
-     │    │        ├─ the planner started → wait for its report; a headless planner's plan is then yours to put to ezexe
-     │    │        └─ the start is refused, or the planner does not start → as "no"
-     │    └─ no  → write the plan yourself and have it read as planner.md, "One reader", says
-     └─ hand to workers, land, close, park, drop, revive or read a plan → the table below
+what are you about to do with a plan?
+├─ write one              → "Writing a plan", then "Reading in rounds"
+├─ read one in rounds     → "Reading in rounds"
+├─ build one              → only once ezexe approved it, as "Who decides"
+├─ close, park, drop or revive one → "The moves"
+└─ read one               → only the files directly in plan-planner/, as "The places"
 ```
-
-| You are about to | Do | Rule in |
-|---|---|---|
-| write a plan | as the flow above routes you | `planner.md` |
-| read a plan in rounds | the planner does it, never the session ezexe is at while a planner can be drafted | `planner.md` |
-| hand an approved plan to workers | `phi.py coworkers "<plan>" --checkout "<checkout>" --land`, each run by its section's `Runner:` line | `orchestrator.md` |
-| land sections as a worker | your brief's sections, one commit each by `phi.py commit` | `orchestrator.md` |
-| close a plan | the audit, then `phi.py plan close` | `The moves`, below |
-| park, drop or revive a plan | on ezexe's word only | `The moves`, below |
-| read a plan | only the files directly in `plan-planner/` | `The places`, below |
-
-`phi.py` is run by the whole line the skill `p4-phi:phi` gives, or the line a hook of p4-phi printed, never by a path found by listing the plugin cache.
 
 ## The places
 
 | Place | What sits there | Who reads it |
 |---|---|---|
 | `.claude/p4/temportal/plan-planner/<plan>.md` | a plan being worked | every session working on it |
-| `.claude/p4/temportal/plan-planner/complete/<plan>.md` | a plan `phi.py plan close` closed | only the session ezexe directs to that file |
+| `.claude/p4/temportal/plan-planner/complete/<plan>.md` | a plan closed | only the session ezexe directs to that file |
 | `.claude/p4/temportal/plan-planner/todo/<plan>.md` | a plan ezexe parked | only the session ezexe directs to that file |
 | `.claude/p4/temportal/plan-planner/unplanned/<plan>.md` | a plan ezexe dropped | only the session ezexe directs to that file |
 
@@ -57,31 +29,26 @@ who are you?
 - A plan directly in `plan-planner/` is cleared by the retention sweep once it is older than `cleanupPeriodDays`, and no age reaches the three subfolders: an edit keeps a worked plan, and a plan to keep unworked is parked.
 - Plan mode gives every plan of one session the same file name, so a worked plan keeps that name and takes its title's name when it is moved.
 - A session in a git worktree writes its plans into the worktree's own store, and each sweep carries them, and each move the worktree made, into the main checkout's store.
+- `.claude` is a protected path, and Claude Code exempts from it the session's own plan file alone, so a write to another file of `plan-planner/` waits on ezexe's approval.
 
 ## The moves
 
 ```
 a plan directly in plan-planner/
-├─ every section with a `Files:` line holds its `Evidence:` → audit → `phi.py plan close` → complete/
-├─ ezexe says park it → STATUS: TODO line → todo/
-├─ ezexe says drop it → STATUS: UNPLANNED line → unplanned/
+├─ every section with a `Files:` line holds its `Evidence:` → Close → complete/, where it stays
+├─ ezexe says park it → Park → todo/
+├─ ezexe says drop it → Drop → unplanned/
 └─ otherwise it stays, and is cleared once older than cleanupPeriodDays
 a plan in todo/ or unplanned/
-└─ ezexe says revive it → its STATUS line taken out → plan-planner/
-a .md in complete/, at each retention sweep
-├─ complete/ holds no `.closed.jsonl` yet → the sweep stamps every plan there, and none moves
-├─ its `.closed.jsonl` cannot be read → none moves
-├─ its bytes match a stamp row of its name → it stays
-└─ they match none → the sweep moves it back → plan-planner/, with an `Unclosed:` line
+└─ ezexe says revive it → Revive → plan-planner/
 ```
 
 | Move | When | Line 2 of the plan | Who moves it |
 |---|---|---|---|
-| Close | every Evidence in, the audit written | `STATUS: COMPLETED <date>: <n> sections; audit <base>..<head>: <k> findings, <f> fixed, <a> answered`, written by the command | `phi.py plan close "<plan>" --checkout "<checkout>"`, alone: p4-phi's hook `plan-guard` refuses each other way into `complete/` it can read, in a session p4-phi is on in, and Unclose takes back what it could not |
+| Close | every section with a `Files:` line holds its `Evidence:` | `STATUS: COMPLETED <date>: <n> sections` | the session, by a plain move |
 | Park | ezexe's word | `STATUS: TODO <date>: <what landed>; <what did not>` | the session, by a plain move |
 | Drop | ezexe's word | `STATUS: UNPLANNED <date>: <why it stopped>` | the session, by a plain move |
 | Revive | ezexe's word | the STATUS line taken out | the session, back into `plan-planner/`; in plan mode it copies the content into its own plan file, the one file plan mode writes |
-| Unclose | the sweep finds a `.md` of `complete/` no stamp row of its name matches | `Unclosed: <date>: moved back from complete/, since plan close did not close it`, its `STATUS: COMPLETED` line taken out | p4-temportal's retention sweep |
 
 | A moved plan's name | Rule |
 |---|---|
@@ -92,42 +59,93 @@ a .md in complete/, at each retention sweep
 | a name a place of a plan holds | `<stem>.<n>.md`, the smallest `n` from 2 no place holds |
 | a revived plan | the name it was sorted under, numbered the same way where `plan-planner/` holds it |
 
-A plan edited by hand after its close matches no stamp, so the sweep moves it back.
 A plan revived in a worktree leaves its sorted copy in the main checkout's store until it is sorted again.
 
-## Close
+## Writing a plan
 
-| Step | Who | What |
+- Each section is researched before it is written: the checkout, and the upstream pages read live on the web, and where the two speak of one thing the upstream page wins and the section gains a fence that brings the checkout's doc in step.
+- A doc a fence writes says only what is this code's own and links the upstream page as `See more: <url>`.
+- A check is a command run as written: the interpreter by its full path, the folder it is run from and the test files; the writer of the plan runs that interpreter once to see it holds the test runner.
+- A check tests what code does, never what a sentence says: a section that only edits prose names no test.
+- A section puts no choice to ezexe: where the writer wants to, it goes back to the upstream sources and writes the documented approach, naming the others in its Derivation; a choice reaches ezexe only where no source settles it, with each source searched and what it said.
+- The plan is whole when every edit is a fence in it.
+
+### What a section holds
+
+| Line or block | Holds |
+|---|---|
+| intents | what the section means to change, one line each |
+| Research | each reference found, the live page with its link and then the file and line, and what it recommends |
+| `**Observed:**` | what the research saw, one line each, ending with the file and line, command and output, or page and quote that showed it |
+| `**Assumed:**` | what is taken to be so beyond what was seen, one line each with why it could not be seen, or `none` |
+| a fence | every edit, a fenced block with its intent, `Documented:` its source and `Derivation:` why this approach |
+| `**Files:**` | the paths it writes, or `none` |
+| `**Depends on:**` | the section numbers that land before it, or `none` |
+| `**Checks:**` | the commands that prove it |
+| `**Evidence:**` | written once landed, as one line under the section's heading: the commit sha, the lines landed as `<path:line>` or as `[path:N-M](../../../../path:N-M)` links, and each check's result |
+
+A fence, a comment and a sentence state as fact only what an Observed line holds, and one that rests on an Assumed line says so.
+The links of Evidence are written from `plan-planner/`, where `../../../../` is the project root, and nothing rewrites them when the plan moves.
+
+### The plan's head and end
+
+| Line | Where | Holds |
 |---|---|---|
-| 1 | the session that holds the plan | every section with a `Files:` line holds an `Evidence:` line that names a commit |
-| 2 | that session | the audit of the merged range, by the readers the skill sub-agentic gives under "A plan's delegations" |
-| 3 | the vehicle the skill sub-agentic gives under "A plan's delegations" | each fix the audit confirms, one commit each, with its check run, as `orchestrator.md` lands a section |
-| 4 | that session | a finding that is no fault is answered in the plan with its reason |
-| 5 | that session | the record, under `## Audit`, as the block below |
-| 6 | that session | `phi.py plan close`, on the branch whose HEAD holds every Evidence and fix commit, before the PR is squash-merged, since a squash puts new shas on main and a `fixed` sha would then be no ancestor of HEAD |
+| `# <title>` | line 1, or after a `PREP COMPLETE` line | the title the moved plan is named by |
+| `Read: ...` | under the title | each lens and who read it, the rounds, the held findings of each, and whether the loop ended clean or stopped |
+| `Assumed: ...` | under `Read:` | each assumption no round could show with its section's number, or `Assumed: none` |
+| `## Loop log` | the last heading | the rounds, as below |
 
 ```text
-## Audit
+## Loop log
 
-Audited: <date>: <base>..<head>, code-review and p4-phi:check
-- Finding: <text>: fixed, <sha>
-- Finding: <text>: answered, <reason>
-- Finding: none
+- Round <n>: <k> held, <m> minutes: <what the mends changed>
+  - <section>: <the finding>: mended, <how>
+  - <section>: <the finding>: answered, <why it is no fault>
+- Round <n>: clean, <m> minutes
+- Ended: <clean, or stopped at round n with what was still held>
 ```
 
-`plan close` refuses, and prints why, where:
+`<k>` counts the findings that held in the round and `<m>` is the round's minutes by the clock; `- Ended:` closes the log only where the last round held findings.
 
-- a section with a `Files:` line holds no `Evidence:`, or its Evidence names no commit;
-- the plan has no `## Audit`, or it no `Audited:` line with a `<base>..<head>` range;
-- base or head is no commit of the checkout, or opens with `-`;
-- a sha an Evidence line names is no commit of the checkout, or head does not contain it;
-- a finding is `open`, states no outcome, is answered with no reason or is fixed with no sha;
-- a `fixed` sha opens with `-`, is no commit of the checkout or is no ancestor of its HEAD;
-- the audit lists no finding and no `- Finding: none`;
-- the plan is in `complete/` already.
+### A prep
 
-Past the gate the command writes line 2, moves the plan into `complete/` under its title's name and appends a stamp row of that name and the hash of the bytes written to `complete/.closed.jsonl`.
+A prep is research one session hands to the writer of a plan after it: it is written as that session's plan file with `PREP COMPLETE <subject>` on line 1 once whole, and the writer reads it as findings to check and reads each source before a fence rests on it.
+A prep has no close of its own: it leaves `plan-planner/` by age, or parked or dropped on ezexe's word, as "The moves" has it.
 
-## Not measured
+## Reading in rounds
 
-- `.claude` is a protected path, and Claude Code exempts from it the session's own plan file alone, so a write to another file of `plan-planner/` waits on ezexe. No code of p4 shows it.
+```
+round 1: the whole plan, by each lens below
+a later round: only what the last mends changed and what those changes touch
+the round's held findings?
+├─ none                        → the loop ends clean
+├─ as many as before, or fewer → mend, then a next round
+└─ more than before            → mend, and the loop stops
+the loop has ended → the Loop log, the Read: and Assumed: lines
+```
+
+| Rule | |
+|---|---|
+| a finding counts | only where the writer of the plan opened the file and line it names and it held; one that does not is dropped and counted in no round |
+| the writer mends | each held finding, in the plan, or answers it there with why it is no fault |
+| an assumption a round touched | shown: moved to Observed with its source; shown wrong: corrected with every fence on it; not shown: stays under Assumed |
+| a live page a Documented line names | read live, and the words it rests on quoted in the finding |
+| the approval | until ezexe approves the whole plan, nothing is built and no file but the plan is edited |
+
+### The lenses
+
+| Lens | Reads |
+|---|---|
+| `fences` | whether each fence applies to the file it names as that file stands; two sections no `Depends on:` orders that write one file |
+| `sources` | each Documented line against its source; each Observed line against what showed it; tries to show each Assumed line; a file another section writes named with no `Depends on:`; a `Depends on:` naming no section; two sections with one number |
+| `checks` | each `Checks:` line and what it would not prove; the live path of each new hook from Claude Code's event through every wrapper to the handler; a section with no check |
+
+Each lens names what would stop the build: a fence that fails to apply, a new test that fails, a test that passes now and would fail, a feature that would not work in a real session, a decision left to whoever builds, and a section that lacks a fence, a source, a file or a check.
+In every round each lens's findings are tried once against the other lenses' reads, so the round's list holds only what held.
+
+## Who decides
+
+- ezexe is asked four things only: a change to what a plan is meant to do, the approval of a new plan, spend past the account's usage limits, and an action outside the repo that cannot be undone.
+- A report states the decision made, and holds no line asking whether ezexe wants something.
+- A session whose plan mode ended with no approval, as when its mode was changed from outside, edits only its plan file and asks ezexe to approve the plan before it edits any other file.

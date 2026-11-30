@@ -1,12 +1,16 @@
 ---
 name: native
-description: What the p4 plugins decided about each command, tool and event of Claude Code, and where a
-  correction about p4 goes. Use before building on a native feature, and when ezexe corrects how a p4 plugin
-  behaves.
+description: p4's own rules on Claude Code's own features, each with the command or tool that carries it - where a correction about a p4 plugin goes, the goal a session started for a piece of work gets, and the upkeep of the sessions this one started. Use before building on a native feature, when starting a session for a piece of work or tending the sessions you started, and when ezexe corrects how a p4 plugin behaves.
 ---
-- docs/native/weighed.json lists each command, tool and event of Claude Code 2.1.330 and what each plugin decided
-  about it; what this host can do, and anything newer, is read from https://code.claude.com/docs/en/overview.md and
-  the changelog, never taken from the record, which nothing writes again
-- a correction from ezexe about how a p4 plugin behaves is a change to that plugin: plan it or make it,
-  and write no memory for it. A fact about this machine or this checkout is a memory.
-- See more: https://code.claude.com/docs/en/memory.md
+
+# native
+
+One job: each rule p4 holds on a feature of Claude Code, as one row with the command or tool that carries it and the page it rests on, read live.
+
+| Rule | Carried by | Rests on |
+|---|---|---|
+| a correction from ezexe about how a p4 plugin behaves is a change to that plugin: plan it or make it, and write no memory for it; a fact about this machine or this checkout is a memory | the plugin's own files, and auto memory for a fact of this machine | https://code.claude.com/docs/en/memory.md |
+| a session started for a piece of work gets Claude Code's own goal, with the done-when of its brief as its condition, written as something the session's own output shows and bounded by a clause such as `or stop after 20 turns` | `/goal <condition>`; for a headless start, `claude -p "/goal <condition>"` | https://code.claude.com/docs/en/goal.md: "Setting a goal starts a turn immediately, with the condition itself as the directive."; "It doesn't run commands or read files independently, so write the condition as something Claude's own output can demonstrate."; "The condition can be up to 4,000 characters."; "To bound how long a goal runs, include a turn or time clause in the condition"; `claude -p "/goal CHANGELOG.md has an entry for every PR merged this week"` |
+| while a session this one started is out, one recurring sweep is kept, which reads how each stands; it is made once, after a list shows none holds its words, and deleted once nothing is out | `CronList`, `CronCreate` with `recurring` true, `CronDelete` | https://code.claude.com/docs/en/scheduled-tasks.md: "`CronCreate` Schedule a new task. Accepts a 5-field cron expression, the prompt to run, and whether it recurs or fires once."; "`CronList` List scheduled tasks with their IDs, schedules, next run times, and prompts."; "`CronDelete` Cancel a task by ID."; "Recurring tasks automatically expire 30 days after creation." |
+| a worktree of a session this one started is removed once it is clean and its branch merged, with no force, and the branch deleted with `-d`, never `-D`; a session isolated in a worktree runs the two in that worktree, with no `git -C` into the main checkout | `git worktree remove "<worktree>"`, `git branch -d <branch>` | https://code.claude.com/docs/en/worktrees.md, "Manage worktrees manually": "Remove one when you're done with it: `git worktree remove ../project-feature-a`"; "How Claude Code enforces isolation": "Claude Code blocks a Bash or Monitor command that redirects git into the main checkout. The redirect can come through `git -C`" |
+| what a finished session's report leaves open, under a heading or label such as "Left open", "Not checked" or "Follow-ups", goes back to that session by message while it is live | `SendMessage` | https://code.claude.com/docs/en/cross-session-messaging.md: "Claude discovers the target with `ListAgents` and sends with `SendMessage`"; "When the receiving session is idle, Claude Code starts a new turn with the message." |
