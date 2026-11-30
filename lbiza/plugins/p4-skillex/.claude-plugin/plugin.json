@@ -1,6 +1,6 @@
 {
   "name": "p4-skillex",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The skills of p4 that no plugin's directive owns: lib-first, sub-agentic and native.",
   "author": {
     "name": "ezexe"

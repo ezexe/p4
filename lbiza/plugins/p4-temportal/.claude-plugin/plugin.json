@@ -1,6 +1,6 @@
 {
   "name": "p4-temportal",
-  "version": "0.3.100",
+  "version": "0.3.101",
   "description": "Holds in the project's .claude/p4 store what Claude Code would write outside the project: its auto memory and plans by a settings key, and its transcripts, tool results and file history by a link from Claude Code's own folder. It keeps a notebook and saved code there too, clears what is no longer relevant by lifetimes, and keeps a compaction from losing what a session needs.",
   "author": {
     "name": "ezexe"
