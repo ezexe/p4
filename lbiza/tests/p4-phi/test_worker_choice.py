@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The choice of a terminal worker's mode: the draft's `Runner:` line, which the session agent writes by the purpose
-of the piece of work, decides it; the session's `workerMode` and phi.json's `worker_mode` still win over it; and
-plans.worker_mode_for, the keyword rule, is only the fallback for a draft with no `Runner:` line, said as such.
+of the piece of work, decides it whatever the session's `workerMode` and phi.json's `worker_mode` hold; those fill in
+only where a draft has no `Runner:` line, ahead of plans.worker_mode_for, the keyword rule, said as the fallback.
 
     python -m pytest tests/p4-phi/test_worker_choice.py
 """
@@ -70,14 +70,23 @@ class WorkerChoice(tp.Base):
         self.assertEqual(s["mode"], "print")
         self.assertTrue(s["mode_from"].startswith("fallback"), s["mode_from"])
 
-    def test_session_and_phi_json_settings_still_win_over_runner(self):
+    def test_runner_wins_over_session_and_phi_json_which_fill_in_only_where_none_is_said(self):
         t = self.t
         t.say(TOP, TASK)
-        write(os.path.join(t.p4, "phi", "phi.json"), json.dumps({"worker_mode": "print"}))
+        write(os.path.join(t.p4, "phi", "phi.json"), json.dumps({"worker_mode": "print", "worker_profile": "p4-bill"}))
         s = self.settings(LAND + "\nRunner: interactive")
-        self.assertEqual((s["mode"], s["mode_from"]), ("print", "phi.json worker_mode"))
+        self.assertEqual((s["mode"], s["mode_from"]), ("interactive", "the draft's Runner: interactive"))
+        self.assertEqual((s["profile"], s["profile_from"]), ("", "the draft's Runner: interactive"))
+        s = self.settings(LAND + "\nRunner: print max")
+        self.assertEqual((s["mode"], s["profile"]), ("print", ""), "print max is the Max plan whatever worker_profile holds")
+        s = self.settings(TEAM)
+        self.assertEqual((s["mode"], s["mode_from"]), ("print", "phi.json worker_mode"), "ahead of the keyword guess")
         self.assertEqual(t.cli(TOP, "worker_for", "--mode", "interactive").returncode, 0)
         s = self.settings(LAND + "\nRunner: print")
+        self.assertEqual((s["mode"], s["mode_from"]), ("print", "the draft's Runner: print"))
+        self.assertEqual((s["profile"], s["profile_from"]), ("p4-bill", "phi.json worker_profile"),
+                         "a Runner that names no pool leaves the profile to the set keys")
+        s = self.settings(LAND)
         self.assertEqual((s["mode"], s["mode_from"]), ("interactive", "the session's workerMode"))
 
     def test_draft_start_names_the_runner_of_its_task_file(self):

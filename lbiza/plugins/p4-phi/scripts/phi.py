@@ -84,7 +84,7 @@ BOOK = True
 RULES = True
 GOAL = True                      # phi.json `goal`: true has a worker's line `Done looks like:` set as its native goal
 WORKER_PROFILE = "p4-workers"    # phi.json `worker_profile`: the Anthropic profile a terminal worker names; "" is off
-WORKER_MODE = "print"            # phi.json `worker_mode`: `print` starts a terminal worker as `claude -p`, `interactive` as a tab
+WORKER_MODE = "print"            # phi.json `worker_mode`: how a worker whose draft names no `Runner:` line starts, `print` or `interactive`
 BUILD_IN_PLANNER = True          # phi.json `build_in_planner`: the planner that wrote an approved section plan builds it
 WORKER_MODES = ("print", "interactive")
 WORKER_PAIRS = {"print": "p4-workers", "interactive": ""}   # the profile a mode pairs with where nothing sets one
@@ -2642,30 +2642,38 @@ WORKER_FACTS = ("Billing: the worker profile p4-workers bills a Claude Console a
                 "team needs an interactive session, as do ExitPlanMode and a tab a person steers.")
 
 
-def worker_settings(home, sid="", text=""):
+def worker_settings(home, sid="", text="", runner=None):
     """The mode and profile a terminal worker of the session `sid` starts with, for the piece of work `text`, as
-    {"mode", "profile", "mode_from", "profile_from", "reason"}. The mode: the session's `workerMode`, else phi.json's
-    `worker_mode`, else the draft's `Runner:` line in `text` (sections.runner_of), the session agent's stated choice,
-    else, as the labelled FALLBACK, plans.worker_mode_for(text), else WORKER_MODE. The profile: the session's
-    `workerProfile`, else phi.json's `worker_profile` where the key is set, else the mode's pair, WORKER_PAIRS, which
-    a Runner of `print max` turns off."""
+    {"mode", "profile", "mode_from", "profile_from", "reason", "pools", "team"}. `runner` is the draft's or the
+    section's `Runner:` line as sections.runner_of reads it, read from `text` where it is None. The mode: the `Runner:`
+    line, the session agent's stated choice, whatever a key holds; where there is none, the session's `workerMode`,
+    else phi.json's `worker_mode`, else, as the labelled FALLBACK, plans.worker_mode_for(text), else WORKER_MODE. The
+    profile, in the same order: a `Runner:` that names its pool, `print api`, `print max`, `interactive` or `team`,
+    bills that pool; else the session's `workerProfile`, else phi.json's `worker_profile` where the key is set, else
+    the mode's pair, WORKER_PAIRS. `team` is true where the `Runner:` line says `team`."""
     conf = read_json(os.path.join(home, "phi", "phi.json")) if home else {}
     rec = load_session(home, safe_id(sid)) if home and sid else {}
     reason = ""
-    runner = sections.runner_of(text) if text else {}
-    if rec.get("workerMode") in WORKER_MODES:
+    if runner is None:
+        runner = sections.runner_of(text) if text else {}
+    said = f"the draft's Runner: {runner['said']}" if runner.get("mode") else ""
+    if said:
+        mode, mode_from = runner["mode"], said
+    elif rec.get("workerMode") in WORKER_MODES:
         mode, mode_from = rec["workerMode"], "the session's workerMode"
     elif conf.get("worker_mode") in WORKER_MODES:
         mode, mode_from = conf["worker_mode"], "phi.json worker_mode"
-    elif runner.get("mode"):
-        mode, mode_from = runner["mode"], f"the draft's Runner: {runner['said']}"
     elif text:
         mode, reason = plans.worker_mode_for(text)
         mode_from = FALLBACK
     else:
         mode, mode_from = WORKER_MODE, "the default"
+    keyed = [p for p in (rec.get("workerProfile"), conf.get("worker_profile")) if isinstance(p, str)]
     pools = None
-    if isinstance(rec.get("workerProfile"), str):
+    if said and runner.get("pool"):
+        profile = (next((p for p in keyed if p), "") or WORKER_PAIRS["print"]) if runner["pool"] == "api" else ""
+        profile_from = said
+    elif isinstance(rec.get("workerProfile"), str):
         profile, profile_from = rec["workerProfile"], "the session's workerProfile"
     elif isinstance(conf.get("worker_profile"), str):
         profile, profile_from = conf["worker_profile"], "phi.json worker_profile"
@@ -2678,10 +2686,8 @@ def worker_settings(home, sid="", text=""):
             reason = (reason + "; " if reason else "") + "both pools are low, so the pair applies"
         elif pools and mode == "interactive" and pools["max"]["low"]:
             reason = (reason + "; " if reason else "") + f"the Max plan is low ({pools['max']['why']}), and interactive work has no other pool"
-        if mode == "print" and runner.get("pool") == "max" and mode_from.startswith("the draft's Runner"):
-            profile, profile_from = "", f"the draft's Runner: {runner['said']}"
     return {"mode": mode, "profile": profile, "mode_from": mode_from, "profile_from": profile_from,
-            "reason": reason, "pools": pools}
+            "reason": reason, "pools": pools, "team": bool(said and runner.get("team"))}
 
 
 def worker_line(settings):
@@ -3133,8 +3139,8 @@ def worker_balance(home):
 
 def worker_for(home, sid, mode=None, profile=None, build=None):
     """`phi.py worker_for`: with no mode and profile it prints; with them it writes the session `sid`'s `workerMode`
-    and `workerProfile` (`default` removes the key, `off` for a profile is the empty string). The lines say the
-    effective mode and profile and where each came from. ValueError on a bad word or an unknown session."""
+    and `workerProfile` (`default` removes the key, `off` for a profile is the empty string), which apply to a draft
+    of the session with no `Runner:` line. The lines say the effective mode and profile and where each came from. ValueError on a bad word or an unknown session."""
     rec = load_session(home, safe_id(sid))
     if not rec:
         raise ValueError(f"no session {sid} in this store")
@@ -3164,7 +3170,7 @@ def worker_for(home, sid, mode=None, profile=None, build=None):
 
 
 def worker_profile(home):
-    """The Anthropic profile a terminal worker names where no session sets one: `worker_profile` of the store's
+    """The Anthropic profile a terminal worker names where no `Runner:` line names its pool and no session sets one: `worker_profile` of the store's
     phi/phi.json where it is a string, an empty one for off, else the pair of worker_mode(home), WORKER_PAIRS."""
     return worker_settings(home)["profile"]
 
@@ -3193,8 +3199,8 @@ def worker_profile_set(home, name=None):
 
 
 def worker_mode(home):
-    """How a terminal worker runs: `worker_mode` of the store's phi/phi.json where it is one of WORKER_MODES, else
-    WORKER_MODE."""
+    """How a terminal worker whose draft names no `Runner:` line runs: `worker_mode` of the store's phi/phi.json
+    where it is one of WORKER_MODES, else WORKER_MODE."""
     v = read_json(os.path.join(home, "phi", "phi.json")).get("worker_mode") if home else None
     return v if v in WORKER_MODES else WORKER_MODE
 
@@ -3212,7 +3218,8 @@ def worker_mode_set(home, mode=None):
         d["worker_mode"] = mode
         write_atomic(path, json.dumps(d, indent=2, ensure_ascii=False) + "\n")
     now_ = worker_mode(home)
-    return (f"worker_mode is {now_} in {path.replace(chr(92), '/')}: a terminal worker runs as "
+    return (f"worker_mode is {now_} in {path.replace(chr(92), '/')}: a terminal worker whose draft names no Runner: "
+            "line runs as "
             + ("`claude -p`" if now_ == "print" else "an interactive `claude` tab"))
 
 
@@ -4545,13 +4552,16 @@ def main(argv=None):
                                 "--profile <name>` wrote, or `off` for none; left out it prints how the key stands")
         if name == "worker_mode":
             p.add_argument("mode", nargs="?", default=None,
-                           help="print starts a terminal worker as `claude -p` with a stream-json log, "
-                                "interactive as an interactive tab; left out it prints how the key stands")
+                           help="print starts a terminal worker whose draft names no Runner: line as `claude -p` "
+                                "with a stream-json log, interactive as an interactive tab; left out it prints how "
+                                "the key stands")
         if name == "worker_for":
             p.add_argument("--mode", default=None, help="print, interactive or default (removes the key) for the "
-                                                         "session; left out it is not changed")
+                                                         "session's drafts with no Runner: line; left out it is not "
+                                                         "changed")
             p.add_argument("--profile", default=None, help="a profile name, off or default (removes the key) for "
-                                                            "the session; left out it is not changed")
+                                                            "the session's drafts whose Runner: line names no pool; "
+                                                            "left out it is not changed")
             p.add_argument("--build-in-planner", dest="build", default=None,
                            help="true, false or default (removes the key) for the session: whether the planner "
                                 "that wrote an approved section plan builds it; left out it is not changed")
