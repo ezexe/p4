@@ -111,8 +111,8 @@ def level():
 
 
 def planner_level():
-    """The model and effort a planner starts on: the kind `plan`'s, Fable at its starter's own effort, the
-    effort's `inherit` naming no `--effort`, and where the kind names an effort, held to the starting session's own."""
+    """The model and effort a planner starts on: the kind `plan`'s, Fable at `high`, its default by
+    https://platform.claude.com/docs/en/models/overview, held to the starting session's own."""
     out = dict(plans.CHILD_LEVELS["plan"])
     out["effort"] = plans.capped(out["effort"])
     return out

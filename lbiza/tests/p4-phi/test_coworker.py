@@ -85,6 +85,18 @@ class Coworker(unittest.TestCase):
         self.assertIn("ExitPlanMode", said)
         self.assertIn("the exporter s  move   HOME", said)
 
+    def test_a_planner_starts_on_fable_at_high_and_a_briefs_own_effort_line_still_wins(self):
+        coworker.plans.PARENT_EFFORT = ""
+        self.assertEqual(coworker.planner_level(), {"model": "claude-fable-5-2", "effort": "high"})
+        found = coworker.worker("tw-plan-0006", "Plan the move.", "The plan is put", "/repo", self.home, PLANNER,
+                                self.home, windows=False, team=True, mode="plan", headless=False,
+                                prompt=coworker.planner_task("the move"))
+        self.assertIn("--model claude-fable-5-2 --effort high ", found["lines"][-1])
+        found = coworker.worker("tw-plan-0007", "Plan the move.", "The plan is put", "/repo", self.home, PLANNER,
+                                self.home, windows=False, headless=True, level={"effort": "medium"},
+                                prompt=coworker.planner_task("the move", "/p/plan.md"), plan_file="/p/plan.md")
+        self.assertIn("--model claude-fable-5-2 --effort medium ", found["lines"][-1])
+
     def test_an_interactive_planner_is_a_worker_in_plan_mode_with_the_team_variable_a_prompt_and_p4_temportal_on(self):
         found = coworker.worker("tw-plan-0001", "Plan the move.", "The plan is put", "/repo", self.home, PLANNER,
                                 self.home, windows=False, team=True, mode="plan", headless=False,
@@ -1019,8 +1031,6 @@ class SectionPlanners(unittest.TestCase):
             f.write(TOP3.replace("MARK2", "MARK2\n- Model: claude-opus-5-5\n- Effort: high"))
         found = {o["sections"][0]: o for o in self.start(3) if o.get("folder")}
         self.assertIn("--model claude-opus-5-5 --effort high", found["2"]["lines"][-1])
-        self.assertIn("--model claude-fable-5-2 --permission-mode", found["1"]["lines"][-1],
-                      "no Model line: the kind plan's, Fable at the starter's own effort")
 
 
 class Background(unittest.TestCase):
