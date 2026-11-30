@@ -1,63 +1,209 @@
 ---
 name: sub-agentic
-description: How to delegate work to agents - decide whether to delegate at all, scale the agent count to the task, say the shape as the first line before any launch, set model and effort on every agent by its role, brief each agent with objective, output form, boundaries and done-when, and report what a run spent. Each role is an agent p4-phi ships with its model and effort in its file - p4-phi:writer, p4-phi:integrator, p4-phi:check, p4-phi:finder - and each session start p4-phi hands out carries its role's model and effort. Invoke BEFORE spawning any subagent, fork, workflow, session or agent team; BEFORE writing a Workflow script or choosing a model or effort for delegated work; whenever ultracode is on; and whenever ezexe asks what is running or queued.
+description: The one rubric of delegation - whether to delegate at all, the vehicle as one flow, the count and the shape line said before any launch, each role's model and effort, the brief, the loop's bound, the one read and the spend. Each role is an agent p4-phi ships with its model and effort in its file - p4-phi:writer, p4-phi:integrator, p4-phi:check, p4-phi:finder - and each session start p4-phi hands out carries its role's model and effort. Invoke BEFORE spawning any subagent, fork, workflow, session or agent team; BEFORE writing a Workflow script or choosing a model or effort for delegated work; whenever ultracode is on; and whenever ezexe asks what is running or queued.
 ---
 
-# sub-agentic: the right agent, the right number, said before it runs
+# sub-agentic
 
-Apply the rules as written.
-Nothing here is a setting: each role's model and effort sit in the file of the agent p4-phi ships for it, and in the start calls p4-phi drafts, so no project and no call has to name them.
-The code-style rule is whatever the repository's own style skill or CLAUDE.md states.
-Read these pages live only for a question the rules do not settle; a live page wins over anything recalled:
+One job: each choice of delegation is made here, once.
+The skill `plan-planner` of p4-temportal holds a plan's own usage and names the heading of this skill that decides each delegation of a plan.
+Each row names the page or the code it rests on, and a live page wins over the row: the pages are under "Pages".
 
-| Question | Page |
+## The flow
+
+```
+a piece of work
+→ "Whether to delegate"            here, or delegate
+→ "The vehicle"                    the first branch the purpose matches
+→ "The count"                      how many, then the shape line, said before any launch
+→ "Model and effort"               each role's level
+→ "The brief"                      each agent's only context
+→ "The loop's bound"               where each loop stops
+→ "The one read"                   what an agent wrote counts once read
+→ "The spend"                      what the run cost, and what the next will
+```
+
+## Whether to delegate
+
+| The work | Where | Rests on |
+|---|---|---|
+| back-and-forth, phases that share much context, a quick targeted change, or latency that matters | here | sub-agents.md: "Use the **main conversation** when", for these four |
+| a few tool calls, or a lookup whose target is known | here | best-practices.md: "a fresh subagent first has to gather context your conversation already had, so it can end up *slower* than doing the task where you are" |
+| the same task, for a better answer | here | best-practices.md: "Handing the same task to a subagent doesn't make the answer any better." |
+| verbose output kept out of context, independent pieces run at once, a reviewer that has not seen the reasoning, or a tool restriction to enforce | delegate, by "The vehicle" | best-practices.md, "Know what subagents cost": "Subagents pay off in these situations" |
+
+## The vehicle
+
+```
+the purpose of the work, at its first branch that matches
+├─ no reason of "Whether to delegate" holds                                    → here
+├─ one side task, or a few, each returning its summary to this conversation, needing no argument between them:
+│  a search, a read, a review, a fix, a fetched page
+│    → a subagent of its role's agent type, "Model and effort"
+├─ more agents than one conversation coordinates, one step across many items, or agents that review each
+│  other's findings before a result is reported, where ezexe asked for a workflow or ultracode is on
+│    → a workflow, one stage a run
+├─ one question read, reviewed or argued from several sides, lenses or competing explanations, whose readers
+│  gain from challenging each other, and none of whom writes
+│    this session is a terminal session whose environment sets CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS to 1?
+│    ├─ yes → an agent team led here
+│    └─ no
+│         the question is a group of a plan's sections?
+│         ├─ yes → an agent team led by a terminal worker, `Runner: team` on its section
+│         └─ no  → an agent team led by a terminal session, by the start file the skill `p4-phi:phi` gives
+│                  under "A team in a terminal session"
+├─ a body of work that splits into pieces under sessions of its own → a new orchestrator: `phi.py draft` with
+│  no parent, a desktop session under this one
+├─ a piece held to `Files:` of its own that lands, builds, tests, checks or plans, and ends on a report
+│    → an offscreen `claude -p` run: a draft with `Runner: print`, or `print api` or `print max` for its pool
+└─ a piece a person answers in its tab: a plan put to ezexe by ExitPlanMode, or a tab ezexe steers or watches
+     → an interactive Terminal tab: a draft with `Runner: interactive`
+```
+
+A draft states its vehicle on its `Runner:` line, and its brief says the purpose that picked it.
+`draft --start` and `coworkers --land` print each worker's mode and where it came from: a mode that did not come from the `Runner:` line is named in the report, and a draft with no `Runner:` line is routed by a keyword guess labelled `fallback: no Runner: line`.
+
+### What each vehicle can do
+
+| Vehicle | Can | Cannot | Its model and effort are set by |
+|---|---|---|---|
+| subagent | "Each subagent runs in its own context window", and returns its summary; continues with its whole history when sent a message by `SendMessage` with its id; nests "up to three layers below the main conversation"; 20 run at once by default | `AskUserQuestion`, `EnterPlanMode`, `ExitPlanMode`, `ScheduleWakeup` and `Workflow` are taken from it; "the main conversation's auto memory isn't loaded" | its agent type's `model` and `effort`, or `model`, an alias, and `effort` on the Agent call, which come first: sub-agents.md, "Choose a model" |
+| workflow | a script holds "the loop, the branching, and the intermediate results"; "Dozens to hundreds of agents per run"; runs "in the CLI, the Desktop app, the IDE extensions, non-interactive mode with `claude -p`" | "No mid-run user input"; the keyword `ultracode` in a `-p` prompt starts none | "A model the script names for a stage counts as the per-invocation model", else the session's model: workflows.md, "Cost" |
+| agent team | "teammates share a task list, claim work, and communicate directly with each other"; teammates load CLAUDE.md, MCP servers and skills | "Spawning teammates also requires an interactive session. In non-interactive mode with the `-p` flag, including Agent SDK sessions, Claude doesn't spawn teammates"; "One team per session"; "No nested teams"; "Two teammates editing the same file leads to overwrites." | "The model your spawn prompt names for that teammate", and "a teammate on the lead's model inherits the lead's effort level": agent-teams.md |
+| offscreen `claude -p` | "runs once and exits"; `--output-format json` holds `total_cost_usd`; `--resume` continues it; runs a workflow and subagents | spawns no teammate, so its several sides are read by subagents; answers no ExitPlanMode card | its brief's `Model:` and `Effort:` lines, else the integrator's level, `coworker.level`, and a planner's, `coworker.planner_level` |
+| interactive Terminal tab | a person answers its prompts and its ExitPlanMode card; leads a team with the team variable set | p4-phi starts none in the background: it is named as needing a tab | as an offscreen run |
+
+A team is never run offscreen: agent-teams.md gives teammates only to an interactive session, so a headless run that wants several sides reads them with subagents, as a headless planner does.
+
+### What p4-phi starts
+
+| A draft or a command | What starts | Its pool |
+|---|---|---|
+| `Runner: print` | `claude -p` in `bypassPermissions`, its output teed into its node's log | by `coworkers --land`, an API-credit slot while one is free, else a Max-plan slot; by `draft --start`, the profile `p4-workers` unless the API credit is low |
+| `Runner: print api`, `Runner: print max` | the same | that pool alone |
+| `Runner: interactive` | an interactive `claude` in a Terminal tab | the Max plan |
+| `Runner: team` on a plan's section | an interactive `claude` with the team variable set, whose lead forms the team | the Max plan |
+| a planner's draft, offscreen | a headless planner, which writes the plan file `draft --start` names and reads it with three subagents | as `print` |
+| a planner's draft, interactive | a planner in plan mode with the team variable set, which reads with three teammates and ends at ExitPlanMode | the Max plan |
+| `coworkers --plan-sections` | each section planner of a top plan as an interactive team planner | the Max plan |
+| `coworkers --land --planner <name>` | the planner that wrote the section plan builds it in its own tab where a Max slot is free and the Max plan is not low, else offscreen workers do | the Max plan |
+| a draft with no parent | a desktop session, an orchestrator under its starter | the starter's |
+
+The worker profile `p4-workers` bills a Claude Console credit that covers `claude -p` and not interactive Claude Code, measured on 2026-11-24, so an offscreen run spends the API credit and an interactive tab the Max plan.
+See more: https://code.claude.com/docs/en/headless.md
+
+### A plan's delegations
+
+| A plan's step | Its vehicle |
 |---|---|
-| when a subagent helps, the model order, concurrency and depth limits | https://code.claude.com/docs/en/sub-agents.md |
-| what subagents cost and when they are slower | https://code.claude.com/docs/en/best-practices.md |
-| usage per subagent | https://code.claude.com/docs/en/costs.md |
-| workflow cost, the `Large workflow` warning, the size guideline, ultracode | https://code.claude.com/docs/en/workflows.md |
-| when an agent team fits, its size, its cost and its limits | https://code.claude.com/docs/en/agent-teams.md |
-| which model for which work, each model's default effort, effort before model switching | https://platform.claude.com/docs/en/about-claude/models/choosing-a-model.md |
-| cost levers, effort sweeps, re-running failures at a higher effort, an orchestrator with cheaper workers against one model | https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence.md |
-| how a plugin ships an agent and which of its fields hold | https://code.claude.com/docs/en/plugins/components.md |
-| the simplest system that works; workflows vs agents; orchestrator-worker and evaluator-optimizer | https://www.anthropic.com/research/building-effective-agents |
-| scaling effort to the task, teaching the orchestrator to delegate, outputs to files | https://www.anthropic.com/research/multi-agent-research-system |
+| research across files for a section | a `p4-phi:finder`, or a `web-fetch` subagent for a live page, one page a call |
+| the read of a group that earns no team, as `phi.py coworkers` prints it | one reader, by "The one read" |
+| the read of a group that earns a team, by an interactive planner | teammates, one a lens, on the level of "readers" below |
+| the read of a group that earns a team, by a headless planner | read-only subagents, one a lens, on the level of "readers" below |
+| a reader that ended before its list | one `p4-phi:check` reads what it was to read, as its last round |
+| the landing of an approved plan's runs, where a Terminal panel is there | offscreen workers by `phi.py coworkers --land`, each run by its section's `Runner:` line |
+| the landing, where no Terminal panel is there | one `p4-phi:integrator` subagent a run, in parallel where runs share no file |
+| the plan's audit | the bundled skill `code-review` on the merged range and one `p4-phi:check`, the pair the plan's `Audited:` line names |
+| each fix the plan's audit confirms | an offscreen worker, as a run is landed |
 
-## The rules
+## The count
 
-1. **Do it here unless delegation buys something.** A few tool calls, a lookup whose target is known, a quick targeted change, or work that shares context with the next phase stays in the conversation. A subagent is for verbose output kept out of context, independent work run in parallel, a reviewer that has not seen the reasoning, or a tool restriction to enforce. Handing the same task to a subagent does not make the answer better.
-2. **Scale the count to the task.** Simple fact-finding is one agent; a comparison or a few independent checks is two to four; more than ten is for a broad audit, sweep or migration, and only when ezexe asked for that scale, by "thoroughly", by "use a workflow" or with ultracode on. The session's size guideline may be overridden, but say so; never silently. The read of a plan has a count of its own: the planner, a terminal session in plan mode, leads three teammates in its own session, where a group of the plan's sections earns a team at five fences or a check and smaller groups are joined to their neighbours.
-3. **Say the shape first**, as the first line of the reply about the delegation and ahead of any Agent, Workflow or session-start call: the agent count or its bound, the phases, the model and effort per role, the loop's bound, and what each agent may write. Queue nothing behind a running workflow without the same line for it.
-4. **Bound every loop.** A verify-and-fix loop names its maximum rounds; loop-until-dry stops after two dry rounds; the rounds of a plan's read end, group by group, at the group's first clean round and stop short of it only where its held findings are more than in its round before, as the skill `plan-planner` says; a baseline runs only when ezexe asked for the comparison. One workflow is one phase: launch the next after reading the result, never queued ahead.
-5. **Set model and effort on every agent by its role; nothing inherits by default.** On an Agent call, the `subagent_type` of the role's agent carries its `model` and `effort` in its file; a call that needs another passes `model`, an alias such as `opus`, `sonnet` or `haiku`, and `effort`. In a Workflow script, `agent(prompt, {model, effort})`. A session start takes `model` as a model id, the same family as the starter's or cheaper, and `effort` at or below the starter's, and p4-phi's start advice names both for each step. A fork runs on the session model.
+| Vehicle | How many | Rests on |
+|---|---|---|
+| subagents | one a piece of independent work; 20 at most running at once by default | sub-agents.md: "when 20 subagents are running in a session, spawning another with the Agent tool fails"; workflows.md: "A few delegated tasks per turn" |
+| workflow agents | the session's size guideline, `medium` by default: "Fewer than 10 agents"; past it only where ezexe's prompt asks for that scale or ultracode is on, and said so in the shape line | workflows.md: "Claude Code sends the guideline to Claude as advice, not a cap, so a prompt that calls for a different scale still overrides it." |
+| teammates | three to five; a plan's read takes one a lens | agent-teams.md: "Start with 3-5 teammates for most workflows." and "Three focused teammates often outperform five scattered ones." |
+| terminal workers | one a shard, each held to `Files:` paths disjoint from every other shard's; at once only as many as the pools have free slots, four of the API credit and two of the Max plan by default, the rest printed as waiting | `phi.pool_slots`, `phi.slot_assigner` |
 
-   | Role | Agent type / model / effort | A session start | The work |
-   |---|---|---|---|
-   | writer | `p4-phi:writer` / opus / medium | `claude-opus-5-5` at `medium` | content the tree does not hold yet: a plan, a section, a skill, a build, a decision with its sources; the brief carries the scope |
-   | planner | never a subagent | never a desktop start: `draft --start` starts a draft whose brief says its session starts in plan mode as a terminal worker in plan mode, with the team variable set, on the kind `plan`'s model and effort, `claude-fable-5-2` at its starter's own effort | holds and writes a plan in plan mode: it is the one writer of its plan file, forms its three readers in its own session, each on Sonnet since they only read, and the plan's approval is answered in its tab |
-   | integrator, fixer | `p4-phi:integrator` / sonnet / high | `claude-sonnet-5-5` at `high` | lands written fences, verified findings or static and mechanical work; its brief names the check that proves the landing |
-   | cross-check, judge, grader, truth check | `p4-phi:check` / sonnet / high, or the bundled skill `code-review` without `--fix` for a code change | `claude-sonnet-5-5` at `high` | re-reads another agent's output from the sources against stated criteria, nothing of the first agent's report |
-   | evidence finder | `p4-phi:finder` / haiku / medium | never a session | paths, line numbers, snippets, inventories, link checks, counts: no decision |
-   | team of readers | never an agent type of its own: the lead runs on Sonnet at high by its start line and names each teammate by the side it takes, on Sonnet, where it inherits the lead's effort | never a start call: a terminal lead, as the skill `p4-phi:phi` says under `A team in a terminal session` | one question read, reviewed or argued from several sides at once, where the readers must challenge each other; never parallel writing |
-   | worker below an orchestrator | never an agent type of its own: a terminal session in the checkout, with no worktree, on the model and effort of the kind `static` by its start line, with a goal as its prompt | never a desktop start: `phi.py draft` and then the `draft --start` line, or `phi.py sections` for an approved plan, each printing the `mcp__terminal__run_in_terminal` call that opens its tab | the task of one brief, or the landing of one group of an approved plan, held to its `Files:` paths, ending on a report file its orchestrator waits for |
-   | a run exercising a skill or the product as the day-to-day agent would | the session model | no `model`, no `effort` | a test of what the everyday agent does |
-   | orchestrator, fork | the session model | no `model`, no `effort` | the main loop, an orchestrator under the session that started it, and a fork of it |
-   | fable | only when ezexe names it | only when ezexe names it | named for the planner, and never the default writer |
+Ultracode changes the opt-in and not this rubric: workflows.md says that with it on "The `Large workflow` warning doesn't appear", the concurrent subagent limit "isn't enforced" and the first workflow launch is not asked about, and "each request uses more tokens".
 
-   The levels rest on the two model pages. Each model starts at its own default effort: `medium` for Opus and Haiku, `high` for Sonnet and Fable, since Sonnet at `medium` loses on code. Effort is raised before the model is switched: a writer whose check fails at `medium` runs again at `high` or `xhigh` before anything moves to Fable. `low` is only for work a test or another failure signal checks, so that its failures run again at a higher effort; a finder has no such signal, and runs at Haiku's default. Fable is only for what ezexe names it for, or where Opus at `xhigh` still falls short. Haiku is for evidence finding and other high-volume work whose output can be checked. An orchestrator with cheaper workers pays only where the work fans out across independent files or more than one context window, as rules 1 and 13 split it; a single chain of dependent steps stays with one model at a lower effort. Compare a level by its cost per finished task, not per token.
+The shape line is the first line of the reply about a delegation, ahead of any Agent, Workflow, `draft --start` or start call, and ahead of anything queued behind a running workflow: the vehicle and count of each role, its model and effort, the loop's bound and what each may write, such as `split: 3 print (landing the parser, the writer and their tests), 1 team (review of the format from three sides)`.
 
-6. **The brief is the agent's only context.** It carries the objective; the output form, a schema when the result feeds code; the files and pages to read; the boundaries: the directory it may write, the read-only list, no commit, no build, no apply; the done-when it runs itself; and every premise about the tree as a question with the file that answers it. A code-writing brief makes the repository's code-style rule part of its done-when, and the cross-check's brief checks it. A brief asks for no test of a document's or a string's wording, since a test checks what code does. A brief carries what was asked, the files and what done looks like, and adds no step nobody asked for: no research or plan document, no decision log, no leftover of another session's work, which gets a commit of its own once the task in flight has landed, and no stop at a context mark, since Claude Code compacts by itself. A brief that adopts a skill or a document from elsewhere says to build it on the feature the project already uses and to name each departure from the source, and asks for no word-for-word copy. A session's brief asks it to name in its first report everything the task will need from ezexe, so its starter brings all of it to ezexe once. A session started with `mcp__ccd_session__start_session` is the exception for the house rules: Claude Code loads its CLAUDE.md and the first lines of its memory index `MEMORY.md` at its start, p4-phi hands it each feedback or user memory that changes while it works, so its brief never tells it to read `.claude/CLAUDE.md` or `MEMORY.md` and names only the skills, plans, files and memory files this task needs. A subagent or a workflow agent gets no memory index, and its brief carries what it needs. A brief for an agent that works in a git worktree carries the lines `phi.py shared` prints, which name the main checkout's environment that the worktree runs on.
-7. **Large outputs go to files.** An agent writes its report or spec to the session scratchpad and returns the path and a ten-line summary; structured results use a schema.
-8. **Report the spend.** After a run: the agents launched and finished, the tool calls and tokens from the completion notice, `/workflows` or `/usage`, and what the next phase will cost before it starts.
-9. **Ultracode changes the opt-in, not the duty.** It drops the warnings, the first-launch approval and the subagent concurrency limit, and tokens are spent faster; rules 2, 3 and 5 still hold.
-10. **Writers never share files.** Two agents that write take disjoint paths in the one checkout; verifiers and finders are read-only, and `p4-phi:check` and `p4-phi:finder` hold only Read, Grep and Glob.
-11. **What an agent wrote is read once before it counts, and the findings go back to the agent that wrote it.** The reader has not seen the writing: `p4-phi:check`, or the bundled skill `code-review` without `--fix` for a code change. Send what it finds to the same agent with `SendMessage` and its id, which continues that agent with its context, where a new agent would have to learn the work again. A finding is mended or answered with the reason it is no fault. One second read follows a mend, and there is no third, since a reader asked to find problems always finds something. A subagent cannot loop by itself, so the session that started it runs the round.
-12. **A team is for readers that must challenge each other, and one reader is for the rest.** A step goes to an agent team only where its own words ask for several sides, lenses or competing explanations of one question, and where the sides gain from arguing: research across sources that disagree, a review split by lens, a fault with more than one likely cause. The read of a plan is such a review for each group of its sections: three readers by the lenses fences, sources and checks under a coworker, in rounds that the same team reads until one has nothing to mend, as the skill `plan-planner` says, and the planner asks the session that started it to start the coworkers by one command, since a session in plan mode writes only its plan file. A plan's one small group of prose, under five fences and with no check, stays with one reader. The read of rule 11 and a review of a code change each stay with one reader, `p4-phi:check` or the skill `code-review`: their criteria are stated ahead and one reader costs one agent's run. Sides that need no argument between them are subagents, or a workflow in the desktop app. A team's count follows rule 2, its shape is said first by rule 3, and its spend is reported by rule 8 from what `phi.py spend` prints for the lead, since a teammate's finish notice holds no token count. A team is led from a terminal session and never from the desktop app, and its teammates share the lead's folder, so rule 10 keeps every teammate a reader, and a coworker lands its group only once its teammates are shut down and only in a permission mode that does not ask. See more: https://code.claude.com/docs/en/agent-teams.md and https://code.claude.com/docs/en/costs.md
-13. **Prep the shards before starting terminal workers.** Split the work into parallel worker shards before any `draft --start`, each shard held to its own `Files:` paths, disjoint from every other shard's. Choose the variant of each by its purpose, from what p4-phi states: Billing, the worker profile `p4-workers` bills a Claude Console account whose credit covers `claude -p` but not interactive Claude Code; Purpose, `-p` is meant for headless work such as landing changes, tests and checks; What you lose, under `-p` no teammates spawn, so an agent team, `ExitPlanMode` or a tab a person steers needs an interactive session. So `print`, `print api` or `print max` for headless landing, test and check work, `interactive` for work a person steers or approves, `team` for a step that rule 12 sends to a team. Size the count of each variant by the independent pieces with disjoint files and by the free slots of each pool, `worker_slots` of `phi.json`, `{"api": 4, "max": 2}` by default, where `print` takes an API slot and `interactive` and `team` take a Max slot. Say the split as one line before starting any, the variant and count per variant with the purpose that picked each, such as `split: 3 print (landing the parser, the writer and their tests), 1 team (review of the format from three sides)`; then write one draft per shard whose task file holds its `Runner:` line and its `Files:` line. A draft with no `Runner:` line falls back to a keyword guess, which `draft --start` labels as the fallback.
+## Model and effort
 
-## Where p4-phi already does it
+Every role's level is set where its vehicle takes it, by "What each vehicle can do", and nothing is left to inherit but an orchestrator's and a fork's.
 
-- Each role's model and effort is in its agent's file.
-- A start p4-phi drafts names its model and effort in one line, `Model and effort: <model> at <effort> effort`, and `phi.child_levels` in `.claude/p4/p4.json` sets another for a kind of step; a brief's own `Model and effort:` line wins over its kind's.
-- Where `phi.goal_review` is on, a worker's own goal asks for the round of rule 11 on its own change, so a session that changes files has it read without being told.
-- No setting is needed for any of it: the agents' files and the drafted starts carry the table.
+| Role | Subagent | A session start | Rests on |
+|---|---|---|---|
+| writer | `p4-phi:writer` / opus / medium | `claude-opus-5-5` at `medium` | choosing-a-model.md: Claude Opus 5.5 for "Complex agentic coding and enterprise work", and "On Claude Opus 5.5 and Claude Haiku 5.5, the default is `medium`; start there" |
+| integrator, fixer | `p4-phi:integrator` / sonnet / high | `claude-sonnet-5-5` at `high` | choosing-a-model.md: Claude Sonnet 5.5 for "Speed and capability for everyday coding, agent, and enterprise workloads", where "On Claude Fable 5.2, Claude Fable 5.1, Claude Opus 5, and Claude Sonnet 5.5, start with the default", which models/overview gives as `high` |
+| cross-check, judge, grader, truth check | `p4-phi:check` / sonnet / high, or the bundled skill `code-review` without `--fix` for a code change | `claude-sonnet-5-5` at `high` | choosing-a-model.md: Claude Sonnet 5.5 for "data analysis" and "agentic tool use", at its default |
+| evidence finder | `p4-phi:finder` / haiku / medium | none: a finder is a subagent | choosing-a-model.md: Claude Haiku 5.5 for "The lowest latency and price", "high-volume intelligent processing" and "subagent tasks", at its default `medium` |
+| readers | a read-only subagent with `model` sonnet and `effort` high, or a teammate on Sonnet | a team's lead, `--model sonnet --effort high` | choosing-a-model.md: Claude Sonnet 5.5 at its default; costs.md adds "Use Sonnet for teammates." |
+| planner | none: a planner is a session | `claude-fable-5-2` at `high`, by the line `Effort: high` in its brief, since the kind `plan` gives its starter's own effort | choosing-a-model.md: Claude Fable 5.2 for "The highest available capability", "multistep deep research, analysis carried through to a finished document", at its default, which models/overview gives as `high` |
+| orchestrator, fork, a run of the day-to-day agent | the session's model | no `model` and no `effort` | models/overview: "If you're unsure which model to use, start with Claude Opus 5.5 for most workloads."; choosing-a-model.md: "an orchestrator that delegates bulk work to lower-cost workers" |
+
+| When | Then | Rests on |
+|---|---|---|
+| a role's check fails at its level | the same role again at a higher effort, before another model | choosing-a-model.md: "Tuning effort is often a better lever than switching models." |
+| Opus at `xhigh` or `max` still falls short on demanding reasoning or long-horizon agentic work | Claude Fable 5.2 | choosing-a-model.md: "If your evals at `xhigh` or `max` effort still fall short on demanding reasoning or long-horizon agentic work, move to Claude Fable 5.2." |
+| work fans out to workers | the workers on the roles above, below the orchestrator's model | choosing-a-model.md, "Combine models": "so that most tokens are billed at the lower rate" |
+
+A terminal worker starts on the integrator's level unless its brief carries `Model:` and `Effort:` lines, so a draft for any other role carries its role's level on them; a desktop start takes its kind's level, `plans.child_level`, where a brief's own lines win too.
+p4-phi starts no session above its starter's effort, a limit of the app that no page states.
+
+## The brief
+
+The brief is the agent's only context: sub-agents.md, "It doesn't see your conversation history, the skills you've already invoked, or the files Claude has already read."
+
+| A brief carries | Rests on |
+|---|---|
+| the objective, the files and pages to read, and what done looks like as a check the agent runs, which comes back pass or fail | best-practices.md: "Give Claude something it can run that comes back pass or fail." |
+| the output form: a short summary, a file's path with a summary for a long result, a `schema` where code reads the result | best-practices.md: "Ask for short summaries back"; workflows.md: "If you pass a `schema` on an `agent()` call, that subagent returns JSON matching the shape instead of prose." |
+| the paths it may write, disjoint from every other writer's, as a `Files:` line for a session; a reader writes nothing | agent-teams.md: "Break the work so each teammate owns a different set of files."; a session's start is refused where its `Files:` overlap a running session's: `starts.files_of` |
+| each house rule the agent must keep, restated | sub-agents.md: "restate it in the prompt you give Claude when delegating" |
+| for a subagent, the memory it needs, since it loads the CLAUDE.md files and no auto memory | sub-agents.md: "the main conversation's auto memory isn't loaded" |
+| for a terminal worker, the one checkout with no worktree and no branch, commits only by `phi.py commit` naming each path, no push, and the report file it ends on | `coworker.worker`, `phi.py commit` |
+| for an agent in a git worktree, the lines `phi.py shared` prints | `phi.py shared` |
+
+A session started by `mcp__ccd_session__start_session` loads its CLAUDE.md and its memory index itself, so its brief names only the skills, plans and files of its task.
+
+## The loop's bound
+
+| Loop | Its bound | Rests on |
+|---|---|---|
+| the read of what an agent wrote | as "The one read" | |
+| a plan's rounds | as the skill `plan-planner` gives them in `planner.md`, "Reading in rounds" | |
+| workflows | one stage a run where its result is read before the next: the next is launched after, never queued ahead | workflows.md: "For sign-off between stages, run each stage as its own workflow" |
+| a subagent | `maxTurns` in its file, after which its output is partial and it is continued | sub-agents.md: "When a subagent stops at its `maxTurns` limit, Claude Code marks the returned output as partial, and Claude can resume the subagent to continue its work." |
+| a terminal worker | its goal, the line `Done looks like:` of its brief, and its report file | `plans.DONE_LINE` |
+
+## The one read
+
+| Step | Who | Rests on |
+|---|---|---|
+| what an agent wrote is read once before it counts | a reader that has not seen the writing: `p4-phi:check`, or the bundled skill `code-review` without `--fix` for a code change; where p4-phi is not installed, a read-only subagent | best-practices.md: "A fresh reviewer does help, because it hasn't seen your reasoning" |
+| the findings | to the agent that wrote it, by `SendMessage` with its id, which continues it with its context | sub-agents.md: "Resumed subagents retain their full conversation history" |
+| each finding | mended, or answered with the reason it is no fault | best-practices.md: "If you fix every finding, you end up with extra abstraction layers and tests for cases that can't happen." |
+| after a mend | one second read, and no third | best-practices.md: "A reviewer that's asked to find problems will always find *something*." |
+| the round | run by the session that started the agent | sub-agents.md takes `ScheduleWakeup` from every subagent |
+| a reader that returned a partial read | the same reader, told by `SendMessage` with its id to go on | sub-agents.md, as "The loop's bound" quotes it |
+
+## The spend
+
+| Vehicle | Its spend is read from | Rests on |
+|---|---|---|
+| subagent | its completion notice, and `/usage`, whose breakdown attributes usage to subagents | costs.md: "recent usage attributed to skills, subagents, plugins, and individual MCP servers" |
+| workflow | `/workflows`, after a small slice is run first where the run is large | workflows.md: "The `/workflows` view shows each agent's token usage as the run progresses" |
+| agent team | what `phi.py spend` prints for the lead, since a teammate's finish notice holds no token count; each teammate shut down once its work is done | costs.md: "Each active teammate continues consuming tokens until it exits or the session ends." |
+| offscreen `claude -p` | the `total_cost_usd` of its result, which `phi.py spend` reads | headless.md: "the response payload includes `total_cost_usd`" |
+
+After a run the report names the agents launched and finished, their spend, and what the next phase will cost before it starts.
+
+## Pages
+
+| Page | Read for |
+|---|---|
+| https://code.claude.com/docs/en/sub-agents.md | when a subagent helps, its context, its tools, its model order, its limits |
+| https://code.claude.com/docs/en/agent-teams.md | when a team fits, its size, its interactive session, its limits |
+| https://code.claude.com/docs/en/headless.md | what `claude -p` runs and reports |
+| https://code.claude.com/docs/en/workflows.md | when a workflow fits, its opt-in, its size guideline, its cost |
+| https://code.claude.com/docs/en/costs.md | usage per subagent, a team's cost |
+| https://code.claude.com/docs/en/best-practices.md | what subagents cost, a reviewer, checks a run can pass |
+| https://platform.claude.com/docs/en/models/overview | each model's id, price and default effort |
+| https://platform.claude.com/docs/en/about-claude/models/choosing-a-model | which model for which work, effort before a model switch, an orchestrator with lower-cost workers |
+
+## Not measured
+
+- A teammate on a model other than its lead's: agent-teams.md says a teammate on the lead's model inherits its effort, and its page for another model was not read. See more: https://code.claude.com/docs/en/agent-teams.md
+- A session's effort held to its starter's: no page states it, and p4-temportal's `hooks/claude_code_limits.json` logs it.

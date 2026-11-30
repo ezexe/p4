@@ -9,10 +9,10 @@ ezexe approved the plan
 the plan is a top plan of briefs?
 ├─ yes → "Two levels", below
 └─ no
-     a Terminal panel is there?
-     ├─ yes → phi.py coworkers "<plan>" --checkout "<checkout>" --land
+     the runs' vehicle: the skill sub-agentic, "A plan's delegations"
+     ├─ workers → phi.py coworkers "<plan>" --checkout "<checkout>" --land
      │        prints, for each run whose dependencies are met and that has a slot, a node with its start file, brief
-     │        and report, and the terminal call that starts its worker in bypassPermissions;
+     │        and report, and the terminal call that starts its worker;
      │        a run with no slot is printed as waiting for one
      │        → start each → phi.py coworkers --wait --report <each report>, which returns at the first of:
      │             ├─ done: a report is there → write its sections' Evidence into the plan from it
@@ -20,15 +20,15 @@ the plan is a top plan of briefs?
      │             └─ long: no report is there after an hour → look at the terminal tab
      │        → --land again: it starts what that frees, names each run that reported and holds no Evidence, and
      │          once every section holds Evidence prints the `plan close` line → the merge row → Close, in SKILL.md
-     └─ no  → one p4-phi:integrator subagent a run, on sonnet at high, in parallel where runs share no file
+     └─ subagents → each run's sections as its brief, and each section's Evidence written from its result as from a report
 ```
 
 | To | Do |
 |---|---|
 | start a run again whose worker reported and its section holds no Evidence | `--land --rerun <N>` |
 | continue a worker that ended with no report | its `resume-<name>` file, by the line `--land` printed for it, in a Terminal tab |
-| start `-p` workers where every terminal tab is held | `--land --background` |
-| have the planner that wrote a section plan build it | `--land --planner <name>`: it builds where `build_in_planner` is on, the Max plan is not low and a Max slot is free, else `-p` workers do |
+| start the offscreen workers as background processes where every terminal tab is held | `--land --background` |
+| have the planner that wrote a section plan build it | `--land --planner <name>`, which starts what the skill sub-agentic gives under "What p4-phi starts" |
 | print an approved plan's starts and write their nodes from the folder you are in | `phi.py sections "<plan>"`, the same as `coworkers --land` with the checkout left out |
 
 ## Cutting a plan into sections
@@ -44,7 +44,7 @@ Each section is the brief of one worker, so the cutting is decided while the pla
 | the README, each `SKILL.md`, `plugin.json` and the version | one closing section that depends on every section that changes code |
 | runs | sections that share a file are one run, landed in the plan's order; every other section is a run of its own |
 | waves | a run with no open `Depends on:` starts at once, the rest follow in waves |
-| the `Distribution` | each wave's runs, each run's sections, files and runner with its model and effort, and the groups the readers read them by |
+| the `Distribution` | each wave's runs, each run's sections, files and runner with its model and effort as the skill sub-agentic picks them, and the groups the readers read them by |
 | the merge row, last | the session that started the planner reads each run's commits, raises the version, runs the test files of the paths the runs touched once on the merged commit, and the whole test folder only where no workflow runs it after a push, then closes the plan by Close in `SKILL.md` |
 
 A plan's measured run starts a worker of each interactive kind live: at least one interactive worker through to its first turn, and a planner through to `ExitPlanMode`, in a checkout ezexe trusted; an interactive route that never ran is reported as unverified.
@@ -53,17 +53,15 @@ A plan's measured run starts a worker of each interactive kind live: at least on
 
 | A worker | |
 |---|---|
-| its brief | the plan file by its full path, its sections by number, their `Files:` line and their `Checks:` command as what done looks like |
-| its goal | the first prompt of its start file |
-| where | the one checkout, no worktree and no branch, held to its `Files:` paths |
-| commits | only by `phi.py commit`, naming the paths, one commit a section |
+| its brief, checkout and commits | the skill sub-agentic, "The brief", the row for a terminal worker |
+| its sections | each by number, with their `Files:` line and their `Checks:` command as what done looks like, one commit a section |
 | a fence that does not fit the tree | it stops and reports, writing no approach of its own |
 | the plan file | never edited: its report holds the lines each fence landed at and each check's output |
-| pushes, merges, versions | none |
+| versions | none |
 | done | one report file, which `phi.py coworkers --wait --report <file>` waits for and no message carries |
 
 The session that holds the plan writes each section's Evidence from the report; a section that holds its Evidence is landed and left out of the next `--land`.
-An integrator subagent keeps the same rules, and the session that started it mends a fence it reports as not fitting and sends the mend by `SendMessage`.
+A subagent that lands a run keeps the same rules, and the session that started it mends a fence it reports as not fitting and sends the mend by `SendMessage`.
 
 ## Two levels
 
@@ -71,7 +69,7 @@ An integrator subagent keeps the same rules, and the session that started it men
 the orchestrator writes a top plan: each section a brief of an objective, `Files:`, `Depends on:` and a done-when line,
 and no intents, research, fences or Evidence of its own
 → phi.py coworkers "<top plan>" --checkout "<checkout>" --plan-sections
-     one interactive team planner for each brief whose `Depends on:` hold no open plan, on the free Max slots;
+     a planner for each brief whose `Depends on:` hold no open plan, as the skill sub-agentic's "What p4-phi starts" gives;
      each sees its own brief alone and writes it as a whole plan by planner.md, ending at ExitPlanMode
 → phi.py coworkers --wait --report <reports> → --plan-sections again to start what that frees
 → every planner reported → phi.py coworkers "<top plan>" --checkout "<checkout>" --collect
@@ -85,7 +83,7 @@ and no intents, research, fences or Evidence of its own
 
 ### A planner that builds
 
-A planner that `--land --planner` chose builds its sections in the one checkout with no worktree, commits only by `phi.py commit`, one commit a section, pushes, merges and raises no version, writes each section's Evidence into its plan as the one line `planner.md`, "What a section holds", shapes, and once every check passes writes `report-<name>-built.md` and ends its turn.
+A planner that `--land --planner` chose builds its sections as a terminal worker of the skill sub-agentic's "The brief", one commit a section, raises no version, writes each section's Evidence into its plan as the one line `planner.md`, "What a section holds", shapes, and once every check passes writes `report-<name>-built.md` and ends its turn.
 
 ## Who decides
 

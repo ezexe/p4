@@ -6,29 +6,27 @@ For a planner, the readers of its plan and the one session that writes a plan wh
 
 ```
 phi.py draft "<the words>", then phi.py draft --start <draft id>
-     the mode, first that is set: the session's workerMode, phi.json's worker_mode, the brief's `Runner:` line,
-     else by the brief's words: interactive where it asks for an agent team, where it says its session starts in
-     plan mode and that ezexe approves or names ExitPlanMode, or where it says ezexe steers or watches it or names an interactive tab or session; else print
-├─ print → a headless planner: `claude -p` in bypassPermissions; its prompt names the plan file
+     the run it starts: the skill sub-agentic, "The vehicle"
+├─ print → a headless planner, as the skill sub-agentic's "What p4-phi starts" gives; its prompt names the plan file
 │          `.claude/p4/temportal/plan-planner/<name>.md` of the starter's store
-│          → write → read in rounds with three subagents → report → end; no ExitPlanMode
-└─ interactive → an interactive planner: a Terminal tab in plan mode with the team variable set
-           → write in plan mode → read in rounds with three teammates → report → ExitPlanMode
+│          → write → read in rounds → report → end; no ExitPlanMode
+└─ interactive → an interactive planner in plan mode, as the skill sub-agentic's "What p4-phi starts" gives
+           → write in plan mode → read in rounds → report → ExitPlanMode
 ```
 
 | Both planners | |
 |---|---|
-| model and effort | the kind `plan`'s: Fable at the starter's own effort, with the brief's own `Model:` and `Effort:` lines laid over it |
+| model and effort | the skill sub-agentic, "Model and effort", the row `planner` |
 | settings file in its node | p4-phi off; p4-temportal and p4-skillex on, so this skill is in the session; `plansDirectory` naming the starter store's `plan-planner/`; `claudeMdExcludes` listing each `CLAUDE.local.md` above the checkout that imports the store |
 | its prompt | one line with no quote and no shell character, naming the plan's title, the plan file for a headless planner, and the brief file |
 | what it edits | the plan file and its report, nothing else, until ezexe approves the plan |
-| what it starts | no worker: once ezexe approves the plan, the session that started it lands it, or an interactive planner builds it where `--land --planner` chose it, as `orchestrator.md` says |
+| what it starts | no worker: once ezexe approves the plan, the session that started it lands it, or its planner builds it, as `orchestrator.md` says |
 
 ## Writing the plan
 
-- Each section is researched before it is written: the checkout, and the upstream pages read live on the web by a research agent, and where the two speak of one thing the upstream page wins and the section gains a fence that brings the checkout's doc in step.
+- Each section is researched before it is written: the checkout, and the upstream pages read live on the web, and where the two speak of one thing the upstream page wins and the section gains a fence that brings the checkout's doc in step.
 - A doc a fence writes says only what is this code's own and links the upstream page as `See more: <url>`.
-- Research only reads: a search or a read across files goes to a read-only subagent, and the planner is the one writer of the plan file.
+- Research only reads, by the vehicle the skill sub-agentic gives under "A plan's delegations", and the planner is the one writer of the plan file.
 - A check is a command its worker runs as written: the interpreter by its full path, the folder it is run from and the test files; the planner runs that interpreter once to see it holds the test runner.
 - A check tests what code does, never what a sentence says: a section that only edits prose names no test.
 - A section puts no choice to ezexe: where the writer wants to, it goes back to the upstream sources and writes the documented approach, naming the others in its Derivation; a choice reaches ezexe only where no source settles it, with each source searched and what it said.
@@ -47,7 +45,7 @@ phi.py draft "<the words>", then phi.py draft --start <draft id>
 | `**Files:**` | the paths it writes, or `none` | `sections.py`, `starts.files_of` |
 | `**Depends on:**` | the section numbers that land before it, or `none` | `sections.py`, `DEPENDS` |
 | `**Checks:**` | the commands that prove it | `sections.py`, `CHECKS` |
-| `**Runner:**` | `print api`, `print max`, `print`, `interactive` or `team`, with `Model:` and `Effort:` lines where it needs others | `sections.py`, `RUNNERS` |
+| `**Runner:**` | `print api`, `print max`, `print`, `interactive` or `team`, with `Model:` and `Effort:` lines, each as the skill sub-agentic picks it | `sections.py`, `RUNNERS` |
 | `**Evidence:**` | written once landed, as one line under the section's heading: the commit sha, the lines landed as `<path:line>` or as `[path:N-M](../../../../path:N-M)` links, and each check's result | `sections.py`, `EVIDENCE`; `planclose.py`, `SHA` |
 
 A fence, a comment and a sentence state as fact only what an Observed line holds, and one that rests on an Assumed line says so.
@@ -88,11 +86,9 @@ phi.py coworkers "<plan>" --checkout "<checkout>"      only prints each group: i
 phi.py sections "<plan>" --lint                        what the readers flag, run before each round
 each group earns a team?
 ├─ no: the plan's one group holds fewer than five fences and names no check
-│    └─ one p4-phi:check reads it, the planner mends, one more reads the mends, and no read follows
+│    └─ its read: the skill sub-agentic, "A plan's delegations"; the planner mends each held finding
 └─ yes
-     the planner is headless?
-     ├─ yes → three read-only subagents fences, sources and checks, each on Sonnet at high
-     └─ no  → three teammates fences, sources and checks, each on Sonnet, that only read
+     its readers by the lenses below: the skill sub-agentic, "A plan's delegations"
      round 1: each group whole with the plan's Context
      a later round: only what the last mends changed and what those changes touch
      the group's held findings this round?
@@ -109,10 +105,10 @@ each group earns a team?
 | the planner mends | each held finding, in the plan, or answers it there with why it is no fault |
 | an assumption a round touched | shown: moved to Observed with its source; shown wrong: corrected with every fence on it; not shown: stays under Assumed |
 | a finding on another group's section | listed on a line that opens `Other` with that section's number, mended as any, read in that group's next round |
-| a live page a Documented line names | the teammate `sources` sends the planner the page and the words; one `web-fetch` subagent of the planner reads them and the planner hands the answers back before the challenge |
+| a live page a Documented line names | the reader `sources` sends the planner the page and the words; the planner reads them, as the skill sub-agentic gives a live page's read under "A plan's delegations", and hands the answers back before the challenge |
 | a teammate an API error stopped | one message to carry on from where it stopped; no count of teams is lowered for it |
-| a teammate that ended | where its name is gone from `ListAgents` or a request brought no list, one `p4-phi:check` reads that group's mends as its last round |
-| a reader that returned a partial read | the same agent is told by `SendMessage` with its id to go on from where it stopped |
+| a teammate that ended | its name is gone from `ListAgents` or a request brought no list: the skill sub-agentic, "A plan's delegations", reads that group's mends as its last round |
+| a reader that returned a partial read | the skill sub-agentic, "The one read" |
 | idle notices | none asked for: a planner's turn ends with a round's result, a mend or a question for ezexe |
 | the spend | `phi.py spend` prints what the planner and each agent under it spent, once the loop has ended |
 | the approval | until ezexe approves the whole plan, no session that writes starts and no file but the plan is edited |
@@ -136,7 +132,7 @@ Round N. The plan's section Loop log now holds the round before, with each findi
 
 ## One reader
 
-Where no planner can be drafted, the session writes the plan itself, one reader that has not seen the writing reads it whole, `p4-phi:check` where p4-phi is installed, the session mends, and one more such reader reads the mends, with no read after it, as rule 11 of the skill `sub-agentic` has it.
+Where no planner can be drafted, the session writes the plan itself and has it read whole as the skill `sub-agentic` says under "The one read".
 The plan's `Read:` line then says why no planner was drafted.
 A brief that asks for rounds until one is clean does not lengthen this read, and the report says those rounds were not run.
 
@@ -152,5 +148,4 @@ A session whose plan mode ended with no approval, as when its mode was changed f
 
 ## Not measured
 
-- A teammate on a model other than the lead's: agent-teams.md says a teammate on the lead's model inherits its effort, and nothing was read for another model. See more: https://code.claude.com/docs/en/agent-teams.md
 - A teammate was seen once with no tool that fetches a page; no code of p4 shows it.

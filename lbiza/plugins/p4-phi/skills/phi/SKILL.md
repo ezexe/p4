@@ -105,7 +105,7 @@ See more: https://code.claude.com/docs/en/hooks.md
 Every start p4-phi drafts passes `use_worktree: false`, so each session it starts works in its starter's checkout, on the branch checked out there, and makes no worktree and no branch.
 A start that passes `use_worktree: true` is asked about once, since a worktree's branch is merged only when ezexe says so.
 A draft that has a parent is a worker's, and `draft --start <draft id>` gives it a node, writes its brief, settings and start file there, and prints the `mcp__terminal__open_terminal_tab` call that shows its tab, the `mcp__terminal__run_in_terminal` call that starts it there and the `coworkers --wait --report` line that waits for its report file. It routes on the brief with the `--task` file in it, knows a planner by a planning verb anywhere in its title or task, starts the worker in the mode its `Runner:` line names and on the `Model:` and `Effort:` lines of the draft or the task, and a second start of a draft whose worker is through starts `<name>-2` with the new task, while one that still runs is refused; a draft with no parent is an orchestrator's, a desktop session that stays under the session that started it.
-Before starting workers, prep the work across parallel shards, as rule 13 of the skill `sub-agentic` says: pick the variants (print, interactive, team) by the purpose of each piece, size the count of each by the independent pieces whose `Files:` paths are disjoint and by the free slots of `worker_slots` (`{"api": 4, "max": 2}` by default), say the split as one line first, such as `split: 3 print (landing and tests), 1 team (review from three sides)`, then write one draft per shard with its `Runner:` and `Files:` lines.
+Before starting workers, split the work into shards as the skill `sub-agentic` says under "The vehicle" and "The count", say the split as its shape line, then write one draft per shard with its `Runner:` and `Files:` lines.
 The work is divided by the paths each session holds: a session that writes is given its paths by the `Files:` line of its brief, `phi.py shard` prints them and claims more, and its brief says it changes only those paths and commits only by `phi.py commit`.
 A start is refused where its paths overlap those of a running session that is not above the starter, and where a brief that writes names none; the refusal names the session that holds the path, and the starter narrows the line or starts the session once that one has ended.
 `phi.py shard` refuses a path a running session holds and a path outside its starter's paths.
@@ -123,7 +123,7 @@ See more: https://code.claude.com/docs/en/agent-teams.md
 
 ## A team in a terminal session
 
-An agent team is for one question read, reviewed or argued from several sides at once, and the skill `sub-agentic`, rule 12, says when one `p4-phi:check` stays the reader.
+When a question goes to an agent team and when one reader stays with it is the skill `sub-agentic`'s, under "The vehicle".
 Work that writes files in parallel stays with workers, each held to the paths of its `Files:` line, since a team's teammates share their lead's folder and no path is held between them.
 See more: https://code.claude.com/docs/en/agent-teams.md
 A team runs in the terminal `claude` command and never in the desktop app, so a desktop session starts a terminal session to lead one, hands it the task on its start and gets the answer back by message; a worker is such a terminal session already, and a planner leads its own readers.
@@ -145,7 +145,7 @@ The session then types one line with `mcp__terminal__run_in_terminal`, with `tit
 It says the question, the side each teammate takes, that each teammate runs on Sonnet and only reads, and that the result goes back with `SendMessage` to the session named by the starting session's own title, written out in the task.
 A teammate starts no `p4-phi:finder` and no `p4-phi:check`: both files set `background: true`, and Claude Code answers a teammate that spawns such a subagent with an error.
 A session whose own folder is a git worktree starts no lead, and sends the question to the session that started it.
-The count of teammates follows rule 2 of the skill `sub-agentic`.
+The count of teammates follows the skill `sub-agentic`, "The count".
 The `cwd` of a lead that runs p4's plugins is never a worktree folder: a terminal session takes the folder it starts in as its project, so p4's hooks would set up a second store inside the worktree.
 The lead answers to `<name>`, which `--name` gives it, and shows in `ListAgents` under it: the session sends it any further word with `SendMessage` to that name, and the answer arrives as a message from that name.
 See more: https://code.claude.com/docs/en/cross-session-messaging.md

@@ -143,9 +143,6 @@ class SubAgentic(unittest.TestCase):
                 self.assertEqual(levels[kind], {"model": FAMILY[model], "effort": effort}, kind)
                 self.assertIn(f"`{FAMILY[model]}` at `{effort}`", rows[role][1], role)
 
-    def test_the_planner_row_names_a_terminal_worker_in_plan_mode(self):
-        self.assertIn("terminal worker in plan mode", table()["planner"][1])
-
     def test_lib_first_is_a_skill_that_each_code_writing_agent_of_p4_phi_preloads(self):
         for name in ("writer", "integrator"):
             self.assertRegex(head(PHI / "agents" / f"{name}.md"), r"(?m)^skills:\n  - p4-skillex:lib-first$", name)

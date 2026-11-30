@@ -99,8 +99,8 @@ A plan revived in a worktree leaves its sorted copy in the main checkout's store
 | Step | Who | What |
 |---|---|---|
 | 1 | the session that holds the plan | every section with a `Files:` line holds an `Evidence:` line that names a commit |
-| 2 | that session | the audit: the skill `code-review` on the merged range, and one `p4-phi:check` that has not seen the conversation |
-| 3 | `-p` workers | each fix the audit confirms, one commit each, with its check run, as `orchestrator.md` lands a section |
+| 2 | that session | the audit of the merged range, by the readers the skill sub-agentic gives under "A plan's delegations" |
+| 3 | the vehicle the skill sub-agentic gives under "A plan's delegations" | each fix the audit confirms, one commit each, with its check run, as `orchestrator.md` lands a section |
 | 4 | that session | a finding that is no fault is answered in the plan with its reason |
 | 5 | that session | the record, under `## Audit`, as the block below |
 | 6 | that session | `phi.py plan close`, on the branch whose HEAD holds every Evidence and fix commit, before the PR is squash-merged, since a squash puts new shas on main and a `fixed` sha would then be no ancestor of HEAD |

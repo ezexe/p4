@@ -571,7 +571,7 @@ TEAM_NOT = re.compile(r"^\W*(?:build|draft|develop|generat|convert|extract|docum
 
 # --- the model and effort a worker is started with ---------------------------------------------------------
 #
-# The skill sub-agentic, rule 5: "Set model and effort on every agent by its role; nothing inherits by default." Each
+# The skill sub-agentic, "Model and effort": every role's level is set where its vehicle takes it. Each
 # kind of step is a role of that skill's table: static or mechanical work lands what is written, its integrator, on
 # Sonnet at high; a build or a design writes what the tree does not hold yet, its writer, on Opus at medium; a
 # review re-reads another's work, its cross-check, on Sonnet at high; a plan is its planner's, on Fable at the

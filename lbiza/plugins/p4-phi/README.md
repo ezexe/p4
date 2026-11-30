@@ -250,7 +250,7 @@ These are the defaults:
 | `top`: a brief that says its session is an orchestrator under the session that started it | orchestrator | the parent session's own | the parent session's own |
 
 Each model starts at the effort `choosing-a-model.md` gives it by default: "On Claude Opus 5.5 and Claude Haiku 5.5, the default is `medium`", and `high` on Sonnet 5.5 and Fable 5.2.
-`optimizing-for-cost-and-intelligence.md` adds that `low` pays only where failures are re-run at a higher effort, which needs a checkable outcome such as tests, and that an orchestrator with cheaper workers pays only where the work fans out; the skill `sub-agentic`, rule 5, says how the levels follow.
+The skill `sub-agentic`, "Model and effort", says how the levels follow, each row from `choosing-a-model.md` or the models overview.
 A terminal planner, started by `draft --start` or by `coworkers --plan-sections`, starts on the kind `plan`: `coworker.planner_level` gives it `--model claude-fable-5-2` and no `--effort`, so it runs at its starter's own effort, and a `Model:` or `Effort:` line of its brief wins over either.
 A terminal worker that lands, and the lead of a team, start on the kind `static`, `coworker.level`.
 
@@ -273,7 +273,7 @@ p4-phi has no setting for a subagent's model or effort, since Claude Code sets b
 
 What a subagent wrote is read once before it counts, by `p4-phi:check` or, for a code change, by the skill `code-review` without `--fix`, and what the read finds goes back to the same agent with `SendMessage`, which continues it with its context.
 A finding is mended or answered with the reason it is no fault, one second read follows a mend, and there is no third.
-The skill `sub-agentic` holds it as its rule 11.
+The skill `sub-agentic` holds it under "The one read".
 A subagent cannot run the round itself, since `sub-agents.md`, "Available tools", takes `ScheduleWakeup` from every subagent, so the session that started it does.
 A worker's own goal asks for the same round on its own change where `phi.goal_review` is on.
 
@@ -282,7 +282,7 @@ A worker's own goal asks for the same round on its own change where `phi.goal_re
 Agent teams run in the terminal `claude` command and not in the desktop app, so a desktop session that wants one starts a terminal session to lead it, from the app's Terminal panel, and talks to that lead by message.
 The skill's section "A team in a terminal session" gives the start file the session writes, the one line it types and their conditions: the project's root as the folder, the starting session's own permission mode, and two screens that are ezexe's to answer once.
 The start file clears the variables a desktop session's shell hands down, as a terminal worker's start script does, so the lead is a session of its own in p4-phi's records.
-The skill `sub-agentic` holds the team as a role, and its rule 12 says when one `p4-phi:check` stays the reader and that the rounds of a plan's read are a team's.
+The skill `sub-agentic` says under "The vehicle" when a question goes to a team and when one `p4-phi:check` stays the reader, and under "A plan's delegations" who reads a plan's rounds.
 A plan is read by groups of its sections, by the planner's own agent team where `worker_mode` is `interactive`: the planner is a terminal worker that `phi.py draft --start <draft id>` starts in plan mode, for a draft whose brief says its session starts in plan mode, with the team variable set, in the checkout with no worktree, and it forms its three reading teammates in its own session.
 Where `worker_mode` is `print`, the default, the planner is headless: it runs as `claude -p` in `bypassPermissions`, writes the plan into the plan-planner file `draft --start` names, reads it in rounds with three read-only subagents named fences, sources and checks, each on Sonnet at high, since agent teams do not form under `-p`, edits nothing else, calls no `ExitPlanMode`, writes its report and ends, and the starting session puts the plan to ezexe and lands it with `phi.py coworkers "<plan>" --checkout "<checkout>" --land` on approval.
 `--background`, on `draft --start` and on `coworkers --land` and `--plan-sections`, starts each `-p` worker as a detached process, not in a tab, and prints its log's path; a session uses it where every Terminal tab is held and `mcp__terminal__open_terminal_tab` is refused. An interactive worker is never started so: it is named as needing a tab. `coworkers "<plan>" --land --rerun <n>` withdraws the run of section `n` where that run has a report and the plan holds no `Evidence:` for the section, and the next `--land` starts it again.
