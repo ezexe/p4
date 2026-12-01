@@ -1387,7 +1387,7 @@ class WriteDuringARead(unittest.TestCase):
     open, as a reader that takes no lock has for the length of its read. Seen on 2026-11-22: three
     `session.json.<pid>.tmp` beside the records of two sessions, each a whole hook that died at a move made once.
     Measured on Windows 11 with two processes reading one file in a loop and a third writing it: 11455 of 12014 single
-    moves failed, and with the move made again, none of 127. p4conf.write_whole is the kit's one writer, and its move,
+    moves failed, and with the move made again, none of 127. p4conf.replace_text is the writer, and its move,
     p4conf.move_over, the one move."""
 
     def setUp(self):
@@ -1419,8 +1419,7 @@ class WriteDuringARead(unittest.TestCase):
 
     def writers(self):
         """Each writer that moves a temp over a file, as a call that writes {"n": 1} to a path."""
-        return (("p4conf.replace_text", lambda p: p4conf.replace_text(p, '{"n": 1}\n')),
-                ("p4conf.write_whole of bytes", lambda p: p4conf.write_whole(p, b'{"n": 1}\n')))
+        return (("p4conf.replace_text", lambda p: p4conf.replace_text(p, '{"n": 1}\n')),)
 
     def test_a_write_that_meets_a_reader_and_then_succeeds_lands_and_leaves_no_temp(self):
         for k, (name, write) in enumerate(self.writers()):
@@ -1464,7 +1463,7 @@ class WriteDuringARead(unittest.TestCase):
 
     def test_a_temp_an_earlier_write_left_is_removed_at_the_next_write_of_its_file(self):
         """The three temps seen were each `<path>.<pid>.tmp` of a hook that had died hours before. The next write of
-        that file removes a temp older than p4conf.TEMP_OLD_S, by any name the kit's writers gave one. A young one
+        that file removes a temp older than p4conf.TEMP_OLD_S, by any name p4conf's writers gave one. A young one
         is another writer's, under way, and a temp of another file waits for that file's own next write."""
         import time
         path = self.held("session.json")
@@ -1509,7 +1508,7 @@ class WriteDuringARead(unittest.TestCase):
 
 
 class ImportLine(unittest.TestCase):
-    """Fences 4.3 and 4.4 of the store plan: the keeper's import line in the project's CLAUDE.local.md, the record of
+    """Fences 4.3 and 4.4 of the store plan: the keeper's import line in the project's .claude/rules/p4.md, the record of
     what it made, and `unkeep` with its switch, `claude.keep`. A new project's store is made as the keeper's tests make
     it, by a folder and p4conf.load, since these tests check the keeper and not the maker."""
 
@@ -1529,7 +1528,8 @@ class ImportLine(unittest.TestCase):
         binary.start()
         self.addCleanup(binary.stop)
         self.p4 = os.path.join(self.project, ".claude", "p4")
-        self.md = os.path.join(self.project, "CLAUDE.local.md")
+        self.md = os.path.join(self.project, ".claude", "rules", "p4.md")
+        self.old = os.path.join(self.project, "CLAUDE.local.md")
         self.local = os.path.join(self.project, ".claude", "settings.local.json")
         self.start = {"source": "startup", "hook_event_name": "SessionStart"}
 
@@ -1561,16 +1561,17 @@ class ImportLine(unittest.TestCase):
         rec = self.rec()
         self.assertEqual(rec["lines"][self.fwd(self.md)], {"entries": [p4conf.LINE], "hand": [], "gen": p4conf.GEN})
         self.assertEqual(rec["made"], {self.fwd(self.local): {"file": True, "exclude": ".claude/settings.local.json"},
-                                       self.fwd(self.md): {"file": True, "exclude": "CLAUDE.local.md"}})
+                                       self.fwd(self.md): {"file": True, "exclude": ".claude/rules/p4.md"}})
         ex = self.exclude()
-        self.assertEqual((ex.count("CLAUDE.local.md"), ex.count(".claude/settings.local.json")), (1, 1))
+        self.assertEqual((ex.count(".claude/rules/p4.md"), ex.count(".claude/settings.local.json")), (1, 1))
 
     def test_a_claude_local_md_that_was_there_gets_the_line_appended_and_no_exclude_line(self):
+        os.makedirs(os.path.dirname(self.md))
         Path(self.md).write_text("mine", encoding="utf-8")
         self.make()
         self.assertEqual(self.text(self.md), "mine\n" + p4conf.LINE + "\n")
         self.assertEqual(self.rec()["made"][self.fwd(self.md)], {"file": False, "exclude": ""})
-        self.assertNotIn("CLAUDE.local.md", self.exclude(), "a file that was there is not excluded by the keeper")
+        self.assertNotIn(".claude/rules/p4.md", self.exclude(), "a file that was there is not excluded by the keeper")
 
     def test_a_line_taken_out_by_hand_is_not_written_back(self):
         self.make()
@@ -1621,7 +1622,8 @@ class ImportLine(unittest.TestCase):
         self.assertEqual(after["spinnerTipsEnabled"], False)
         self.assertEqual(after["permissions"]["allow"], ["Bash(ls *)"], "the person's rule stays, p4's go")
         self.assertFalse(os.path.exists(self.md), "the file the keeper made and emptied is deleted")
-        self.assertNotIn("CLAUDE.local.md", self.exclude())
+        self.assertNotIn(".claude/rules/p4.md", self.exclude())
+        self.assertFalse(os.path.exists(os.path.dirname(self.md)), "and the rules folder it then left empty")
         self.assertIs(p4conf.load(self.p4, write=False)["claude"]["keep"], False)
 
     def read_json(self, p):
@@ -1633,7 +1635,7 @@ class ImportLine(unittest.TestCase):
         lines = p4conf.unkeep(self.project)
         self.assertFalse(os.path.exists(self.local))
         self.assertFalse(os.path.exists(self.md))
-        self.assertEqual([l for l in self.exclude() if l in ("CLAUDE.local.md", ".claude/settings.local.json")], [])
+        self.assertEqual([l for l in self.exclude() if l in (".claude/rules/p4.md", ".claude/settings.local.json")], [])
         self.assertTrue(any("deleted" in l for l in lines), lines)
         for part in ("files", "made", "lines", "rules", "toolRules", "generalRules", "askRules", "denyRules"):
             self.assertNotIn(part, self.rec(), part)
@@ -1701,11 +1703,11 @@ class ImportLine(unittest.TestCase):
         self.assertEqual(self.text(self.md), p4conf.LINE + "\n")
 
     def test_exclude_local_adds_each_of_the_two_lines_once(self):
-        for line in ("CLAUDE.local.md", ".claude/settings.local.json"):
+        for line in (".claude/rules/p4.md", ".claude/settings.local.json"):
             self.assertTrue(p4conf.exclude_local(self.project, line), line)
             self.assertFalse(p4conf.exclude_local(self.project, line), "once")
         ex = self.exclude()
-        self.assertEqual((ex.count("CLAUDE.local.md"), ex.count(".claude/settings.local.json")), (1, 1))
+        self.assertEqual((ex.count(".claude/rules/p4.md"), ex.count(".claude/settings.local.json")), (1, 1))
 
     def test_unkeep_on_a_record_with_no_made_part_leaves_the_file_and_names_it(self):
         self.make()
@@ -1716,7 +1718,196 @@ class ImportLine(unittest.TestCase):
         self.assertTrue(os.path.exists(self.local) and os.path.exists(self.md), "both files are left")
         self.assertTrue(any(self.fwd(self.local) in l and "left" in l for l in lines), lines)
         self.assertTrue(any(self.fwd(self.md) in l and "left" in l for l in lines), lines)
-        self.assertIn("CLAUDE.local.md", self.exclude(), "an exclude line of a store kept before is left")
+        self.assertIn(".claude/rules/p4.md", self.exclude(), "an exclude line of a store kept before is left")
+
+    def earlier(self, text=None, made=True):
+        """A store as 0.3.104 kept it: the earlier line in CLAUDE.local.md at the base, and its record."""
+        self.make()
+        p4conf.unkeep(self.project)
+        p4conf.set_key(self.p4, "claude.keep", True)
+        Path(self.old).write_text(p4conf.OLD_LINE + "\n" if text is None else text, encoding="utf-8")
+        rec = self.rec()
+        rec["lines"] = {self.fwd(self.old): {"entries": [p4conf.OLD_LINE], "hand": [], "gen": p4conf.GEN}}
+        rec["made"] = {self.fwd(self.old): {"file": made, "exclude": ""}}
+        _write(os.path.join(self.p4, "claude-settings.json"), rec)
+
+    def test_the_earlier_line_leaves_the_base_and_the_file_the_keeper_made_goes(self):
+        self.earlier()
+        p4conf.keep_settings(self.project)
+        self.assertFalse(os.path.exists(self.old), "the keeper made it and it held nothing else")
+        self.assertEqual(self.text(self.md), p4conf.LINE + "\n")
+        self.assertEqual(self.rec()["lines"][self.fwd(self.old)]["hand"], [p4conf.OLD_LINE],
+                         "an earlier copy reads this and writes nothing back")
+
+    def test_a_claude_local_md_with_ezexes_own_text_keeps_it_and_loses_only_the_line(self):
+        self.earlier("mine\n" + p4conf.OLD_LINE + "\n", made=False)
+        p4conf.keep_settings(self.project)
+        self.assertEqual(self.text(self.old), "mine\n")
+        self.assertEqual(self.text(self.md), p4conf.LINE + "\n")
+
+    def test_an_earlier_line_taken_out_by_hand_is_not_written_into_the_rules_file(self):
+        for noted in (True, False):                     # noted by an earlier run, or gone since the keeper wrote it
+            with self.subTest(noted=noted):
+                self.earlier("mine\n", made=False)
+                if noted:
+                    rec = self.rec()
+                    rec["lines"][self.fwd(self.old)] = {"entries": [], "hand": [p4conf.OLD_LINE], "gen": p4conf.GEN}
+                    _write(os.path.join(self.p4, "claude-settings.json"), rec)
+                p4conf.keep_settings(self.project)
+                p4conf.keep_settings(self.project)
+                self.assertFalse(os.path.exists(self.md))
+                self.assertEqual(self.rec()["lines"][self.fwd(self.md)]["hand"], [p4conf.LINE])
+                self.assertEqual(self.text(self.old), "mine\n")
+                shutil.rmtree(os.path.join(self.project, ".claude"))
+                os.remove(self.old)
+
+    def test_a_second_run_after_the_move_writes_the_line_once_and_keeps_it(self):
+        self.earlier()
+        p4conf.keep_settings(self.project)
+        p4conf.keep_settings(self.project)
+        self.assertEqual(self.text(self.md), p4conf.LINE + "\n")
+        self.assertEqual(self.rec()["lines"][self.fwd(self.md)]["entries"], [p4conf.LINE])
+
+    def test_after_the_move_unkeep_and_keep_and_the_switch_off_and_on_each_write_the_line_again(self):
+        """The move leaves the earlier line in the earlier file's "hand", for an earlier copy to read. That entry is
+        the move's own and not ezexe's, so the line is written again."""
+        self.earlier()
+        p4conf.keep_settings(self.project)
+        p4conf.unkeep(self.project)
+        self.assertFalse(os.path.exists(self.md))
+        p4conf.set_key(self.p4, "claude.keep", True)
+        p4conf.keep_settings(self.project)
+        self.assertEqual(self.text(self.md), p4conf.LINE + "\n")
+        p4conf.set_key(self.p4, "claude.importLine", False)
+        p4conf.keep_settings(self.project)
+        p4conf.set_key(self.p4, "claude.importLine", True)
+        p4conf.keep_settings(self.project)
+        self.assertIn(p4conf.LINE, self.text(self.md))
+        self.assertFalse(os.path.exists(self.old))
+
+    def test_an_earlier_line_no_record_names_is_moved_too_and_its_file_is_left(self):
+        """Measured on 2026-11-30: `E:/projects/p4-phi/CLAUDE.local.md` held the line and its store's record had no
+        `lines` part. The line is an earlier keeper's by its text, so it is moved; the record does not say the
+        keeper made the file, so the file is left, here empty."""
+        self.make()
+        p4conf.unkeep(self.project)
+        p4conf.set_key(self.p4, "claude.keep", True)
+        Path(self.old).write_text(p4conf.OLD_LINE + "\n", encoding="utf-8")
+        p4conf.keep_settings(self.project)
+        p4conf.keep_settings(self.project)
+        self.assertEqual(self.text(self.old), "", "one import of the store's text, not two")
+        self.assertEqual(self.text(self.md), p4conf.LINE + "\n")
+        self.assertEqual(self.rec()[p4conf.MOVED], [self.fwd(self.old)])
+
+    def test_a_store_kept_by_keeper_19_moves_the_line_at_its_next_watch(self):
+        self.assertGreaterEqual(p4conf.KEEPER, 20)
+        self.make()
+        p4conf.watch(self.project, self.start)          # settled under this copy's KEEPER
+        os.remove(self.md)
+        Path(self.old).write_text(p4conf.OLD_LINE + "\n", encoding="utf-8")
+        rec = self.rec()
+        rec["lines"] = {self.fwd(self.old): {"entries": [p4conf.OLD_LINE], "hand": [], "gen": 19}}
+        rec["made"].pop(self.fwd(self.md), None)
+        rec["made"][self.fwd(self.old)] = {"file": True, "exclude": ""}
+        _write(os.path.join(self.p4, "claude-settings.json"), rec)
+        p4conf.watch(self.project, self.start)
+        self.assertTrue(os.path.exists(self.old), "nothing the watch compares has changed: the keeper does not run")
+        rec = self.rec()
+        for v in rec["kept"].values():
+            v["keeper"] = 19                            # as the copy of 0.3.104 left it
+        _write(os.path.join(self.p4, "claude-settings.json"), rec)
+        p4conf.watch(self.project, self.start)
+        self.assertFalse(os.path.exists(self.old))
+        self.assertEqual(self.text(self.md), p4conf.LINE + "\n")
+
+    def test_an_earlier_line_ezexe_took_out_and_wrote_back_stays_and_no_second_import_is_written(self):
+        self.earlier("mine\n", made=False)              # the keeper wrote the line, and ezexe has taken it out
+        p4conf.keep_settings(self.project)              # this copy is the first to see it gone
+        self.assertEqual(self.rec()["lines"][self.fwd(self.old)]["hand"], [p4conf.OLD_LINE])
+        Path(self.old).write_text("mine\n" + p4conf.OLD_LINE + "\n", encoding="utf-8")
+        p4conf.keep_settings(self.project)
+        p4conf.keep_settings(self.project)
+        self.assertEqual(self.text(self.old), "mine\n" + p4conf.OLD_LINE + "\n", "a line in the hand list is never taken")
+        self.assertFalse(os.path.exists(self.md), "ezexe's line imports the store's text already")
+        self.assertEqual(self.rec()["lines"][self.fwd(self.md)]["hand"], [p4conf.LINE])
+        p4conf.set_key(self.p4, "claude.importLine", False)
+        p4conf.keep_settings(self.project)
+        self.assertEqual(self.text(self.old), "mine\n" + p4conf.OLD_LINE + "\n", "with the switch off too")
+
+    def test_an_earlier_line_written_back_after_the_move_is_ezexes_and_stays(self):
+        self.earlier()
+        p4conf.keep_settings(self.project)              # the move
+        Path(self.old).write_text(p4conf.OLD_LINE + "\n", encoding="utf-8")
+        p4conf.keep_settings(self.project)
+        self.assertEqual(self.text(self.old), p4conf.OLD_LINE + "\n")
+        self.assertEqual(self.text(self.md), p4conf.LINE + "\n", "the keeper's own line, written at the move, is kept")
+        p4conf.unkeep(self.project)
+        p4conf.set_key(self.p4, "claude.keep", True)
+        p4conf.keep_settings(self.project)
+        self.assertEqual(self.text(self.old), p4conf.OLD_LINE + "\n")
+        self.assertFalse(os.path.exists(self.md), "ezexe's line imports the text: the keeper writes no second import")
+
+    def test_a_config_change_moves_nothing_and_notes_a_line_gone_by_hand(self):
+        self.earlier()
+        p4conf.keep_settings(self.project, owned_only=True)
+        self.assertEqual(self.text(self.old), p4conf.OLD_LINE + "\n", "a ConfigChange moves nothing")
+        self.assertFalse(os.path.exists(self.md), "and writes nothing")
+        os.remove(self.old)                             # ezexe takes the file out
+        p4conf.keep_settings(self.project, owned_only=True)
+        rec = self.rec()
+        self.assertEqual(rec["lines"][self.fwd(self.old)]["hand"], [p4conf.OLD_LINE])
+        self.assertEqual(rec["lines"][self.fwd(self.md)]["hand"], [p4conf.LINE], "noted, and never written")
+        p4conf.keep_settings(self.project)
+        self.assertFalse(os.path.exists(self.md))
+
+    def test_the_exclude_line_goes_with_the_file_the_keeper_made(self):
+        self.earlier()
+        self.assertTrue(p4conf.exclude_local(self.project, "CLAUDE.local.md"))
+        rec = self.rec()
+        rec["made"][self.fwd(self.old)] = {"file": True, "exclude": "CLAUDE.local.md"}
+        _write(os.path.join(self.p4, "claude-settings.json"), rec)
+        self.assertIn("CLAUDE.local.md", self.exclude())
+        p4conf.keep_settings(self.project)
+        self.assertFalse(os.path.exists(self.old))
+        self.assertNotIn("CLAUDE.local.md", self.exclude())
+
+    def test_an_earlier_file_that_cannot_be_read_or_written_is_left_and_moved_at_a_later_run(self):
+        from unittest import mock
+        self.earlier(made=False)
+        other = (p4conf.OLD_LINE + "\n").encode("utf-16")
+        Path(self.old).write_bytes(other)               # no UTF-8: the keeper cannot read it
+        p4conf.keep_settings(self.project)
+        self.assertEqual(Path(self.old).read_bytes(), other)
+        self.assertEqual(self.text(self.md), p4conf.LINE + "\n", "the new line is written all the same")
+        Path(self.old).write_text("mine\n" + p4conf.OLD_LINE + "\n", encoding="utf-8")
+        real = p4conf._write_text
+
+        def write(p, text):
+            if os.path.abspath(p) == os.path.abspath(self.old):
+                raise PermissionError(13, "denied", p)
+            return real(p, text)
+
+        with mock.patch.object(p4conf, "_write_text", write):
+            p4conf.keep_settings(self.project)
+        self.assertEqual(self.text(self.old), "mine\n" + p4conf.OLD_LINE + "\n", "a write that fails leaves it")
+        self.assertNotIn(p4conf.MOVED, self.rec())
+        p4conf.keep_settings(self.project)
+        self.assertEqual(self.text(self.old), "mine\n", "and the next run moves it")
+
+    def test_with_the_switch_off_an_earlier_line_no_record_names_is_taken_out_and_none_is_written(self):
+        """`importLine` false asks for no import line of the keeper's, and the earlier line is the keeper's by its
+        text: it goes, and nothing then imports the store's text."""
+        self.make()
+        p4conf.unkeep(self.project)
+        p4conf.set_key(self.p4, "claude.keep", True)
+        p4conf.set_key(self.p4, "claude.importLine", False)
+        Path(self.old).write_text("mine\n" + p4conf.OLD_LINE + "\n", encoding="utf-8")
+        p4conf.keep_settings(self.project)
+        self.assertEqual(self.text(self.old), "mine\n")
+        self.assertFalse(os.path.exists(self.md))
+        p4conf.set_key(self.p4, "claude.importLine", True)
+        p4conf.keep_settings(self.project)
+        self.assertEqual(self.text(self.md), p4conf.LINE + "\n", "the switch on again writes the new line")
 
 
 if __name__ == "__main__":

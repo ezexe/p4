@@ -5,7 +5,7 @@ store's `<project>/.claude/p4/temportal/memory/` once `autoMemoryDirectory` in t
 The settings keeper of p4conf.py writes that key. Until it is there, Claude Code keeps the memory in its own folder,
 `~/.claude/projects/<project>/memory/`, and this part moves no file out of it and writes nothing into it.
 
-  migrate    at SessionStart, moves files left in an earlier place of the store's layout and prints that move's line
+  migrate    at SessionStart, unless auto memory is off, moves files left in an earlier place of the store's layout and prints that move's line
              when this hook made it. In a worktree or a subdirectory whose autoMemoryDirectory names the main
              checkout's store, it prints one line when blockWritesOutsideWorkingDirectories may keep Claude Code from
              saving memory there: the store lies outside the working directory, no user or managed additionalDirectories

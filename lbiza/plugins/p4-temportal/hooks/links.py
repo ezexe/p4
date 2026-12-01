@@ -9,6 +9,9 @@ anyone. A kind that is one file is moved there once its session is quiet.
   session-env    ~/.claude/session-env/<session>/       session-env/<session>/       session   a link
   tasks          ~/.claude/tasks/session-<id>/          tasks/session-<id>/          session   a link
   teams          ~/.claude/teams/session-<id>/          teams/session-<id>/          session   a link, once made
+  uploads        ~/.claude/uploads/<session>/           uploads/<session>/           session   a link, once made
+  mcp-logs       %LOCALAPPDATA%/claude-cli-nodejs/      mcp-logs/<name>/             project   a link, on Windows
+                 Cache/<slug>/
   debug          ~/.claude/debug/<session>.txt          debug/<session>.txt          session   a move
 
 <name> is short_name(<slug>): a slug is the project's whole path, and the store's path with it in full passes the 260
@@ -82,11 +85,14 @@ QUIET_S = 60                # another session's folder or file is moved only onc
 SESSION = re.compile(r"[0-9a-fA-F-]{8,64}")
 # Each kind of folder Claude Code keeps for one session, and its name there for the session's id.
 SESSION_KINDS = (("file-history", lambda sid: sid), ("session-env", lambda sid: sid),
-                 ("tasks", lambda sid: "session-" + sid[:8]), ("teams", lambda sid: "session-" + sid[:8]))
+                 ("tasks", lambda sid: "session-" + sid[:8]), ("teams", lambda sid: "session-" + sid[:8]),
+                 ("uploads", lambda sid: sid))
 # The kinds linked only once Claude Code made the folder. https://code.claude.com/docs/en/agent-teams.md: the team
 # config is `~/.claude/teams/{team-name}/config.json`, and a session's team is named `session-` and eight characters
 # of its id, as its task list is.
-ONCE_MADE = ("teams",)
+# https://code.claude.com/docs/en/claude-directory.md: `uploads/<session>/` holds what a person attaches to a Remote
+# Control session.
+ONCE_MADE = ("teams", "uploads")
 DEBUG = "debug"             # the kind that is one file for a session, `<session>.txt`
 
 
@@ -111,6 +117,16 @@ def project_folder(payload):
     folder = os.path.dirname(os.path.abspath(transcript))
     home = os.path.join(p4conf._config_dir(), "projects")
     return folder if hookio.same(os.path.dirname(folder), home) else None
+
+
+LOGS = "mcp-logs"           # under temportal/: a project's MCP server logs, from Claude Code's cache folder
+
+
+def logs_folder(slug):
+    """Claude Code's folder of MCP server logs for the project `slug`, `%LOCALAPPDATA%\\claude-cli-nodejs\\Cache\\
+    <slug>`, or None off Windows, where its place has not been seen."""
+    base = os.environ.get("LOCALAPPDATA") if os.name == "nt" else None
+    return os.path.join(base, "claude-cli-nodejs", "Cache", slug) if base else None
 
 
 def session_folders(sid):
@@ -422,6 +438,17 @@ def session(payload, p4, let_go=None):
                 _merge_file(_long(aside), _long(os.path.join(folder, own + ".jsonl")))
         except OSError:
             pass                                        # it stays in the set-aside folder, for the process let go of
+    logs = logs_folder(os.path.basename(folder))
+    if logs and (p4conf.is_link(logs) or (os.path.isdir(logs) and os.listdir(logs))):
+        written = lambda: recent(logs) or any(recent(e.path) for e in os.scandir(logs) if e.is_dir())
+        if took(logs, p4conf.sub(p4, LOGS, short_name(os.path.basename(folder))),
+                lambda: os.path.basename(folder).lower() in busy_slugs or written()) == "moving":
+            try:
+                for e in os.scandir(logs + MOVING):     # each server's folder is there for the next append,
+                    if e.is_dir():                      # ahead of the process that moves the logs
+                        os.makedirs(os.path.join(logs, e.name), exist_ok=True)
+            except OSError:
+                pass                                    # an earlier start's move took the folder set aside just now
     for sid in dict.fromkeys(([own] if own else []) + sids):
         for kind, link, name in session_folders(sid):
             mine = sid == own
@@ -452,6 +479,9 @@ def prompt(payload, p4, let_go=None):
         return []
     own = payload.get("session_id") if isinstance(payload.get("session_id"), str) else ""
     mine = [(folder, True)]
+    logs = logs_folder(os.path.basename(folder))
+    if logs:
+        mine.append((logs, False))
     if SESSION.fullmatch(own):
         mine += [(link, kind not in ONCE_MADE) for kind, link, _name in session_folders(own)]
     for link, always in mine:

@@ -3,10 +3,11 @@
 
   make    at SessionStart, reads the hook's input from stdin as hookio does, takes the project from CLAUDE_PROJECT_DIR
           and then the input's cwd, and runs init_layout: moves a store of an older layout, and makes `.claude/p4/`
-          with its .gitignore, p4.json and its git repository where they are missing, and adds the
+          with its .gitignore, p4.json, CLAUDE.md and its git repository where they are missing, and adds the
           `.git/info/exclude` line. It then runs the settings watch: the cheap comparison of p4conf.watch, which on any change runs the keeper, and the read of Claude Code's cached
-          changelog. It prints one systemMessage that opens "p4-temportal: " with the lines p4conf.migrate_layout
-          returned and the watch's asks, and nothing where there were none.
+          changelog. Last it runs links.session, which links Claude Code's folders of the project and the session
+          into the store. It prints one systemMessage that opens "p4-temportal: " with the lines p4conf.migrate_layout
+          returned, the watch's asks and the links' lines, and nothing where there were none.
   settings  at ConfigChange of a local, project or user settings file: p4conf.watch checks the keys the record owns,
           never a block. Prints nothing.
   prompt  at UserPromptSubmit: a line for each change of Claude Code the changelog read found, once, as
@@ -14,8 +15,9 @@
           that is gone, as after a folder of `~/.claude` was deleted, and links a team's folder Claude Code has made.
 
   unkeep  takes out everything the settings keeper wrote, the keys and rules of a settings file and the import line of
-          CLAUDE.local.md, deletes a file the keeper made and emptied, and sets `claude.keep` false in p4.json, so no
-          later start writes them again. It prints one line for each thing taken out and each thing left.
+          `.claude/rules/p4.md`, deletes a file the keeper made and emptied, and sets `claude.keep` false in p4.json, so no
+          later start writes them again. By links.release it makes each linked folder a folder again, with what the
+          store held for it. It prints one line for each thing taken out and each thing left.
   keep    sets `claude.keep` true and runs the keeper once, which writes them again.
 
 Every failure exits 0, so a broken maker blocks no session.
@@ -45,6 +47,8 @@ temportal/file-history/
 temportal/session-env/
 temportal/tasks/
 temportal/teams/
+temportal/uploads/
+temportal/mcp-logs/
 temportal/debug/
 temportal/links.json
 .layout.lock
@@ -69,7 +73,7 @@ def git(*args, cwd, timeout=10):
 
 
 def init_layout(project):
-    """Make .claude/p4/ with its .gitignore, p4.json and its git repository where they are missing, and add its
+    """Make .claude/p4/ with its .gitignore, p4.json, CLAUDE.md and its git repository where they are missing, and add its
     line to the project's .git/info/exclude. Returns the lines p4conf.migrate_layout printed for a store of an older
     layout, none where there was nothing to move: the layout hook shows them."""
     import subprocess
@@ -97,7 +101,7 @@ See more: https://code.claude.com/docs/en/memory.md
 
 
 def seed_claude_md(path):
-    """The store's CLAUDE.md, which the line in the project's CLAUDE.local.md imports: written where it is missing, and a
+    """The store's CLAUDE.md, which the line in the project's `.claude/rules/p4.md` imports: written where it is missing, and a
     file that is there is never touched."""
     if os.path.exists(path):
         return False

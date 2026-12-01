@@ -93,8 +93,9 @@ class Make(Base):
             text = f.read()
         self.assertIn("p4 plugins' text for this project", text)
         self.assertIn("See more: https://code.claude.com/docs/en/memory.md", text)
-        with open(os.path.join(self.proj, "CLAUDE.local.md"), encoding="utf-8") as f:
-            self.assertEqual(f.read(), "@.claude/p4/CLAUDE.md\n")
+        with open(os.path.join(self.proj, ".claude", "rules", "p4.md"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "@../p4/CLAUDE.md\n")
+        self.assertFalse(os.path.exists(os.path.join(self.proj, "CLAUDE.local.md")), "nothing at the project's base")
         before = self.snapshot()
         run_make(self.proj)
         self.assertEqual(self.snapshot(), before, "a second make changes no file")
@@ -115,18 +116,18 @@ class Make(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("p4-temportal: ", r.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.proj, ".claude", "settings.local.json")))
-        self.assertFalse(os.path.exists(os.path.join(self.proj, "CLAUDE.local.md")))
+        self.assertFalse(os.path.exists(os.path.join(self.proj, ".claude", "rules", "p4.md")))
         with open(os.path.join(self.proj, ".git", "info", "exclude"), encoding="utf-8") as f:
             rows = [l.strip() for l in f.read().splitlines() if l.strip() and not l.startswith("#")]
         self.assertEqual(rows, [".claude/p4/"])
         run_make(self.proj)
         self.assertFalse(os.path.exists(os.path.join(self.proj, ".claude", "settings.local.json")))
-        self.assertFalse(os.path.exists(os.path.join(self.proj, "CLAUDE.local.md")))
+        self.assertFalse(os.path.exists(os.path.join(self.proj, ".claude", "rules", "p4.md")))
         r = subprocess.run([sys.executable, "-I", "-X", "utf8", STORE, "keep"], input="{}", capture_output=True,
                            text=True, env=env, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(os.path.exists(os.path.join(self.proj, ".claude", "settings.local.json")))
-        self.assertTrue(os.path.exists(os.path.join(self.proj, "CLAUDE.local.md")))
+        self.assertTrue(os.path.exists(os.path.join(self.proj, ".claude", "rules", "p4.md")))
 
     def test_the_project_is_the_inputs_cwd_where_no_variable_is_set(self):
         env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
@@ -163,6 +164,8 @@ class Gitignore(Base):
         self.assertRegex(tail[0], r"^# seeded by p4-recall \d{4}-\d{2}-\d{2}$")
         self.assertEqual(tail[1:], ["temportal/projects/", "temportal/file-history/",
                                     "temportal/session-env/", "temportal/tasks/", "temportal/teams/",
+                                    "temportal/uploads/",
+                                    "temportal/mcp-logs/",
                                     "temportal/debug/",
                                     "temportal/links.json", ".layout.lock", ".settings.lock", "claude-settings.json",
                                     "temportal/claude-code-watch.pending.json*", ".venv/", "*.pyc"])
@@ -211,6 +214,8 @@ class Watch(Base):
         terms = p4conf.watched_terms(store.LIMITS)
         self.assertGreater(len(terms), len(p4conf.WATCHED), "the file's terms are read")
         self.assertEqual(terms["CLAUDE_CODE_TMPDIR"], "ezexe/p4", "a row with no issue names the repository")
+        self.assertEqual(terms["task output swap refused"], "ezexe/p4", "the temp folder's limit is watched")
+        self.assertEqual(terms[".claude/rules"], "ezexe/p4", "and the place of the import line")
 
 
 if __name__ == "__main__":

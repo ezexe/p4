@@ -24,4 +24,20 @@
     "changes_when": "Claude Code lets a tool write through a link into .claude/, or exempts a folder of .claude/ a plugin names; links.py then holds the scratchpad as it holds a session's file history.",
     "terms": ["protected path", "resolves through a symlink"]
   }
+  ,{
+    "repo": "ezexe/p4",
+    "title": "p4-temportal: no local instructions file is read from inside .claude/",
+    "behaviour": "Claude Code reads a project's local instructions from CLAUDE.local.md at its root alone: .claude/CLAUDE.local.md is not loaded. A rule in .claude/rules/ with no paths is loaded at launch and its import is expanded.",
+    "source": "https://code.claude.com/docs/en/memory.md, the table of CLAUDE.md files and Organize rules with .claude/rules/; measured on Claude Code 2.1.332 in a claude -p run with an InstructionsLoaded hook on 2026-11-30",
+    "changes_when": "Claude Code reads .claude/CLAUDE.local.md; the keeper then writes the import line there, a file local by its name, and leaves .claude/rules/.",
+    "terms": ["CLAUDE.local.md", ".claude/rules"]
+  }
+  ,{
+    "repo": "ezexe/p4",
+    "title": "p4-temportal: nothing in Claude Code's temp folder is linked into the store",
+    "behaviour": "Claude Code checks, each time it opens a command's output file under its temp folder, that no symbolic link, extra hard link or moved directory is on the path, refuses the read or write where one is, and stops a command still running. Its page names a process that links or replaces entries under the temp directory as the cause, and a temp directory nothing else manages as the remedy.",
+    "source": "https://code.claude.com/docs/en/errors.md, Task output swap refused, read on 2026-11-30",
+    "changes_when": "Claude Code lets a folder of a session's temp folder be a link, or a key a project may set moves that folder; links.py then holds a session's images and task output as it holds its file history.",
+    "terms": ["task output swap refused", "tasks dir moved or linked"]
+  }
 ]

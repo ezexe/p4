@@ -1036,6 +1036,65 @@ class Lifetime(unittest.TestCase):
         self.assertIn("cookie  pages/n.md  expires", r.stdout)
         self.assertIn("cache   .layout-conflicts/", r.stdout)
 
+    def test_a_teams_folder_no_link_leads_to_is_cleared_at_the_age_of_cleanup_period_days(self):
+        old = put(os.path.join(self.t, "teams", "session-11111111", "config.json"), "{}", age_days=40)
+        new = put(os.path.join(self.t, "teams", "session-22222222", "config.json"), "{}", age_days=2)
+        kept = put(os.path.join(self.t, "file-history", "s", "a@v1"), "x", age_days=400)
+        made = os.path.join(self.t, "teams", "session-44444444")
+        os.makedirs(made)                               # the place of a link just made, nothing moved into it yet
+        self.assertEqual(lifetime.sweep(self.p4), "", "with no retention period given, nothing is cleared by age")
+        line = lifetime.sweep(self.p4, days=30.0)
+        self.assertIn("files older than the 30 days of cleanupPeriodDays: 1, in teams/", line)
+        self.assertFalse(os.path.exists(old))
+        self.assertFalse(os.path.exists(os.path.dirname(old)), "the folder this run emptied goes too")
+        self.assertTrue(os.path.isdir(made), "a folder that held nothing is left: a link may lead to it")
+        self.assertTrue(os.path.exists(new) and os.path.exists(kept), "a young file and another kind's stay")
+
+    def test_a_teams_folder_a_link_of_claude_codes_still_leads_to_is_left_at_any_age(self):
+        """The link is looked for in Claude Code's own folder: no links.json is here, as after a hook stopped
+        before it wrote the record."""
+        import hookio
+        from unittest import mock
+        config = os.path.join(self.root, "home", ".claude")
+        env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": config})
+        env.start()
+        self.addCleanup(env.stop)
+        live = put(os.path.join(self.t, "teams", "session-33333333", "config.json"), "{}", age_days=40)
+        link = os.path.join(config, "teams", "session-33333333")
+        os.makedirs(os.path.dirname(link))
+        hookio.make_link(os.path.dirname(live), link)
+        self.addCleanup(lambda: p4conf.is_link(link) and hookio.drop_link(link))
+        self.assertEqual(lifetime.sweep(self.p4, days=30.0), "")
+        self.assertTrue(os.path.exists(live))
+        hookio.drop_link(link)                          # Claude Code removed the team at its session's end
+        self.assertIn("in teams/", lifetime.sweep(self.p4, days=30.0))
+        self.assertFalse(os.path.exists(live))
+
+    def test_a_teams_folder_that_cannot_be_listed_is_left_and_the_rest_of_the_sweep_runs(self):
+        from unittest import mock
+        teams = os.path.join(self.t, "teams")
+        old = put(os.path.join(teams, "session-11111111", "config.json"), "{}", age_days=40)
+        plan = put(os.path.join(self.t, "plan-planner", "old.md"), "# old\n", age_days=40)
+        real = os.listdir
+
+        def listdir(p=".", *rest):
+            if os.path.normcase(os.path.abspath(p)) == os.path.normcase(teams):
+                raise PermissionError(13, "denied", p)
+            return real(p, *rest)
+
+        with mock.patch.object(os, "listdir", listdir):
+            line = lifetime.sweep(self.p4, days=30.0)
+        self.assertNotIn("in teams/", line)
+        self.assertTrue(os.path.exists(old))
+        self.assertFalse(os.path.exists(plan), "the plans' sweep ran all the same")
+
+    def test_a_cache_rule_on_teams_stands_in_place_of_that_age(self):
+        with open(p4conf.path(self.p4), "w", encoding="utf-8") as f:
+            json.dump({"temportal": {"cache": {"teams": {}}}}, f)
+        old = put(os.path.join(self.t, "teams", "session-11111111", "config.json"), "{}", age_days=40)
+        self.assertEqual(lifetime.sweep(self.p4, days=30.0), "")
+        self.assertTrue(os.path.exists(old))
+
 
 class PlansAge(unittest.TestCase):
     """Claude Code's own cleanup clears a plan in `~/.claude/plans` once it is older than `cleanupPeriodDays` and

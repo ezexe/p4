@@ -19,7 +19,9 @@ whose is the place Claude Code writes the kind in?
      who writes the kind?
      ├─ the model's own tools → `refused`: not linked, since a tool's write that reaches `.claude/` through a link
      │                          is a protected-path write, prompted for or denied by the permission mode
-     └─ Claude Code itself → `held` by the first of these that fits, and `open` until code does it
+     ├─ Claude Code itself, in its temp folder → `refused`: Claude Code refuses a command's output path that has
+     │                          a link or a moved folder on it, and asks that nothing else manage that folder
+     └─ Claude Code itself, elsewhere → `held`, by the first of these that fits
           ├─ a key in this project's own settings file moves it → the settings keeper of `p4conf.py` writes the key
           ├─ it is a folder → `links.py` makes Claude Code's folder a link into temportal/
           └─ it is one file → `links.py` moves it into temportal/ once its session is quiet
@@ -39,11 +41,10 @@ whose is the place Claude Code writes the kind in?
 | Tasks | `~/.claude/tasks/session-<id>/` | session | Claude Code | a link | `tasks/session-<id>/` | held | [dir] |
 | Agent team, its config and inboxes | `~/.claude/teams/session-<id>/` | session | Claude Code | a link, once Claude Code made the folder | `teams/session-<id>/` | held | [teams] |
 | Debug logs, written only in debug mode | `~/.claude/debug/<session>.txt` | session | Claude Code | a move | `debug/<session>.txt` | held | [dir] |
-| Output of background tasks and subagents | `<temp>/<project>/<session>/tasks/` | session | Claude Code | a link, not built: nothing clears the store's copy once Claude Code removes the session's temp folder | none | open | on disk |
-| Pasted and attached images | `<temp>/<project>/<session>/images/` | session | Claude Code | a link, not built: the same | none | open | [dir] |
-| Attachments of a Remote Control session | `~/.claude/uploads/<session>/` | session | Claude Code | a link, not built: none on disk to check the name against | none | open | [dir] |
-| MCP server logs | `%LOCALAPPDATA%\claude-cli-nodejs\Cache\<slug>\mcp-logs-<server>\` | project | Claude Code | a link, not built: whether a start can set aside a folder whose logs are open is not measured | none | open | on disk |
-| Background session state | `~/.claude/jobs/<job>/` | session | Claude Code, and the model's tools in its `tmp/` | a link, not built: the page does not say `<job>` is the session's id, and a background session has the folder in `CLAUDE_JOB_DIR` | none | open | [agents] |
+| Attachments of a Remote Control session | `~/.claude/uploads/<session>/` | session | Claude Code | a link, once Claude Code made the folder, where it is named by the session's id | `uploads/<session>/` | held | [dir] |
+| MCP server logs, on Windows | `%LOCALAPPDATA%\claude-cli-nodejs\Cache\<slug>\` | project | Claude Code | a link | `mcp-logs/<name>/` | held | none |
+| Output of commands and subagents, pasted images, and a session's markers | `tasks/`, `images/` and `started/` of `<temp>/<project>/<session>/` | session | Claude Code | nothing | none | refused | [errors], [dir] |
+| Background session state | `~/.claude/jobs/<job>/` | session | Claude Code, and the model's tools in its `tmp/` | nothing | none | refused | [agents], [modes] |
 | Session scratchpad | `<temp>/<project>/<session>/scratchpad/` | session | the model's tools | nothing | none | refused | [dir], [modes] |
 | Mods Claude wrote | `~/.claude/dev-mods/<session>/` | session | the model's tools | nothing | none | refused | [dir], [modes] |
 | Running sessions, a file for each process | `~/.claude/sessions/<pid>.json` | every project | Claude Code | nothing: `links.py` reads it to tell a busy session | none | shared | [dir] |
@@ -52,8 +53,8 @@ whose is the place Claude Code writes the kind in?
 | Account, trust and MCP servers, and its earlier copies | `~/.claude.json`, `~/.claude/backups/` | every project | Claude Code | nothing | none | shared | [dir] |
 | Settings, credentials, plugins, skills, subagent memory of scope `user`, the supervisor | `settings.json`, `.credentials.json`, `plugins/`, `skills/`, `agent-memory/`, `daemon/` of `~/.claude` | every project | the user and Claude Code | nothing | none | shared | [dir] |
 | Caches and reports | `cache/`, `stats-cache.json`, `paste-cache/`, `usage-data/`, `feedback/`, `feedback-bundles/`, `remote-settings.json`, `policy-limits.json` of `~/.claude` | every project | Claude Code | nothing | none | shared | [dir] |
-| Folders the docs do not name | `ide/`, `spares/`, `telemetry/`, `bridge-spawn/` of `~/.claude` | every project, by their names | Claude Code | nothing | none | shared | on disk |
-| The desktop app's data, with its folder for each session | `%LOCALAPPDATA%\Claude-Data\`, `%LOCALAPPDATA%\Claude\logs\`, `%APPDATA%\Claude\` | the app's | the desktop app | nothing | none | app's | on disk |
+| Folders the docs do not name | `ide/`, `spares/`, `telemetry/`, `bridge-spawn/` of `~/.claude` | every project, by their names | Claude Code | nothing | none | shared | none |
+| The desktop app's data, with its folder for each session | `%LOCALAPPDATA%\Claude-Data\`, `%LOCALAPPDATA%\Claude\logs\`, `%APPDATA%\Claude\` | the app's | the desktop app | nothing | none | app's | none |
 
 | Source | Page |
 |---|---|
@@ -62,7 +63,8 @@ whose is the place Claude Code writes the kind in?
 | [modes] | https://code.claude.com/docs/en/permission-modes.md, "Protected paths" |
 | [teams] | https://code.claude.com/docs/en/agent-teams.md |
 | [agents] | https://code.claude.com/docs/en/agent-view.md, "Where state is stored" |
-| on disk | no page names it: seen on Windows 11 with Claude Code 2.1.330 on 2026-11-30 |
+| [errors] | https://code.claude.com/docs/en/errors.md, "Task output swap refused" |
+| none | no page names it |
 
 No key of a project's settings moves `~/.claude` or `<temp>` whole: Claude Code ignores `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_TMPDIR` set in a project's or a local settings file, as `hooks/claude_code_limits.json` holds.
 
@@ -73,7 +75,7 @@ Which folders are linked, at each SessionStart:
 | The folder is | Linked |
 |---|---|
 | the project's, or this session's own | always |
-| this session's team | once Claude Code made it and it holds files |
+| this session's team and uploads, and the project's MCP logs | once Claude Code made the folder and it holds files |
 | an earlier session's of this project, and it holds files | yes |
 | an earlier session's, and it holds nothing | no |
 
@@ -94,6 +96,8 @@ Claude Code's folder is a link to its place in temportal/?
 - Deleting a folder of `~/.claude` that holds a link takes the link and leaves what the store holds. Claude Code then makes the folder again and writes on in it, and the next prompt makes the link again and moves what was written since.
 - Two parts of one transcript are joined in the order of the times of their lines.
 - In a project's first session the memory folder is still inside the project's folder, so a memory file written then goes through the link, as a protected-path write.
+- A team's folder is removed by Claude Code when its session ends, and what the store still holds of it is cleared once older than `cleanupPeriodDays`.
+- No file of another linked kind is cleared by a rule of this plugin's own.
 
 | To | Do |
 |---|---|

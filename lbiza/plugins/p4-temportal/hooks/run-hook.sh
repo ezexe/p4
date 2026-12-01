@@ -9,8 +9,8 @@
 # prompt's UTF-8 punctuation never decodes into lone surrogates that a later UTF-8 write refuses.
 set -u
 
-# A failure is printed as a systemMessage, which Claude Code shows ezexe on every event, where plain stdout reaches
-# nobody on Stop, SessionEnd, PreToolUse or PostToolUse. A quote or backslash in the words is dropped to keep it JSON.
+# A failure is printed as a systemMessage, which Claude Code shows ezexe on every event. A quote or backslash in the
+# words is dropped to keep it JSON.
 notice() {
   # At PreCompact, the part `compact`, stdout is the summary's instructions, so the words go to stderr there.
   if [ "${part:-}" = compact ]; then

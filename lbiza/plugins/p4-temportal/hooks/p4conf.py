@@ -12,9 +12,8 @@ p4.json's value. p4 writes no such variable: a person's is read ahead of p4.json
 CLAUDE_PROJECT_DIR and CLAUDE_CONFIG_DIR, as Claude Code sets them.
 
 It holds the store's layout: each plugin writes in a folder of its own, `.claude/p4/<plugin>/`, beside p4.json and the
-store's own git files. `sub(p4, name, ...)` is where a kind of file lives and `rel(name, ...)` the same path as git
-names it. `migrate_layout(p4)` moves files from an earlier place of the layout into temportal/; `store make` runs it
-at every start.
+store's own git files. `sub(p4, name, ...)` is where a kind of file lives. `migrate_layout(p4)` moves files from an
+earlier place of the layout into temportal/; `store make` runs it at every start.
 
 It keeps the Claude Code settings p4 relies on, ezexe/p4#246: `keep_settings(project)` writes `autoMemoryDirectory`,
 `plansDirectory` and `attribution.commit` when the store gives a text into the project's `.claude/settings.local.json`,
@@ -26,14 +25,12 @@ Claude Code's own versions and changelog.
 import copy
 import filecmp
 import glob
-import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
 FILE = "p4.json"
@@ -66,6 +63,8 @@ LAYOUT = {
     "session-env": "temportal/session-env",      # a session's environment files
     "tasks": "temportal/tasks",                  # a session's task list
     "teams": "temportal/teams",                  # a session's agent team: its config and its inboxes
+    "uploads": "temportal/uploads",              # what a person attached to a Remote Control session
+    "mcp-logs": "temportal/mcp-logs",            # a project's MCP server logs, from Claude Code's cache folder
     "debug": "temportal/debug",                  # a session's debug log, moved once the session is quiet
 }
 # Each kind's earlier places in a store, oldest first. migrate_layout moves files from any of them. A kind with none
@@ -86,11 +85,6 @@ def path(p4):
 def sub(p4, name, *rest):
     """Where `name` lives under `p4`: a key of LAYOUT, or a folder of the store such as "temportal"."""
     return os.path.join(p4, *LAYOUT.get(name, name).split("/"), *rest)
-
-
-def rel(name, *rest):
-    """sub() relative to the store, with forward slashes: the path git and .gitignore use."""
-    return "/".join([LAYOUT.get(name, name), *rest])
 
 
 def is_link(p):
@@ -647,7 +641,7 @@ def _write(p4, data):
 # one's and never rewrite the file in turn. A value that differs from its entry was set by hand and is never moved.
 WRITTEN = "_written"
 # The generation of DEFAULTS: raised by one whenever a default changes, so a store's written values follow the
-# change. test_p4conf.py pins DEFAULTS to this number. It is raised too when the
+# change. test_keeper.py pins DEFAULTS to this number. It is raised too when the
 # settings keeper gains a key, as at 11 for plansDirectory: an installed copy of a lower GEN then leaves the key to
 # the copy that wrote it, where it would otherwise remove it at each of its starts. 12 came with the plans folder's
 # move to temportal/plan-planner, so a copy of 11 leaves the new value of plansDirectory and never writes the old one
@@ -832,10 +826,6 @@ def env_value(text):
         return _BAD
 
 
-def _same_json(a, b):
-    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
-
-
 def env_overrides(environ=None, warn=True):
     """{dotted key: value} of every P4_* variable set to a value that fits its key, a section of OPEN merged over its
     default rules as load merges p4.json's."""
@@ -946,8 +936,9 @@ ENV_KEY = "env"                  # where an earlier keeper wrote the P4_* variab
 # holds the KEEPER of the copy that last ran it. 12 came with PLANS naming temportal/plan-planner, so a plansDirectory
 # the keeper wrote for temportal/plans takes the new folder at the next start, and one a person set stays as it is. 17
 # came with the env mirror gone, so each P4_* entry a keeper wrote goes at a store's next start. 19 came with
-# take_rules, so each permission rule a keeper wrote goes at a store's next start.
-KEEPER = 19
+# take_rules, so each permission rule a keeper wrote goes at a store's next start. 20 came with the import line in
+# `.claude/rules/p4.md`, so the line an earlier keeper wrote into CLAUDE.local.md is moved at a store's next start.
+KEEPER = 20
 PAST_MAX = 5                     # texts kept per variable of those p4 wrote and later replaced or removed
 # The class of keys ezexe decides, by #246: every key of the topics "Permission settings", "Sandbox settings",
 # "Authentication and providers" and "Enterprise and managed settings" of settings-reference.md, the table
@@ -986,8 +977,7 @@ def record_path(p4):
 # one process replacing a file in a loop and another reading it: 1250 of 4922 reads failed so, and none with any
 # other error. A read taken for "no record" there ran a proof's test a second time and failed a test of the suite
 # on GitHub, and one taken for "no JSON object" left p4's settings out of a settings file. The move is over in far
-# less than this wait, which is a small part of what a hook has, and relay._write_raw waits out a reader the same
-# way from the other side.
+# less than this wait, which is a small part of what a hook has.
 READ_WAIT_S = 0.25
 READ_AGAIN_S = 0.005
 
@@ -1030,8 +1020,7 @@ def read_json(p):
 # session's log, a prompt hook that handed nothing beside its prompt and two Stop hooks, one of which left its
 # turn with no row. Measured on Windows 11 with two processes reading one file in a loop and a third writing it:
 # 11455 of 12014 single moves failed. A reader holds the file for one read, so the move is made again every few
-# thousandths of a second. The wait is a third of the session lock's, relay.LOCK_WAIT_S, since a save waits
-# while it holds that lock, and a small part of what a hook has.
+# thousandths of a second. The wait is a small part of what a hook has.
 WRITE_WAIT_S = 1.0
 WRITE_AGAIN_S = 0.005
 # How old a temp of a file is before the next write of that file removes it: one a process that died left, or one
@@ -1040,7 +1029,7 @@ TEMP_OLD_S = 60.0
 
 
 def move_over(tmp, p, wait=None):
-    """Moves the temp file `tmp` over `p` with os.replace, the one move of the kit's writers. A move that meets
+    """Moves the temp file `tmp` over `p` with os.replace, the one move of this file's writers. A move that meets
     PermissionError is made again until `wait` seconds have passed, WRITE_WAIT_S where none is given. Then the
     temp is removed and the error raised, so a write that is lost says so and leaves nothing behind."""
     wait = WRITE_WAIT_S if wait is None else wait
@@ -1062,7 +1051,7 @@ def move_over(tmp, p, wait=None):
 
 
 def sweep_temps(p):
-    """Removes each temp of `p` that is older than TEMP_OLD_S, by the names the kit's writers give one: `<p>.tmp`
+    """Removes each temp of `p` that is older than TEMP_OLD_S, by the names this file's writers give one: `<p>.tmp`
     and `<p>.<anything>.tmp`. A younger one is another writer's, under way, and is left."""
     old = time.time() - TEMP_OLD_S
     for t in [p + ".tmp"] + glob.glob(glob.escape(p) + ".*.tmp"):
@@ -1071,29 +1060,6 @@ def sweep_temps(p):
                 os.remove(t)
         except OSError:
             pass
-
-
-def write_whole(p, data, wait=None, sync=False):
-    """Writes `data`, text or bytes, to `p` whole or not at all: to a temp file of this writer's own beside it,
-    then move_over, which waits out a reader. A temp an earlier write of `p` left is removed first, sweep_temps.
-    With `sync` the temp is flushed to the disk before the move. Raises what the write or the move raised, with
-    no temp left."""
-    os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
-    sweep_temps(p)
-    tmp = f"{p}.{os.getpid()}.{threading.get_ident()}.tmp"     # one writer's temp file never another's
-    try:
-        with (open(tmp, "wb") if isinstance(data, bytes) else open(tmp, "w", encoding="utf-8", newline="\n")) as f:
-            f.write(data)
-            if sync:
-                f.flush()
-                os.fsync(f.fileno())
-    except BaseException:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        raise
-    move_over(tmp, p, wait)
 
 
 def _strs(v):
@@ -1242,13 +1208,91 @@ def settings_file(project, platform=None):
 
 
 def lines_file(project, platform=None):
-    """The CLAUDE.local.md beside the .claude folder that holds settings_file(project): the file whose import line gives
-    a session started at that folder the text `.claude/p4/CLAUDE.md`."""
-    return os.path.join(os.path.dirname(os.path.dirname(settings_file(project, platform))), LINES_FILE)
+    """The `.claude/rules/p4.md` beside settings_file(project): a rule with no `paths`, which Claude Code loads at
+    launch, and whose import line gives the session the text `.claude/p4/CLAUDE.md`."""
+    return os.path.join(os.path.dirname(settings_file(project, platform)), RULES, LINES_FILE)
+
+
+def old_lines_file(project, platform=None):
+    """The CLAUDE.local.md at the project's base, where the keeper wrote OLD_LINE until 0.3.104."""
+    return os.path.join(os.path.dirname(os.path.dirname(settings_file(project, platform))), OLD_LINES_FILE)
+
+
+def _retire_old_line(project, rec, owned_only, platform=None):
+    """The line an earlier keeper wrote into the project's CLAUDE.local.md, moved out of it -> True where the line is
+    or was taken out by ezexe's hand, so the new one is not written either.
+
+      the file holds the line, and "hand"
+      does not                               -> it is the keeper's own, by the record or, where an earlier keeper
+                                                left no record of it, by its text, as _keep_key takes an unowned
+                                                key that holds p4's value for p4's. It is taken out, and the file
+                                                is deleted with its exclude line where the record says the keeper
+                                                made it and it is then empty. A file no record says the keeper made
+                                                is left, empty or not. The record's part then holds OLD_LINE in
+                                                "hand", so an earlier copy of this file does not write it back, and
+                                                MOVED names the file, so that entry is not read as ezexe's own.
+                                                False. With `owned_only` it is left as it is, since a ConfigChange
+                                                moves nothing. False.
+      it holds the line, and "hand" holds it -> ezexe took it out and wrote it back, before a move or since one:
+                                                it is ezexe's own, as a key the record's hand list holds is never
+                                                taken. It stays and imports the store's text. True, with
+                                                `owned_only` too, so no second import is written; a line the rules
+                                                file already holds is kept.
+      it does not, and the record holds it
+      with the file not named in MOVED       -> taken out by hand: since the keeper wrote it where "entries" holds
+                                                it, before that where "hand" does. The part is brought to "hand",
+                                                so the line written back is read by the row above. True, with
+                                                `owned_only` too: keep_lines then notes the new line in "hand", at
+                                                its first run with `importLine` on.
+      it does not, and MOVED names the file  -> moved by an earlier run. False.
+      there was none                         -> False.
+      `importLine` is false                  -> each row above holds all the same. keep_lines then writes no line
+                                                and notes none, and a line a row here left in the earlier file
+                                                still imports the store's text.
+      the file cannot be read, or a write
+      to it fails                            -> it is left as it is, for the next whole check. False, so the new
+                                                line is written: where the earlier line still stands, both files
+                                                import the store's text until that check."""
+    old = old_lines_file(project, platform)
+    name = fwd(old)
+    mine = (rec.get("lines") or {}).get(name) or {}
+    moved = rec.get(MOVED) if isinstance(rec.get(MOVED), list) else []
+    gen = mine.get("gen", 0) if isinstance(mine.get("gen", 0), int) else 0
+    noted = {"entries": [], "hand": [OLD_LINE], "gen": max(gen, GEN)}
+    try:
+        text = open(old, encoding="utf-8").read() if os.path.exists(old) else ""
+    except (OSError, UnicodeDecodeError):
+        return False                                    # a file that cannot be read is left as it is
+    if OLD_LINE not in [l.strip() for l in text.splitlines()]:
+        held = OLD_LINE in (mine.get("entries") or []) or OLD_LINE in (mine.get("hand") or [])
+        if not held or name in moved:
+            return False
+        rec.setdefault("lines", {})[name] = noted       # so the line, written back, is read as ezexe's own
+        return True
+    if OLD_LINE in (mine.get("hand") or []):
+        return True                                     # taken out by hand and written back: ezexe's own, it stays
+    if owned_only:
+        return False
+    left = "".join(l for l in text.splitlines(keepends=True) if l.strip() != OLD_LINE)
+    made = rec.get("made") or {}
+    m = made.get(name)
+    try:
+        if left.strip() == "" and m and m.get("file"):
+            os.remove(old)
+            if m.get("exclude"):
+                _unexclude(os.path.dirname(old), m["exclude"])
+        else:
+            _write_text(old, left)
+    except OSError:
+        return False                                    # left for the next run
+    made.pop(name, None)
+    rec.setdefault("lines", {})[name] = noted
+    rec[MOVED] = list(dict.fromkeys(moved + [name]))
+    return False
 
 
 def keep_lines(project, rec, owned_only, p4=None, platform=None):
-    """The import line LINE in the project's CLAUDE.local.md brought to what the section's `importLine` wants, on the
+    """The import line LINE in the project's `.claude/rules/p4.md` brought to what the section's `importLine` wants, on the
     record `rec` _keep holds, which _keep writes once. The record part is lines[<path>] = {"entries", "hand", "gen"}, the
     shape of a rules part. A line in the file: nothing. A line not in it that is in "hand" or was in "entries" at the
     last run was taken out by hand: it goes to "hand" and is not written. Otherwise it is appended on a line of its own,
@@ -1257,6 +1301,7 @@ def keep_lines(project, rec, owned_only, p4=None, platform=None):
     p4 = p4 or os.path.join(main_root(project)[0], ".claude", "p4")
     target = lines_file(project, platform)
     name = fwd(target)
+    carried = _retire_old_line(project, rec, owned_only, platform) and name not in (rec.get("lines") or {})
     parts = rec.setdefault("lines", {})
     mine = dict(parts.get(name) or {})
     entries, hand = list(mine.get("entries") or []), list(mine.get("hand") or [])
@@ -1278,7 +1323,7 @@ def keep_lines(project, rec, owned_only, p4=None, platform=None):
                 _write_text(target, "".join(l for l in text.splitlines(keepends=True) if l.strip() != LINE))
     elif have:
         pass
-    elif LINE in hand or LINE in entries:
+    elif LINE in hand or LINE in entries or carried:
         if LINE in entries:
             entries.remove(LINE)
         hand.append(LINE)                               # taken out by hand: never written back
@@ -1287,7 +1332,8 @@ def keep_lines(project, rec, owned_only, p4=None, platform=None):
         entries.append(LINE)
         made = rec.setdefault("made", {})
         if not existed:
-            line = LINES_FILE if exclude_local(os.path.dirname(target), LINES_FILE) else ""
+            root, line = _lines_root(target), f".claude/{RULES}/{LINES_FILE}"
+            line = line if exclude_local(root, line) else ""
             made[name] = {"file": True, "exclude": line}
         elif name not in made and not mine:
             made[name] = {"file": False, "exclude": ""}
@@ -1483,8 +1529,12 @@ def carry_memory(src, dst):
 # settings file. They are not in DEFAULTS: `claude` is in READ_WHEN_SET, so a key set there is read where set, and a
 # default would make _merge report every other `claude.*` key a store sets, raise GEN, and make two P4_* variables.
 OWN_KEYS = ("keep", "importLine", "links")
-LINE = "@.claude/p4/CLAUDE.md"
-LINES_FILE = "CLAUDE.local.md"
+LINE = "@../p4/CLAUDE.md"                 # read from the file that holds it, `.claude/rules/p4.md`
+LINES_FILE = "p4.md"                      # in RULES, beside the settings file
+RULES = "rules"
+OLD_LINE = "@.claude/p4/CLAUDE.md"        # what the keeper wrote until 0.3.104, into OLD_LINES_FILE at the project's base
+OLD_LINES_FILE = "CLAUDE.local.md"
+MOVED = "linesMoved"                      # in the record: each earlier lines file the keeper took its line out of to move it
 
 
 def own_switch(p4, key):
@@ -1834,6 +1884,17 @@ def unkeep(project, p4=None):
     return out
 
 
+def _is_lines(name):
+    return os.path.basename(name) in (LINES_FILE, OLD_LINES_FILE)
+
+
+def _lines_root(name):
+    """The project folder a lines file lies in: the folder of a CLAUDE.local.md, and the one holding the `.claude`
+    of a rules file."""
+    d = os.path.dirname(name)
+    return d if os.path.basename(name) == OLD_LINES_FILE else os.path.dirname(os.path.dirname(d))
+
+
 def _unkeep(p4):
     rec = read_record(p4)
     out = []
@@ -1843,16 +1904,21 @@ def _unkeep(p4):
         names += [n for n in rec.get(part) or {} if n not in names]
     for name in names:
         m = made.get(name)
-        if os.path.basename(name) == LINES_FILE:
+        if _is_lines(name):
             gone = _unkeep_lines(name, rec, out)
         else:
             gone = _unkeep_settings(name, rec, out)
         if gone is None:
             continue                                    # a file that is not there, or cannot be read
-        root = os.path.dirname(name) if os.path.basename(name) == LINES_FILE else os.path.dirname(os.path.dirname(name))
+        root = _lines_root(name) if _is_lines(name) else os.path.dirname(os.path.dirname(name))
         if gone and m and m.get("file"):
             os.remove(name)
             out.append(f"deleted {name}, which p4 made")
+            if os.path.basename(name) == LINES_FILE:
+                try:
+                    os.rmdir(os.path.dirname(name))     # the rules folder, where it now holds nothing
+                except OSError:
+                    pass
             if m.get("exclude") and _unexclude(root, m["exclude"]):
                 out.append(f"took `{m['exclude']}` out of the repository's info/exclude")
         elif gone and not m:
@@ -1898,7 +1964,7 @@ def _unkeep_settings(name, rec, out):
 
 
 def _unkeep_lines(name, rec, out):
-    """The lines of p4's out of the CLAUDE.local.md `name`. -> whether the file is then empty, None where it is not
+    """The lines of p4's out of the lines file `name`. -> whether the file is then empty, None where it is not
     there or cannot be read."""
     if not os.path.exists(name):
         return None
@@ -1913,7 +1979,7 @@ def _unkeep_lines(name, rec, out):
     if len(left) != len(rows):
         text = "".join(left)
         _write_text(name, text)
-        out.append(f"took the line `{LINE}` out of {name}")
+        out.append(f"took the line `{'`, `'.join(entries)}` out of {name}")
     return text.strip() == ""
 
 

@@ -55,7 +55,8 @@ class Base(unittest.TestCase):
         self.t = os.path.join(self.p4, "temportal")
         os.makedirs(self.p4)
         os.makedirs(os.path.join(self.home, "projects"))
-        env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.home})
+        self.appdata = os.path.join(self.root, "appdata")    # no test reaches the machine's own AppData
+        env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.home, "LOCALAPPDATA": self.appdata})
         env.start()
         self.addCleanup(env.stop)
         self.slug = links.slug_of(self.proj)
@@ -247,6 +248,38 @@ class Teams(Base):
         self.assertEqual((read(os.path.join(kept, "config.json")), read(os.path.join(kept, "inboxes", "lead.json"))),
                          ("{}", "[]"))
         self.assertIn(p4conf.fwd(team), links.read(self.p4))
+
+    def test_an_uploads_folder_is_linked_once_claude_code_made_it(self):
+        up = self.claude("uploads")
+        self.assertEqual(os.path.basename(up), SID)
+        self.session()
+        self.assertFalse(os.path.lexists(up))
+        write(os.path.join(up, "photo.jpg"), "bytes")
+        self.prompt()
+        self.assertTrue(p4conf.is_link(up))
+        links.main(self.let_go[-1])
+        self.assertEqual(read(os.path.join(self.t, "uploads", SID, "photo.jpg")), "bytes")
+
+
+@unittest.skipUnless(os.name == "nt", "the folder's place is seen on Windows alone")
+class Logs(Base):
+    def test_a_projects_mcp_logs_are_linked_once_quiet_and_a_log_just_written_waits(self):
+        logs = os.path.join(self.appdata, "claude-cli-nodejs", "Cache", self.slug)
+        self.assertEqual(links.logs_folder(self.slug), logs)
+        log = os.path.join(logs, "mcp-logs-terminal", "2026-11-30T05-39-19-966Z.jsonl")
+        write(log, "{}\n")
+        age(os.path.dirname(log))                       # the server's folder is an hour old, and its log just written
+        self.session()
+        self.assertFalse(p4conf.is_link(logs), "a log written in the last minute holds the folder")
+        age(log)
+        self.prompt()
+        self.assertTrue(p4conf.is_link(logs))
+        self.assertTrue(os.path.isdir(os.path.join(logs, "mcp-logs-terminal")),
+                        "the server's folder is there before the process let go of has moved a log")
+        links.main(self.let_go[-1])
+        kept = os.path.join(self.t, "mcp-logs", links.short_name(self.slug), "mcp-logs-terminal",
+                            "2026-11-30T05-39-19-966Z.jsonl")
+        self.assertEqual(read(kept), "{}\n")
 
 
 class Prompt(Base):
@@ -451,6 +484,8 @@ class Make(Base):
         for kind in ("file-history", "session-env", "tasks"):
             self.assertTrue(p4conf.is_link(self.claude(kind)), kind)
         for path in ("links.json", "projects/x", "file-history/x", "session-env/x", "tasks/x", "teams/x",
+                     "uploads/x",
+                     "mcp-logs/x",
                      "debug/x.txt"):
             ignored = subprocess.run(["git", "-C", self.p4, "check-ignore", "-q", "temportal/" + path])
             self.assertEqual(ignored.returncode, 0, f"the store's git holds nothing of what the links hold: {path}")

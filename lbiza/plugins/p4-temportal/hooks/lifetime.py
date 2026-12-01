@@ -9,9 +9,13 @@
   a file or folder with a cookie                at its expiry                               temportal/expires.json
   a plan directly in plan-planner/              once older than cleanupPeriodDays           Claude Code's settings
   a plan in complete/, todo/ or unplanned/      never by age                                nowhere
-  projects/, file-history/, session-env/,       never by this script: Claude Code clears    Claude Code's settings
-  tasks/, teams/ and debug/, what links.py      its own files by its own paths
-  holds of ~/.claude
+  projects/, file-history/, session-env/,       by no rule of this script's own: they are   Claude Code's settings
+  tasks/, uploads/ and debug/, what links.py    Claude Code's to clear, by its own paths.
+  holds of ~/.claude                            A cache rule or a cookie set on one
+                                                clears it as it does any folder
+  teams/, a session's folder there              once older than cleanupPeriodDays, where    Claude Code's settings
+                                                no link of Claude Code's leads to it
+  mcp-logs/                                     by a cache rule alone                       p4.json, temportal.cache
   plan-planner/, its three subfolders and       never whole: a cookie on one is refused     nowhere
   expires.json themselves
   notebook/ and src/, the folders of LEFT       never, in them or under them: a cookie      nowhere
@@ -26,7 +30,7 @@ A set-aside copy younger than an hour is never cleared, since the same start's l
 starts at the later of its own time and its folder's. The set-aside folder is not cleared when it is a link or
 resolves to any other place.
 
-plans/ holds the project's plan files, where Claude Code writes them itself once the settings keeper of p4conf.py
+plan-planner/ holds the project's plan files, where Claude Code writes them itself once the settings keeper of p4conf.py
 has written `plansDirectory`. Claude Code's own cleanup clears a plan in `~/.claude/plans` once it is older than
 `cleanupPeriodDays` and does not reach a folder a project names, so the retention sweep clears the plans here at that
 same age, by sweep_plans: the days the hooks module read from Claude Code's own merge of the settings and handed
@@ -35,7 +39,7 @@ Where the period cannot be told, as with a settings file that cannot be read, no
 Code pauses its own sweep there. A cache rule on `plan-planner` in p4.json stands in place of that age, an empty one
 keeps every plan, and a plan file takes a cookie as any other file does. The key holds from the session after the one
 whose start wrote it, so `tick` copies the plan files the hooks module names with `--plan` and `--plan-edited` from
-Claude Code's own folder into plans/, by keep_plans, and leaves each original.
+Claude Code's own folder into plan-planner/, by keep_plans, and leaves each original.
 
 That folder has three subfolders for a sorted plan, complete/, todo/ and unplanned/, and the skill plan-planner
 closes a finished plan into complete/, while a plan being worked stays directly in the folder. The age clears only
@@ -92,7 +96,7 @@ the session runs, and at the session's end.
                            none there, which is how `list` prints a cookie. The lifetime is `30m`, `12h`, `7d`, `2w`
                            or an ISO date or time.
   list                     every cookie with its expiry, then every cache rule, and the age at which a plan is
-                           cleared where no rule names plans/. An entry of expires.json that cannot be read is
+                           cleared where no rule names plan-planner/. An entry of expires.json that cannot be read is
                            listed as unreadable, and the retention sweep leaves it as it is.
   clear <path>             removes a cookie and keeps the file, reading a relative path as `set` reads it.
   now                      the retention sweep, run by hand.
@@ -135,6 +139,9 @@ TITLE_CHARS = 60                        # the longest a title name's stem may be
 # folders an earlier p4-temportal kept under temportal/ and this one does not: a store that still holds one keeps it,
 # and nothing is cleared in one or under it, by no cookie and by no cache rule
 LEFT = ("notebook", "src")
+# what links.py holds whose link Claude Code removes itself: a team's folder, when its session ends, by
+# https://code.claude.com/docs/en/agent-teams.md
+ENDED = (p4conf.LAYOUT["teams"].split("/", 1)[-1],)
 # the plans, the sorted plans and the cookies, which no cookie clears whole
 WHOLE = (PLANS, *(f"{PLANS}/{shelf}" for shelf in SHELVES), EXPIRES)
 UNITS = {"m": 60, "h": 3600, "d": 86400, "w": 7 * 86400}
@@ -465,20 +472,20 @@ def cleanup_days(root, handed=None):
 
 
 def own_rule(p4):
-    """True where temportal.cache holds an entry for plans/, of any shape: the age of the plans is then that
+    """True where temportal.cache holds an entry for plan-planner/, of any shape: the age of the plans is then that
     entry's, and an entry with no limit keeps every plan."""
     return any((rel_in(p4, key.strip("/")) or "").lower() == PLANS for key in rules(p4, warn=False))
 
 
 def sweep_plans(p4, days, now=None, removed=None):
     """Clear the plan files older than `days`, the age at which Claude Code clears a plan in its own folder -> the
-    count cleared. None for `days` clears nothing, and so does an entry for plans/ in temportal.cache, which
-    sweep_cache then applies in its place. A plans/ that is a link or resolves to another place is left alone, as
+    count cleared. None for `days` clears nothing, and so does an entry for plan-planner/ in temportal.cache, which
+    sweep_cache then applies in its place. A plan-planner/ that is a link or resolves to another place is left alone, as
     a cache rule's folder is. Each file removed is added to `removed` when it is a list.
 
-    Only the files directly in plans/ are cleared by age, which is where plan mode writes them: Claude Code's own
+    Only the files directly in plan-planner/ are cleared by age, which is where plan mode writes them: Claude Code's own
     cleanup clears "Plan files written during plan mode", by claude-directory.md, "Cleaned up automatically". No age
-    reaches a plan sorted into complete/, todo/ or unplanned/, nor anything else below plans/."""
+    reaches a plan sorted into complete/, todo/ or unplanned/, nor anything else below plan-planner/."""
     if days is None or own_rule(p4) or rel_in(p4, PLANS) != PLANS:
         return 0
     gone = _clear(os.path.join(home(p4), PLANS), {"max_age_days": days}, time.time() if now is None else now,
@@ -486,6 +493,46 @@ def sweep_plans(p4, days, now=None, removed=None):
     if removed is not None:
         removed.extend(gone)
     return len(gone)
+
+
+def sweep_ended(p4, days, now=None, removed=None):
+    """Clear, in each folder of ENDED, the files older than `days` of every session whose folder in Claude Code's own
+    place is no longer a link to it -> [(folder from temportal/, files cleared)]. None for `days` clears nothing,
+    and so does a cache rule on the folder, which sweep_cache applies in its place. A folder that is a link or
+    resolves to another place is left alone, and so is a folder of ENDED that cannot be listed. The link is looked
+    for where Claude Code has it, not in the record links.py keeps, which a hook stopped early has not written."""
+    if days is None:
+        return []
+    now = time.time() if now is None else now
+    ruled = {(rel_in(p4, key.strip("/")) or "").lower() for key in rules(p4, warn=False)}
+    out = []
+    for rel in ENDED:
+        d = os.path.join(home(p4), *rel.split("/"))
+        if rel in ruled or rel_in(p4, rel) != rel or not os.path.isdir(d):
+            continue
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue                                    # a folder that cannot be read is left, and the sweep goes on
+        gone = []
+        for name in names:
+            one = os.path.join(d, name)
+            link = os.path.join(p4conf._config_dir(), *rel.split("/"), name)
+            if p4conf.is_link(one) or (p4conf.is_link(link) and hookio.same(link, one)):
+                continue                                # a link in the store, which no rule clears through, or a
+                                                        # session's folder Claude Code still writes by its link
+            cleared = _clear(one, {"max_age_days": days}, now)
+            if cleared:
+                try:
+                    os.rmdir(one)                       # only a folder this run emptied: one made for a link and
+                except OSError:                         # not yet written in is left, or its link would lead nowhere
+                    pass
+            gone += cleared
+        if removed is not None:
+            removed.extend(gone)
+        if gone:
+            out.append((rel, len(gone)))
+    return out
 
 
 def _days(days):
@@ -543,14 +590,16 @@ def sweep(p4, now=None, days=None):
     removed = []
     cache = sweep_cache(p4, now, removed)
     plans = sweep_plans(p4, days, now, removed)
+    ended = sweep_ended(p4, days, now, removed)
     cookies = sweep_cookies(p4, now)
-    if not cache and not plans and not cookies:
+    if not cache and not plans and not cookies and not ended:
         return ""
     if _own_repo(p4):
         _stage_removals(p4, removed + [os.path.join(home(p4), *rel.split("/")) for rel in cookies])
     parts = [f"files past the cache rule: {n}, in {rel}/" for rel, n in cache]
     if plans:
         parts.append(f"plans older than the {_days(days)} days of {CLEANUP_KEY}: {plans}, in {PLANS}/")
+    parts += [f"files older than the {_days(days)} days of {CLEANUP_KEY}: {n}, in {rel}/" for rel, n in ended]
     if cookies:
         shown = ", ".join(cookies[:5]) + (f" and {len(cookies) - 5} more" if len(cookies) > 5 else "")
         parts.append(f"expired files: {len(cookies)}, {shown}")
@@ -607,7 +656,7 @@ def own_plans():
 
 
 def keep_plans(root, made, edited=()):
-    """Copy plan files out of Claude Code's own plans folder into the store's plans/ -> the lines saying so. They
+    """Copy plan files out of Claude Code's own plans folder into the store's plan-planner/ -> the lines saying so. They
     are there because `plansDirectory` holds from the session after the one whose start wrote it. `made` are the
     files this process's sessions created, and `edited` the ones they wrote again, as the hooks module names them
     at the last sweep.
@@ -923,7 +972,7 @@ def tick(root, to_let_go=False, made=(), edited=(), handed=None):
 
 
 def listing(p4, now=None, days=None, is_told=False):
-    """Every cookie, then every cache rule, then the age at which a plan is cleared where no rule names plans/.
+    """Every cookie, then every cache rule, then the age at which a plan is cleared where no rule names plan-planner/.
     `days` is what cleanup_days answered, and with `is_told` a None of it is listed as an age that cannot be told."""
     now = time.time() if now is None else now
     lines = []
