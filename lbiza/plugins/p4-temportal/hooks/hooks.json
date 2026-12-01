@@ -1,1 +1,87 @@
-{"hooks": {}}
+{
+  "description": "Tells each session and subagent which project it is in and where that project's Claude Code files belong, and stops a write to ~/.claude that has a project-scoped place.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-session",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-subagent",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Edit(~/.claude/**)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "if": "Write(~/.claude/**)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(claude mcp add*)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "if": "Bash(claude plugin install *)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "if": "Bash(claude plugin marketplace add *)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(claude mcp add*)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(claude plugin install *)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(claude plugin marketplace add *)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

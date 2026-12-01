@@ -1,0 +1,22 @@
+# Where this project's Claude Code files belong
+
+This project is the git repository at this checkout's root. Its `.claude/` directory is a second git repository of its own, which the project's repository leaves alone. So every change belongs to exactly one place:
+
+| The change is | It belongs in | Repository |
+|---|---|---|
+| An instruction or convention for this codebase | `.claude/CLAUDE.md`, or a topic file in `.claude/rules/` | `.claude` |
+| A permission, hook or environment variable for this codebase | `.claude/settings.json` | `.claude` |
+| A skill, subagent, workflow or output style for this codebase | The folder of that name under `.claude/` | `.claude` |
+| What one of this project's subagents learns | `.claude/agent-memory/<name>/`, with `memory: project` in its frontmatter | `.claude` |
+| A personal override or approval for this project | `.claude/settings.local.json` | `.claude` |
+| Memory and plans for this project | `.claude/memory/` and `.claude/plans/` | `.claude` |
+| An MCP server the codebase needs | `.mcp.json` at the project's root, with `claude mcp add --scope project` | The project's |
+| Source, documentation, CI, `.worktreeinclude`, `AGENTS.md` | The project's own tree | The project's |
+| A change to an installed plugin or a synced skill | Its source repository, not the copy under `~/.claude/` | Its own |
+| A preference the user wants in every project | `~/.claude/`, and only when the user asks for that | None |
+
+- "Project" here means this repository. A Project on claude.ai/code, which coordinates threads of work, is another thing, and so is a classic project in claude.ai chat.
+- A change under `.claude/` is committed in `.claude`'s repository: `git -C .claude add` and `git -C .claude commit`.
+- `claude mcp add`, `claude plugin install` and `claude plugin marketplace add` write to `~/.claude` unless they are given `--scope project`.
+- Claude Code reads `.claude/settings.json` only from the directory a session starts in, so sessions start at the project's root.
+- The `/p4-temportal:claude-directory` skill holds the reasons, and its quickstart repairs this layout.
