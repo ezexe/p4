@@ -24,8 +24,7 @@
   }
   main { max-width: 800px; margin: 0 auto; padding: 48px 16px 64px; }
   h1 { font-size: 22px; font-weight: 600; margin: 0 0 12px; letter-spacing: -0.01em; }
-  .status { display: flex; align-items: center; gap: 10px; color: var(--hot); margin: 0 0 4px; }
-  .sub { color: var(--dim); margin: 0 0 20px; min-height: 3em; }
+  .status { display: flex; align-items: center; gap: 10px; color: var(--hot); margin: 0 0 36px; }
   .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--hot); flex: none; animation: lamp 1.6s ease-in-out infinite; }
   @keyframes lamp { 50% { opacity: 0.25; } }
   section { margin: 0 0 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
@@ -49,8 +48,7 @@
 <body>
 <main>
   <h1>Prompt Prompter Pioneer Puppeteer</h1>
-  <p class="status"><span class="lamp"></span><span id="status">Reticulating dingadoo…</span></p>
-  <p class="sub" id="thinking">Reading what the last puppeteer left before prompting again.</p>
+  <p class="status"><span class="lamp"></span><span id="status">Booglificating…</span></p>
 
   <section data-loop="progression">
     <header><h2>Progression</h2><span class="state">running</span></header>
@@ -208,30 +206,19 @@ function draw(section, loop) {
 
 for (const section of document.querySelectorAll("section[data-loop]")) draw(section, LOOPS[section.dataset.loop]);
 
-// The status plays a shuffle: a verb from the spinner of Claude Code's terminal, and a booglybop attached to it.
-const VERBS = [
-  "Accomplishing", "Actioning", "Actualizing", "Baking", "Booping", "Brewing", "Calculating", "Cerebrating",
-  "Channelling", "Churning", "Clauding", "Coalescing", "Cogitating", "Combobulating", "Computing", "Concocting",
-  "Conjuring", "Considering", "Contemplating", "Cooking", "Crafting", "Creating", "Crunching", "Deciphering",
-  "Deliberating", "Determining", "Discombobulating", "Divining", "Doing", "Effecting", "Elucidating", "Enchanting",
-  "Envisioning", "Finagling", "Flibbertigibbeting", "Forging", "Forming", "Frolicking", "Generating", "Germinating",
-  "Hatching", "Herding", "Honking", "Hustling", "Ideating", "Imagining", "Incubating", "Inferring", "Jiving",
-  "Manifesting", "Marinating", "Meandering", "Moseying", "Mulling", "Musing", "Mustering", "Noodling", "Percolating",
-  "Perusing", "Philosophising", "Pondering", "Pontificating", "Processing", "Puttering", "Puzzling", "Reticulating",
-  "Ruminating", "Scheming", "Schlepping", "Shimmying", "Shucking", "Simmering", "Smooshing", "Spelunking", "Spinning",
-  "Stewing", "Sussing", "Synthesizing", "Thinking", "Tinkering", "Transmuting", "Unfurling", "Unravelling", "Vibing",
-  "Wandering", "Whirring", "Wibbling", "Wizarding", "Working", "Wrangling",
-];
-// The prepared booglybops, and the parts a new one is made of on the spot.
+// The status plays a shuffle of booglybops, each one made to sound like a verb at work.
+// The prepared ones, and the parts a new one is made of on the spot.
 const BOOGLYBOPS = [
-  "dingadoo", "dimbus", "blarfoctrate", "cragglesnood", "bugglewump", "booglify", "snorfblat", "wibbledonk",
-  "glorptastic", "frindlewhack", "zoobadoodle", "plimbify", "skronkulate", "dweezlebop", "flumbuggery",
-  "grobnoxicate", "twizzlefrap", "bimblecrank", "squonkify", "yarbleflux", "noodlebrump", "crumbobulate",
+  "Dingadooing", "Dimbling", "Blarfoctrifying", "Cragoodling", "Buggifying", "Booglificating", "Snorfblatting",
+  "Wibbledonking", "Glorpulating", "Frindlewhacking", "Zoobadoodling", "Plimbifying", "Skronkulating",
+  "Dweezlebopping", "Flumbuggering", "Grobnoxicating", "Twizzlefrapping", "Bimblecranking", "Squonkifying",
+  "Yarblefluxing", "Noodlebrumping", "Crumbobulating",
 ];
-const HEADS = ["bling", "dimb", "blarf", "crag", "boog", "snorf", "wibb", "glorp", "frind", "zoob", "plimb",
-  "skronk", "dweez", "flumb", "grob", "twizz", "bimb", "squonk", "yarb", "nood"];
-const MIDDLES = ["o", "le", "a", "oo", "octra", "ood", "ul", "ifi", "ada", "ump"];
-const TAILS = ["fy", "sle", "gy", "cate", "doo", "bop", "wump", "flux", "donk", "late", "nate", "snood"];
+const HEADS = ["Bling", "Dimb", "Blarf", "Crag", "Boog", "Snorf", "Wibb", "Glorp", "Frind", "Zoob", "Plimb",
+  "Skronk", "Dweez", "Flumb", "Grob", "Twizz", "Bimb", "Squonk", "Yarb", "Nood"];
+const MIDDLES = ["o", "le", "a", "oo", "octra", "ood", "ul", "ada", "ump", "ib"];
+const TAILS = ["fying", "sling", "cating", "dooing", "bopping", "wumping", "fluxing", "donking", "lating", "nating",
+  "snooding", "zling"];
 
 const pick = list => list[Math.floor(Math.random() * list.length)];
 // A deck deals every entry once, in a new order, before any entry comes again.
@@ -242,42 +229,12 @@ function deck(list) {
     return left.pop();
   };
 }
-const verb = deck(VERBS), prepared = deck(BOOGLYBOPS);
+const prepared = deck(BOOGLYBOPS);
 const booglybop = () => Math.random() < 0.5 ? prepared() : pick(HEADS) + pick(MIDDLES) + pick(TAILS);
 
-// What the work thinks to itself under the status, a new sentence at every shift.
-const THINKING = [
-  "Reading what the last puppeteer left before prompting again.",
-  "The prompter's draft names three pioneers, so checking that each one has ground of its own.",
-  "pioneer_b came back first. Holding its answer until a and c land.",
-  "Two pioneers disagree, so the puppeteer needs both readings, not an average.",
-  "This pass changed less than the one before it. One more round, then stop.",
-  "The loop closes here: what the puppeteer saw becomes the next prompt.",
-  "Folding three puppeteers into one and keeping what all three kept.",
-  "Quantizing what is left into a prompt the next generation can start from.",
-  "Is this a new prompt, or the old one again with a different name?",
-  "Taking the piece out to see what still stands without it.",
-  "Putting it back the other way round to see if it reads the same.",
-  "The prompt says more than the prompter can carry, so splitting it in two.",
-  "Nothing came back from pioneer_c yet. Waiting, not guessing.",
-  "Checking the answer against the question it was forked from.",
-  "A branch finished, and its reply goes up to the puppeteer that forked it.",
-  "Tracing the way back from the last node to the first.",
-  "Same route as the last round, so looking for what is different this time.",
-  "Every section is on a loop of its own, and none of them waits on another.",
-  "The first draft was enough to start. The second is the one to keep.",
-  "Asking the prompter what it would ask before sending anyone out.",
-  "Three routes, one arrival: lining the pioneers up so they land together.",
-  "What the pioneers found does not fit the prompt, so the prompt changes.",
-];
-const thought = deck(THINKING);
-
-const status = document.getElementById("status"), thinking = document.getElementById("thinking");
-// The thought holds for three shifts of the status.
-let shift = 0;
+const status = document.getElementById("status");
 function play() {
-  status.textContent = `${verb()} ${booglybop()}…`;
-  if (shift++ % 3 === 0) thinking.textContent = thought();
+  status.textContent = `${booglybop()}…`;
 }
 play();
 if (!still) setInterval(play, 2200);
