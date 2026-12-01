@@ -3,7 +3,284 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prompt Prompter Pioneer Puppeteer</title>
+<meta name="description" content="p4 is taken apart and going back together: Progression, Refinement, Exploration and Autonomization, all running in parallel.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f6f2; --panel: #ffffff; --ink: #1c1d21; --dim: #6b6d76;
+    --line: #b9bbc4; --node: #ffffff; --node-line: #2a2c33; --hot: #c2410c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d0e11; --panel: #14161b; --ink: #e9e9ec; --dim: #8b8e99;
+      --line: #474a55; --node: #1b1e25; --node-line: #c9cbd3; --hot: #f5a524;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  }
+  main { max-width: 800px; margin: 0 auto; padding: 48px 16px 64px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 12px; letter-spacing: -0.01em; }
+  .status { display: flex; align-items: center; gap: 10px; color: var(--hot); margin: 0 0 4px; }
+  .sub { color: var(--dim); margin: 0 0 20px; min-height: 3em; }
+  .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--hot); flex: none; animation: lamp 1.6s ease-in-out infinite; }
+  @keyframes lamp { 50% { opacity: 0.25; } }
+  section { margin: 0 0 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  section header { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 16px 0; }
+  h2 { font-size: 13px; font-weight: 600; margin: 0; text-transform: uppercase; letter-spacing: 0.12em; }
+  .state { font-size: 12px; color: var(--hot); }
+  .scroll { overflow-x: auto; padding: 4px 8px 10px; }
+  svg { display: block; width: 100%; min-width: 600px; height: auto; }
+  pre { margin: 0; padding: 12px 16px 16px; overflow-x: auto; color: var(--dim); }
+  .edge { fill: none; stroke: var(--line); stroke-width: 1.5; }
+  .head { fill: var(--line); }
+  .node rect { fill: var(--node); stroke: var(--node-line); stroke-width: 1.25; }
+  .node text { fill: var(--ink); font-size: 14px; text-anchor: middle; dominant-baseline: central; }
+  .note { fill: var(--dim); font-size: 12px; text-anchor: middle; }
+  .token { fill: var(--hot); }
+  footer { margin-top: 36px; color: var(--dim); }
+  a { color: inherit; }
+  @media (prefers-reduced-motion: reduce) { .lamp { animation: none; } }
+</style>
 </head>
 <body>
+<main>
+  <h1>Prompt Prompter Pioneer Puppeteer</h1>
+  <p class="status"><span class="lamp"></span><span id="status">Reticulating dingadoo…</span></p>
+  <p class="sub" id="thinking">Reading what the last puppeteer left before prompting again.</p>
+
+  <section data-loop="progression">
+    <header><h2>Progression</h2><span class="state">running</span></header>
+    <noscript><pre>prompt → prompter → pioneer → puppeteer</pre></noscript>
+  </section>
+
+  <section data-loop="refinement">
+    <header><h2>Refinement</h2><span class="state">running</span></header>
+    <noscript><pre>puppeteer → prompt → prompter → pioneer → puppeteer
+    ↑                                          │
+    └──────────────────────────────────────────┘</pre></noscript>
+  </section>
+
+  <section data-loop="exploration">
+    <header><h2>Exploration</h2><span class="state">running</span></header>
+    <noscript><pre>                   ┌─ pioneer_a ─┐
+prompt → prompter ─┼─ pioneer_b ─┼─ puppeteer
+                   └─ pioneer_c ─┘</pre></noscript>
+  </section>
+
+  <section data-loop="autonomization">
+    <header><h2>Autonomization</h2><span class="state">running</span></header>
+    <noscript><pre>puppeteer_a ──┐
+puppeteer_b ──┼── phi_quantizer ── puppeteer_prompt (new generation)
+puppeteer_c ──┘</pre></noscript>
+  </section>
+
+  <footer><a href="https://github.com/ezexe/p4">github.com/ezexe/p4</a></footer>
+</main>
+
+<script>
+// Each loop is drawn from the same few facts: its nodes, the routes a prompt takes through them, and, for
+// Refinement, the way back from the last node to the first. Every token of every loop moves on one clock.
+const LOOPS = {
+  progression: {
+    height: 84,
+    nodes: { p: ["prompt", 100, 42], r: ["prompter", 275, 42], i: ["pioneer", 450, 42], u: ["puppeteer", 625, 42] },
+    routes: [["p", "r", "i", "u"]],
+    waves: 4,
+  },
+  refinement: {
+    height: 138,
+    nodes: {
+      u0: ["puppeteer", 75, 42], p: ["prompt", 215, 42], r: ["prompter", 355, 42], i: ["pioneer", 495, 42],
+      u1: ["puppeteer", 645, 42],
+    },
+    routes: [["u0", "p", "r", "i", "u1"]],
+    back: 112,
+    waves: 2,
+  },
+  exploration: {
+    height: 176,
+    nodes: {
+      p: ["prompt", 70, 88], r: ["prompter", 215, 88],
+      a: ["pioneer_a", 420, 30], b: ["pioneer_b", 420, 88], c: ["pioneer_c", 420, 146],
+      u: ["puppeteer", 635, 88],
+    },
+    routes: [["p", "r", "a", "u"], ["p", "r", "b", "u"], ["p", "r", "c", "u"]],
+    waves: 2,
+  },
+  autonomization: {
+    height: 176,
+    nodes: {
+      a: ["puppeteer_a", 85, 30], b: ["puppeteer_b", 85, 88], c: ["puppeteer_c", 85, 146],
+      m: ["phi_quantizer", 350, 88], p: ["puppeteer_prompt", 610, 88],
+    },
+    routes: [["a", "m", "p"], ["b", "m", "p"], ["c", "m", "p"]],
+    notes: [["new generation", 610, 126]],
+    waves: 2,
+  },
+};
+
+const WIDTH = 720, NODE_H = 32, SPEED = 85; // SPEED in drawing units a second
+const NS = "http://www.w3.org/2000/svg";
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function el(name, attrs, parent) {
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// From a's right edge to b's left edge: a line on one row, a curve between rows.
+function hop(a, b) {
+  const ax = a.x + a.w / 2, bx = b.x - b.w / 2, mx = (ax + bx) / 2;
+  return a.y === b.y ? `L ${bx} ${b.y}` : `C ${mx} ${a.y} ${mx} ${b.y} ${bx} ${b.y}`;
+}
+
+function draw(section, loop) {
+  const svg = el("svg", { viewBox: `0 0 ${WIDTH} ${loop.height}`, role: "img", "aria-label": section.dataset.loop });
+  const defs = el("defs", {}, svg);
+  const id = "head-" + section.dataset.loop;
+  el("path", { d: "M 0 0 L 8 4 L 0 8 z", class: "head" },
+    el("marker", { id, markerWidth: 8, markerHeight: 8, refX: 8, refY: 4, orient: "auto", markerUnits: "userSpaceOnUse" }, defs));
+  const edges = el("g", {}, svg), tokens = el("g", {}, svg), boxes = el("g", {}, svg);
+
+  const nodes = {};
+  for (const key in loop.nodes) {
+    const [label, x, y] = loop.nodes[key];
+    nodes[key] = { label, x, y, w: label.length * 8.6 + 22 };
+  }
+
+  // The way back runs under the row, from the bottom of the last node to the bottom of the first.
+  let back = "";
+  if (loop.back) {
+    const route = loop.routes[0], last = nodes[route[route.length - 1]], first = nodes[route[0]];
+    const top = last.y + NODE_H / 2, y = loop.back, r = 12;
+    back = `L ${last.x} ${y - r} Q ${last.x} ${y} ${last.x - r} ${y} L ${first.x + r} ${y} ` +
+           `Q ${first.x} ${y} ${first.x} ${y - r} L ${first.x} ${first.y + NODE_H / 2}`;
+    el("path", { d: `M ${last.x} ${top} ${back}`, class: "edge", "marker-end": `url(#${id})` }, edges);
+  }
+
+  const drawn = new Set(), paths = [];
+  for (const route of loop.routes) {
+    let d = `M ${nodes[route[0]].x} ${nodes[route[0]].y}`;
+    for (let n = 0; n + 1 < route.length; n++) {
+      const a = nodes[route[n]], b = nodes[route[n + 1]], start = `${a.x + a.w / 2} ${a.y}`;
+      d += ` L ${start} ${hop(a, b)}`;
+      const pair = route[n] + ">" + route[n + 1];
+      if (!drawn.has(pair)) {
+        drawn.add(pair);
+        el("path", { d: `M ${start} ${hop(a, b)}`, class: "edge", "marker-end": `url(#${id})` }, edges);
+      }
+    }
+    const last = nodes[route[route.length - 1]], first = nodes[route[0]];
+    d += ` L ${last.x} ${last.y}`;
+    if (back) d += ` L ${last.x} ${last.y + NODE_H / 2} ${back} L ${first.x} ${first.y}`;
+    paths.push(d);
+  }
+
+  for (const key in nodes) {
+    const n = nodes[key], g = el("g", { class: "node" }, boxes);
+    el("rect", { x: n.x - n.w / 2, y: n.y - NODE_H / 2, width: n.w, height: NODE_H, rx: 6 }, g);
+    el("text", { x: n.x, y: n.y }, g).textContent = n.label;
+  }
+  for (const [text, x, y] of loop.notes || []) el("text", { x, y, class: "note" }, boxes).textContent = text;
+
+  const holder = document.createElement("div");
+  holder.className = "scroll";
+  holder.appendChild(svg);
+  section.appendChild(holder);
+
+  // The routes of one loop share a duration, so the prompts that fork together arrive together.
+  if (still) return;
+  const longest = Math.max(...paths.map(d => el("path", { d }).getTotalLength()));
+  const dur = longest / SPEED;
+  for (const d of paths) {
+    for (let w = 0; w < loop.waves; w++) {
+      const dot = el("circle", { r: 4.5, class: "token" }, tokens);
+      el("animateMotion", { path: d, dur: dur + "s", begin: -(dur * w / loop.waves) + "s", repeatCount: "indefinite" }, dot);
+    }
+  }
+}
+
+for (const section of document.querySelectorAll("section[data-loop]")) draw(section, LOOPS[section.dataset.loop]);
+
+// The status plays a shuffle: a verb from the spinner of Claude Code's terminal, and a booglybop attached to it.
+const VERBS = [
+  "Accomplishing", "Actioning", "Actualizing", "Baking", "Booping", "Brewing", "Calculating", "Cerebrating",
+  "Channelling", "Churning", "Clauding", "Coalescing", "Cogitating", "Combobulating", "Computing", "Concocting",
+  "Conjuring", "Considering", "Contemplating", "Cooking", "Crafting", "Creating", "Crunching", "Deciphering",
+  "Deliberating", "Determining", "Discombobulating", "Divining", "Doing", "Effecting", "Elucidating", "Enchanting",
+  "Envisioning", "Finagling", "Flibbertigibbeting", "Forging", "Forming", "Frolicking", "Generating", "Germinating",
+  "Hatching", "Herding", "Honking", "Hustling", "Ideating", "Imagining", "Incubating", "Inferring", "Jiving",
+  "Manifesting", "Marinating", "Meandering", "Moseying", "Mulling", "Musing", "Mustering", "Noodling", "Percolating",
+  "Perusing", "Philosophising", "Pondering", "Pontificating", "Processing", "Puttering", "Puzzling", "Reticulating",
+  "Ruminating", "Scheming", "Schlepping", "Shimmying", "Shucking", "Simmering", "Smooshing", "Spelunking", "Spinning",
+  "Stewing", "Sussing", "Synthesizing", "Thinking", "Tinkering", "Transmuting", "Unfurling", "Unravelling", "Vibing",
+  "Wandering", "Whirring", "Wibbling", "Wizarding", "Working", "Wrangling",
+];
+// The prepared booglybops, and the parts a new one is made of on the spot.
+const BOOGLYBOPS = [
+  "dingadoo", "dimbus", "blarfoctrate", "cragglesnood", "bugglewump", "booglify", "snorfblat", "wibbledonk",
+  "glorptastic", "frindlewhack", "zoobadoodle", "plimbify", "skronkulate", "dweezlebop", "flumbuggery",
+  "grobnoxicate", "twizzlefrap", "bimblecrank", "squonkify", "yarbleflux", "noodlebrump", "crumbobulate",
+];
+const HEADS = ["bling", "dimb", "blarf", "crag", "boog", "snorf", "wibb", "glorp", "frind", "zoob", "plimb",
+  "skronk", "dweez", "flumb", "grob", "twizz", "bimb", "squonk", "yarb", "nood"];
+const MIDDLES = ["o", "le", "a", "oo", "octra", "ood", "ul", "ifi", "ada", "ump"];
+const TAILS = ["fy", "sle", "gy", "cate", "doo", "bop", "wump", "flux", "donk", "late", "nate", "snood"];
+
+const pick = list => list[Math.floor(Math.random() * list.length)];
+// A deck deals every entry once, in a new order, before any entry comes again.
+function deck(list) {
+  let left = [];
+  return () => {
+    if (!left.length) left = list.slice().sort(() => Math.random() - 0.5);
+    return left.pop();
+  };
+}
+const verb = deck(VERBS), prepared = deck(BOOGLYBOPS);
+const booglybop = () => Math.random() < 0.5 ? prepared() : pick(HEADS) + pick(MIDDLES) + pick(TAILS);
+
+// What the work thinks to itself under the status, a new sentence at every shift.
+const THINKING = [
+  "Reading what the last puppeteer left before prompting again.",
+  "The prompter's draft names three pioneers, so checking that each one has ground of its own.",
+  "pioneer_b came back first. Holding its answer until a and c land.",
+  "Two pioneers disagree, so the puppeteer needs both readings, not an average.",
+  "This pass changed less than the one before it. One more round, then stop.",
+  "The loop closes here: what the puppeteer saw becomes the next prompt.",
+  "Folding three puppeteers into one and keeping what all three kept.",
+  "Quantizing what is left into a prompt the next generation can start from.",
+  "Is this a new prompt, or the old one again with a different name?",
+  "Taking the piece out to see what still stands without it.",
+  "Putting it back the other way round to see if it reads the same.",
+  "The prompt says more than the prompter can carry, so splitting it in two.",
+  "Nothing came back from pioneer_c yet. Waiting, not guessing.",
+  "Checking the answer against the question it was forked from.",
+  "A branch finished, and its reply goes up to the puppeteer that forked it.",
+  "Tracing the way back from the last node to the first.",
+  "Same route as the last round, so looking for what is different this time.",
+  "Every section is on a loop of its own, and none of them waits on another.",
+  "The first draft was enough to start. The second is the one to keep.",
+  "Asking the prompter what it would ask before sending anyone out.",
+  "Three routes, one arrival: lining the pioneers up so they land together.",
+  "What the pioneers found does not fit the prompt, so the prompt changes.",
+];
+const thought = deck(THINKING);
+
+const status = document.getElementById("status"), thinking = document.getElementById("thinking");
+// The thought holds for three shifts of the status.
+let shift = 0;
+function play() {
+  status.textContent = `${verb()} ${booglybop()}…`;
+  if (shift++ % 3 === 0) thinking.textContent = thought();
+}
+play();
+if (!still) setInterval(play, 2200);
+</script>
 </body>
 </html>
