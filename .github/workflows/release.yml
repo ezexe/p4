@@ -4,7 +4,7 @@ name: release
 # plugin's folder is made, the plugin is published as the npm package @ezexe/<plugin> on GitHub Packages, the commit is
 # tagged <plugin>--v<version> by `claude plugin tag`, and a GitHub release of that tag holds the zip. A push that
 # raises no version releases nothing. To release a plugin, raise version in its
-# lbiza/plugins/<plugin>/.claude-plugin/plugin.json, the one file that holds it.
+# vibe5/plugins/<plugin>/.claude-plugin/plugin.json, the one file that holds it.
 #
 # The package is published before the tag is made, so a release whose package fails leaves no tag behind. It holds no
 # secret: the package, the tag and the release are made with the token GitHub gives the run.
@@ -33,7 +33,7 @@ jobs:
         name: List the plugins whose version has no tag yet
         run: |
           new=()
-          for manifest in lbiza/plugins/*/.claude-plugin/plugin.json; do
+          for manifest in vibe5/plugins/*/.claude-plugin/plugin.json; do
             name=$(jq -r .name "$manifest")
             version=$(jq -r .version "$manifest")
             tag="$name--v$version"
@@ -74,16 +74,16 @@ jobs:
           npm install -g @anthropic-ai/claude-code@latest
           claude --version
       - name: Make the zip of the plugin's tracked files
-        run: git archive --format=zip --prefix="$NAME/" -o "$RUNNER_TEMP/$NAME-$VERSION.zip" "HEAD:lbiza/plugins/$NAME"
+        run: git archive --format=zip --prefix="$NAME/" -o "$RUNNER_TEMP/$NAME-$VERSION.zip" "HEAD:vibe5/plugins/$NAME"
       - name: Publish the npm package to GitHub Packages
         env:
           NODE_AUTH_TOKEN: ${{ github.token }}
         run: |
           stage="$RUNNER_TEMP/package"
           mkdir -p "$stage"
-          git archive --format=tar "HEAD:lbiza/plugins/$NAME" | tar -x -C "$stage"
+          git archive --format=tar "HEAD:vibe5/plugins/$NAME" | tar -x -C "$stage"
           jq -n --arg name "$PACKAGE" --arg version "$VERSION" \
-            --arg description "$(jq -r .description "lbiza/plugins/$NAME/.claude-plugin/plugin.json")" \
+            --arg description "$(jq -r .description "vibe5/plugins/$NAME/.claude-plugin/plugin.json")" \
             --arg url "https://github.com/${{ github.repository }}.git" \
             '{name: $name, version: $version, description: $description, license: "MIT",
               repository: {type: "git", url: $url},
@@ -103,7 +103,7 @@ jobs:
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            claude plugin tag "lbiza/plugins/$NAME" --push
+            claude plugin tag "vibe5/plugins/$NAME" --push
           fi
       - name: Release the zip
         env:

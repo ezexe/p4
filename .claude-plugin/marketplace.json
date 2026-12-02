@@ -9,15 +9,15 @@
   "plugins": [
     {
       "name": "temportal",
-      "source": "./lbiza/plugins/temportal"
+      "source": "./vibe5/plugins/temportal"
     },
     {
       "name": "skillex",
-      "source": "./lbiza/plugins/skillex"
+      "source": "./vibe5/plugins/skillex"
     },
     {
       "name": "plugio",
-      "source": "./lbiza/plugins/plugio"
+      "source": "./vibe5/plugins/plugio"
     }
   ]
 }
