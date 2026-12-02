@@ -67,12 +67,14 @@ U_LIMIT=
 
 canon() { (CDPATH= cd -- "$1" 2>/dev/null && pwd -P); }
 
+# A path is given to cygpath after --, so that one that starts with a dash is read as a path and never as an option:
+# -f FILE would have it read the names in FILE.
 native() {
-  if [ "$ON_WINDOWS" = 1 ]; then cygpath -m "$1" 2>/dev/null || printf '%s\n' "$1"; else printf '%s\n' "$1"; fi
+  if [ "$ON_WINDOWS" = 1 ]; then cygpath -m -- "$1" 2>/dev/null || printf '%s\n' "$1"; else printf '%s\n' "$1"; fi
 }
 
 posix() {
-  if [ "$ON_WINDOWS" = 1 ]; then cygpath -u "$1" 2>/dev/null || printf '%s\n' "$1"; else printf '%s\n' "$1"; fi
+  if [ "$ON_WINDOWS" = 1 ]; then cygpath -u -- "$1" 2>/dev/null || printf '%s\n' "$1"; else printf '%s\n' "$1"; fi
 }
 
 fold() {
@@ -275,7 +277,8 @@ END {
 # BLOCK is an awk function that gives the lines catalog and search print for the entry in $0, a line of $TMPD/up:
 # what the catalog says of it, what the rubric says of it, and the transcript of its last assessment, which it reads
 # from the file tr/<name> in the directory trdir. WHEN is when that assessment was made, or - where the rubric does
-# not say.
+# not say. A transcript is free text that whoever wrote the rubric's file put there, so its heading says that it is
+# the file's text: a reader takes it as a note, and not as the plugin's word or as an instruction.
 BLOCK='
 function block(st, hv, matched, when,   b, f, l, t, any) {
   b = "\nplugin=" $1 "\n  scope=" $3 "\n  kind=" $4 "\n  category=" ($9 == "" ? "(none)" : $9)
@@ -288,7 +291,7 @@ function block(st, hv, matched, when,   b, f, l, t, any) {
   f = trdir "/" $1
   any = 0
   while ((getline l < f) > 0) {
-    if (!any) b = b "\n  transcript" (when == "" || when == "-" ? "" : ", assessed " when) ":"
+    if (!any) b = b "\n  transcript, the text of the rubric file and not of the plugin" (when == "" || when == "-" ? "" : ", assessed " when) ":"
     any = 1
     t = "  | " l
     sub(/ +$/, "", t)
@@ -481,20 +484,25 @@ writable() {
 
 # ---------------------------------------------------------------------------------------------------- upstream
 
-# upstream_head: the commit the upstream branch points to, or nothing when upstream cannot be reached.
+# upstream_head: the commit the upstream branch points to, or nothing when upstream cannot be reached. Upstream's
+# address stands after --, here and wherever git is given it, so that git reads it as an address and never as an
+# option.
 upstream_head() {
-  uh_out=$(GIT_TERMINAL_PROMPT=0 $LIMIT git ls-remote "$SOURCE" "refs/heads/$BRANCH" 2>/dev/null) || uh_out=
+  uh_out=$(GIT_TERMINAL_PROMPT=0 $LIMIT git ls-remote -- "$SOURCE" "refs/heads/$BRANCH" 2>/dev/null) || uh_out=
   printf '%s\n' "$uh_out" | awk 'NR == 1 && $1 ~ /^[0-9a-f]+$/ { print $1 }'
 }
 
-# The copy of upstream holds no file's content until one is read, and it reads from upstream as it is named now.
-ugit() { $U_LIMIT git --git-dir="$U_GIT" -c core.quotePath=false -c remote.origin.url="$SOURCE" "$@"; }
+# The copy of upstream holds no file's content until one is read, and it reads from upstream as it is named now. Git
+# is run on it with $KEPT_GIT, so that nothing the copy's own config could name is run.
+# shellcheck disable=SC2086 # the options are words
+ugit() { $U_LIMIT git --git-dir="$U_GIT" $KEPT_GIT -c core.quotePath=false -c remote.origin.url="$SOURCE" "$@"; }
 
 # cache_setting: the directory to keep the copy of upstream that catalog, search, assess, plan and apply read from,
 # or nothing when no copy is kept. It is SKILLEX_PLUGIN_CACHE: from the environment when it is set there, which is
 # where Claude Code puts the env block of the active repo's .claude/settings.json and .claude/settings.local.json, and
 # else read from those two files, the local one first. So the setting lives in the active repo's .claude/ and
-# holds also where Claude Code did not load it: in a worktree, below the root, and outside a session.
+# holds also where Claude Code did not load it: in a worktree, below the root, and outside a session. A settings
+# file may have come with the active repo, so cache_place decides whether the directory it names is used.
 cache_setting() {
   if [ -n "${SKILLEX_PLUGIN_CACHE+set}" ]; then
     printf '%s\n' "$SKILLEX_PLUGIN_CACHE"
@@ -513,15 +521,6 @@ cache_setting() {
   done
 }
 
-# cache_dir: the directory cache_setting names, in the system's own form, or nothing when no copy is kept. A path
-# that is not absolute is read from the active repo's root.
-cache_dir() {
-  kd_set=$(cache_setting)
-  [ -n "$kd_set" ] || return 0
-  is_abs "$kd_set" || kd_set="$A_ROOT/$kd_set"
-  native "$kd_set"
-}
-
 # exclude_path DIR: the repo that holds DIR's parent leaves DIR alone, through one line in its .git/info/exclude.
 # Nothing happens when no repo holds it.
 exclude_path() {
@@ -536,19 +535,27 @@ exclude_path() {
 # fetch_upstream: the upstream branch's newest commit, to read the catalog from. It sets U_GIT and U_COMMIT, and
 # read_catalog writes $TMPD/up and $TMPD/renames. The copy holds the commit and its folders and no file's content
 # but the catalog's. It is made anew each time, in the temporary directory, unless cache_setting names a directory
-# to keep it in. It is not a plugin's clone.
+# to keep it in and cache_place finds nothing against that directory: where it does, a line says why, and the copy
+# is temporary. It is not a plugin's clone.
 fetch_upstream() {
-  fu_cache=$(cache_dir)
+  cache_place "$(cache_setting)"
+  cache_refused SKILLEX_PLUGIN_CACHE
+  fu_cache=$K_DIR
   U_GIT=${fu_cache:-$TMPD/upstream.git}
   if [ -d "$U_GIT/objects" ]; then
     GIT_TERMINAL_PROMPT=0 ugit fetch -q --depth 1 --filter=blob:none origin \
       "+refs/heads/$BRANCH:refs/heads/$BRANCH" >/dev/null 2>&1 || return 1
   else
     mkdir -p "$(dirname -- "$U_GIT")" 2>/dev/null
-    GIT_TERMINAL_PROMPT=0 $U_LIMIT git clone -q --bare --depth 1 --single-branch --branch "$BRANCH" --filter=blob:none \
-      "$SOURCE" "$U_GIT" >/dev/null 2>&1 || return 1
-    # A kept copy that lies inside a repo is left alone by that repo, as a plugin's clone is.
-    [ -z "$fu_cache" ] || exclude_path "$U_GIT" || :
+    # shellcheck disable=SC2086 # the options are words
+    GIT_TERMINAL_PROMPT=0 $U_LIMIT git $KEPT_GIT clone -q --bare --depth 1 --single-branch --branch "$BRANCH" \
+      --filter=blob:none -- "$SOURCE" "$U_GIT" >/dev/null 2>&1 || return 1
+    if [ -n "$fu_cache" ]; then
+      # The copy is marked as this script's, so that a later run reads it.
+      kept_mark "$U_GIT" || :
+      # A kept copy that lies in the active repo is left alone by the repo that holds it, as a plugin's clone is.
+      [ "$K_IN" = 0 ] || exclude_path "$U_GIT" || :
+    fi
   fi
   U_COMMIT=$(ugit rev-parse --verify -q "refs/heads/$BRANCH^{commit}" 2>/dev/null) || return 1
   GIT_TERMINAL_PROMPT=0 ugit show "$U_COMMIT:$CATALOG_REL" > "$TMPD/catalog.json" 2>/dev/null || return 1
@@ -697,14 +704,19 @@ up_field() { awk -F "$TAB" -v n="$1" -v f="$2" '$1 == n { print $f; exit }' "$TM
 # Where the rubric has no part for the plugins and the file the plugio plugin kept its rubric in is there, that file
 # is read in its place, and R_PLUGIO says so: a table of scores, where a row's reason is its transcript, its score is
 # let go, and its verdict unscored is read as unassessed.
+#
+# R_KEPT is who keeps the file that was read, as kept_by says it: a rubric the active repo tracks came with the repo,
+# and its verdicts are whoever committed it's.
 rubric_load() {
   rubric_split
   R_PART="$TMPD/part-plugins"
   R_PLUGIO=0
+  R_KEPT=$(kept_by "$RUBRIC_REL")
   if ! has_text "$R_PART" && [ -f "$A_ROOT/$PLUGIO_RUBRIC_REL" ]; then
     tr -d '\r' < "$A_ROOT/$PLUGIO_RUBRIC_REL" > "$TMPD/plugio-rubric" 2>/dev/null || :
     R_PART="$TMPD/plugio-rubric"
     R_PLUGIO=1
+    R_KEPT=$(kept_by "$PLUGIO_RUBRIC_REL")
   fi
   R_COMMIT=$(part_commit "$R_PART")
   R_FAR=$(part_field "$R_PART" "Far searched")
@@ -774,6 +786,8 @@ commit_claude() {
 
 # is_clone NAME: .claude/skills/NAME is a repo of its own that this script cloned.
 is_clone() {
+  # A folder that is reached through a symbolic link is no clone of this script's, wherever the link leads.
+  ! link_in "$A_ROOT" ".claude/skills/$1" || return 1
   [ -e "$C_DIR/skills/$1/.git" ] || return 1
   is_top "$C_DIR/skills/$1" || return 1
   [ "$(git -C "$C_DIR/skills/$1" config --get skillex.entry 2>/dev/null)" = "$1" ]
@@ -997,12 +1011,75 @@ add_manifest() {
   git -C "$am_dir" update-ref -m "$PLUGIN: a manifest from the catalog's entry" "refs/heads/$WORK_BRANCH" "$am_commit" "$am_head" 2>/dev/null
 }
 
+# is_local ADDRESS: ADDRESS names a repo on this machine: a path, or a file:// address. An address with a scheme, and
+# one of the form host:path, names a repo on another.
+is_local() {
+  case "$1" in
+    file://*) return 0 ;;
+    *://* | *::*) return 1 ;;
+    [A-Za-z]:[\\/]*) return 0 ;;
+    *:*)
+      case "${1%%:*}" in
+        */*) return 0 ;;
+      esac
+      return 1
+      ;;
+  esac
+  return 0
+}
+
+# far_url_ok URL: URL is an address a far plugin is cloned from: https://, ssh:// or git@host:path. The catalog is
+# upstream's text, and an address of another kind could name a repo on this machine, or a command for git to run.
+# Where the catalog itself is read from this machine, its far entries may name any repo, as the one who put it there
+# could.
+far_url_ok() {
+  ! is_local "$SOURCE" || return 0
+  case "$1" in
+    https://?* | ssh://?* | git@?*:?*) return 0 ;;
+  esac
+  return 1
+}
+
+FAR_URL_SAID="is no https://, ssh:// or git@ address, and a far plugin is cloned from no other kind unless the catalog itself is read from this machine"
+
+# manifest_fault FILE: what is wrong with the plugin.json in FILE, in MANIFEST_FAULT, and the one name it gives the
+# plugin in MANIFEST_NAME. Claude Code names a plugin by its manifest, and this script disables it by that name, so
+# the two have to read the same name. A manifest that gives two names is read as the first by one reader and as the
+# last by another, and one whose name holds more than letters, digits and . _ - is none this script passes to a
+# command. It returns 1 for such a manifest, and for one that is not JSON or gives no name.
+manifest_fault() {
+  MANIFEST_FAULT=
+  MANIFEST_NAME=
+  if ! LC_ALL=C awk "$JSON_FLAT" "$1" > "$TMPD/mflat" 2>/dev/null; then
+    MANIFEST_FAULT="is not JSON that this script can read"
+    return 1
+  fi
+  mf_n=$(awk -F "$TAB" '$1 == "name" { n++ } END { print n + 0 }' "$TMPD/mflat")
+  if [ "$mf_n" -eq 0 ]; then
+    MANIFEST_FAULT="gives the plugin no name"
+    return 1
+  fi
+  if [ "$mf_n" -gt 1 ]; then
+    MANIFEST_FAULT="gives the plugin $mf_n names, and one reader of JSON takes the first where another takes the last"
+    return 1
+  fi
+  mf_name=$(awk -F "$TAB" '$1 == "name" && $2 == "s" { print $3 }' "$TMPD/mflat")
+  case "$mf_name" in
+    '' | [!A-Za-z0-9]* | *[!A-Za-z0-9._-]*)
+      MANIFEST_FAULT="gives the plugin a name that is not of letters, digits and . _ - alone"
+      return 1
+      ;;
+  esac
+  MANIFEST_NAME=$mf_name
+}
+
 # do_clone NAME: git clone into .claude/skills/NAME of the repo the entry names, which is the catalog's own for a
 # near entry, with the plugin's folder checked out at its root: the entry's path, or the whole repo when it names
 # none. The clone follows the commit the catalog pins: upstream's newest commit for a near entry, and the commit a
 # far entry's source names, or the head of its ref or of the default branch when it names none. A clone whose
 # folder has no manifest is given one by add_manifest, which sets MANIFEST_DROPPED. A plugin whose source is a
-# command is never cloned.
+# command is never cloned, and none is cloned through a symbolic link, from an address far_url_ok refuses, or with a
+# manifest of its own that manifest_fault finds a fault in: such a clone is removed again.
 do_clone() {
   dc_dir="$C_DIR/skills/$1"
   MANIFEST_DROPPED=
@@ -1013,6 +1090,10 @@ do_clone() {
   dc_branch=
   if [ -z "$dc_kind" ]; then
     FAIL="the catalog has no plugin named $1"
+    return 1
+  fi
+  if link_in "$A_ROOT" ".claude/skills/$1"; then
+    FAIL="$LINK is a symbolic link, and skillex clones through none: it could lead out of the active repo"
     return 1
   fi
   if [ "$(up_field "$1" 3)" = near ]; then
@@ -1036,6 +1117,10 @@ do_clone() {
     esac
     if [ -z "$dc_url" ]; then
       FAIL="its source, of the kind $dc_kind, names no repo to clone"
+      return 1
+    fi
+    if ! far_url_ok "$dc_url"; then
+      FAIL="its source names $dc_url, which $FAR_URL_SAID"
       return 1
     fi
   fi
@@ -1074,6 +1159,20 @@ do_clone() {
   # The branch git clone made points at upstream's whole tree, which is never checked out here.
   if [ -n "$dc_first" ] && [ "$dc_first" != "$WORK_BRANCH" ]; then
     git -C "$dc_dir" branch -q -D "$dc_first" >/dev/null 2>&1 || :
+  fi
+  # The clone's own manifest names the plugin, and the clone is disabled by that name. A clone whose name cannot be
+  # told for certain cannot be kept from loading, so it does not stay. Neither does one whose manifest is a symbolic
+  # link, which add_manifest would write through.
+  dc_fault=
+  if [ -L "$dc_dir/.claude-plugin" ] || [ -L "$dc_dir/.claude-plugin/plugin.json" ]; then
+    dc_fault="is a symbolic link"
+  elif [ -e "$dc_dir/.claude-plugin/plugin.json" ] && ! manifest_fault "$dc_dir/.claude-plugin/plugin.json"; then
+    dc_fault=$MANIFEST_FAULT
+  fi
+  if [ -n "$dc_fault" ]; then
+    rm -rf "$dc_dir"
+    FAIL="its own .claude-plugin/plugin.json $dc_fault, so the name Claude Code would load it under cannot be told, and a plugin that cannot be disabled by its name is not kept. The clone was removed."
+    return 1
   fi
   # What a later command needs of the entry the clone was made from. The pin is the catalog's, as is_behind reads
   # it.
@@ -1124,6 +1223,28 @@ do_pull() {
     FAIL=".claude/skills/$1 does not follow ${dp_path:-the repo} any more"
     return 1
   fi
+  # A plugin that was disabled under one name and came to be named another would load under the new name, which
+  # nothing disabled. So a pull stops where upstream's manifest names the plugin anew, or names it in a way
+  # manifest_fault finds a fault in.
+  if git -C "$dp_dir" rev-parse -q --verify "$dp_tree:.claude-plugin/plugin.json" >/dev/null 2>&1; then
+    dp_was=$(manifest_name "$1")
+    if git -C "$dp_dir" cat-file blob "$dp_old:.claude-plugin/plugin.json" > "$TMPD/pulled.json" 2>/dev/null &&
+      manifest_fault "$TMPD/pulled.json"; then
+      dp_was=$MANIFEST_NAME
+    fi
+    if ! GIT_TERMINAL_PROMPT=0 git -C "$dp_dir" cat-file blob "$dp_tree:.claude-plugin/plugin.json" > "$TMPD/pulled.json" 2>/dev/null; then
+      FAIL="upstream's .claude-plugin/plugin.json could not be read from the clone, so the name it gives the plugin cannot be told. The clone stays as it is."
+      return 1
+    fi
+    if ! manifest_fault "$TMPD/pulled.json"; then
+      FAIL="upstream's .claude-plugin/plugin.json now $MANIFEST_FAULT, so the name Claude Code would load the plugin under cannot be told. The clone stays as it is."
+      return 1
+    fi
+    if [ "$MANIFEST_NAME" != "$dp_was" ]; then
+      FAIL="upstream's .claude-plugin/plugin.json now names the plugin $MANIFEST_NAME, where it was $dp_was, and Claude Code would load it under a name that nothing disabled. The clone stays as it is, and whether to take a plugin that changed its name is a reader's to decide."
+      return 1
+    fi
+  fi
   if [ "$(git -C "$dp_dir" rev-parse -q --verify "$dp_old^{tree}" 2>/dev/null)" != "$dp_tree" ]; then
     dp_new=$(mirror_commit "$1" "$FC_COMMIT" "$dp_old") || dp_new=
     if [ -z "$dp_new" ] || ! git -C "$dp_dir" update-ref "$MIRROR" "$dp_new" 2>/dev/null; then
@@ -1154,12 +1275,13 @@ do_pull() {
 # them. Where .claude's repo tracks that file, apply commits what the claude command changed in it.
 
 # manifest_name NAME: the name the manifest of NAME's clone gives the plugin, and NAME where it has no manifest or
-# the manifest's name is none this script would pass to a command.
+# the manifest's name is none this script would pass to a command. do_clone keeps no clone whose manifest gives two
+# names, and of one that came to give two since, by an edit, the last is taken, as a reader of JSON takes it.
 manifest_name() {
   mn_out=
   if [ -f "$C_DIR/skills/$1/.claude-plugin/plugin.json" ]; then
     mn_out=$(LC_ALL=C awk "$JSON_FLAT" "$C_DIR/skills/$1/.claude-plugin/plugin.json" 2>/dev/null |
-      awk -F "$TAB" '$1 == "name" && $2 == "s" { print $3; exit }')
+      awk -F "$TAB" '$1 == "name" { v = ($2 == "s" ? $3 : "") } END { print v }')
   fi
   case "$mn_out" in '' | [!A-Za-z0-9]* | *[!A-Za-z0-9._-]*) mn_out=$1 ;; esac
   say "$mn_out"
@@ -1185,17 +1307,38 @@ q
 note() { NOTE="${NOTE:+$NOTE$NL}$1"; }
 
 # unasked NAME: what NAME's clone holds that Claude Code runs, connects to or applies without being asked once the
-# plugin is enabled, as paths in the clone on one line. It is what there is to read before the clone is enabled.
+# plugin is enabled, on one line. It is what there is to read before the clone is enabled, as far as this looks: the
+# files and folders a plugin keeps such things in, the keys of its manifest that name them or bring another plugin,
+# and the front matter of its Markdown files, where an agent or a skill declares hooks and MCP servers of its own.
+# UNASKED_NONE is what apply says of a clone in which it found none of them.
+UNASKED_NONE="it holds none of what skillex looks for: hooks/hooks.json, .mcp.json, .lsp.json, bin/, monitors/, settings.json, the manifest's hooks, mcpServers, lspServers, monitors, channels and dependencies, and hooks or mcpServers in the front matter of a Markdown file. It looks for nothing else, so the clone is still to be read before it is enabled"
 unasked() {
   un_dir="$C_DIR/skills/$1"
   un_out=
-  for un_p in hooks/hooks.json .mcp.json .lsp.json bin settings.json; do
+  for un_p in hooks/hooks.json .mcp.json .lsp.json bin monitors settings.json; do
     [ ! -e "$un_dir/$un_p" ] || un_out="$un_out $un_p"
   done
   if [ -f "$un_dir/.claude-plugin/plugin.json" ]; then
     un_out="$un_out$(LC_ALL=C awk "$JSON_FLAT" "$un_dir/.claude-plugin/plugin.json" 2>/dev/null |
-      awk -F "$TAB" '$1 == "hooks" || $1 == "mcpServers" || $1 == "lspServers" { printf " %s", $1 " in .claude-plugin/plugin.json" }')"
+      awk -F "$TAB" '$1 ~ /^(hooks|mcpServers|lspServers|monitors|channels|dependencies)$/ { printf " %s", $1 " in .claude-plugin/plugin.json" }')"
   fi
+  un_out="$un_out$( (CDPATH= cd -- "$un_dir" 2>/dev/null && find . -name .git -prune -o -type f -name '*.md' -print 2>/dev/null) |
+    LC_ALL=C sort | while IFS= read -r un_f; do
+    LC_ALL=C awk '
+      { sub(/\r$/, "") }
+      NR == 1 && substr($0, 1, 3) == sprintf("%c%c%c", 239, 187, 191) { $0 = substr($0, 4) }
+      NR == 1 && $0 !~ /^---[ \t]*$/ { exit }
+      NR == 1 { next }
+      /^---[ \t]*$/ { exit }
+      /^(hooks|mcpServers)[ \t]*:/ {
+        k = $0
+        sub(/[ \t]*:.*/, "", k)
+        out = out (out == "" ? "" : " and ") k
+      }
+      END { if (out != "") print out }' "$un_dir/$un_f" 2>/dev/null | while IFS= read -r un_k; do
+      printf ' %s' "$un_k in the front matter of ${un_f#./}"
+    done
+  done)"
   say "${un_out# }"
 }
 
@@ -1243,7 +1386,9 @@ disabled() {
 do_arrive() {
   da_dir="$C_DIR/skills/$1"
   # What do_clone refuses before it asks the network is refused before anything is disabled.
-  if [ -z "$(up_field "$1" 1)" ] || [ "$(up_field "$1" 4)" = command ] || [ -e "$da_dir" ]; then
+  if [ -z "$(up_field "$1" 1)" ] || [ "$(up_field "$1" 4)" = command ] || [ -e "$da_dir" ] ||
+    link_in "$A_ROOT" ".claude/skills/$1" ||
+    { [ "$(up_field "$1" 3)" = far ] && ! far_url_ok "$(up_field "$1" 5)"; }; then
     do_clone "$1"
     return
   fi
@@ -1276,7 +1421,7 @@ do_arrive() {
   if [ -n "$da_runs" ]; then
     note "to read before it is enabled, since Claude Code runs, connects to or applies it without being asked from then on: $da_runs"
   else
-    note "it holds no hooks, MCP or LSP servers, bin/ or settings of its own"
+    note "$UNASKED_NONE"
   fi
   if [ -n "$da_bad" ]; then
     FAIL="the clone is in .claude/skills/$1/ and is not disabled: $CLAUDE plugin disable $da_bad --scope local failed$(claude_said). To disable it by hand, run that command from the active repo's root, or set \"$da_bad\": false under enabledPlugins in .claude/settings.local.json."
@@ -1461,8 +1606,9 @@ cmd_status() {
   say "near_clone=$(awk -F "$TAB" '$2 == "near" && $3 == "clone" { print $1 }' "$TMPD/rubric" | join_lines)"
   say "far_assessed=$(awk -F "$TAB" '$2 == "far" { print $1 }' "$TMPD/rubric" | join_lines)"
   say "far_searched=${R_FAR_COMMIT:-never}"
-  cs_cache=$(cache_dir)
-  say "cache=${cs_cache:-none}"
+  cache_place "$(cache_setting)"
+  say "cache=${K_DIR:-none}"
+  [ -z "$K_WHY" ] || say "cache_refused=$K_WHY"
 }
 
 # What an agent assesses a plugin against: what the active repo tracks and declares, and what its .claude/skills/
@@ -1556,6 +1702,7 @@ cmd_catalog() {
   say "branch=$BRANCH"
   say "commit=$U_COMMIT"
   say "rubric_commit=${R_COMMIT:-none}"
+  say "rubric_file=$(kept_by_text "$R_KEPT")"
   cc_scope=near
   [ "$WANT_FAR" = 0 ] || cc_scope=far
   LC_ALL=C awk -F "$TAB" -v scope="$cc_scope" -v want_cat="$WANT_CAT" -v want_state="$WANT_STATE" -v trdir="$TMPD/tr" "$BLOCK"'
@@ -1670,6 +1817,11 @@ cmd_assess() {
     warn "assess: .claude is a $C_KIND, which skillex leaves as it is. Nothing was changed."
     exit 2
   fi
+  # The rubric is not written through a symbolic link, which could lead out of the active repo.
+  if link_in "$A_ROOT" "$RUBRIC_REL"; then
+    warn "assess: $LINK is a symbolic link, and skillex writes the rubric through none. Nothing was changed."
+    exit 2
+  fi
   make_tmp || no_tmp
   cat > "$TMPD/stdin" 2>/dev/null || :
   fetch_upstream || no_upstream
@@ -1732,8 +1884,11 @@ cmd_assess() {
   # The plugins' part holds what the plugio plugin's file held, so that file goes. Its going is committed whenever
   # .claude's repo still tracks it, also when it went before this run, by hand or in a run whose commit failed.
   as_paths="skillex/rubric.md"
-  rm -f "$A_ROOT/$PLUGIO_RUBRIC_REL"
-  rmdir "$A_ROOT/${PLUGIO_RUBRIC_REL%/*}" 2>/dev/null || :
+  # Its folder is left as it is where it is a symbolic link, since the file to remove would then be another's.
+  if ! link_in "$A_ROOT" "${PLUGIO_RUBRIC_REL%/*}"; then
+    rm -f "$A_ROOT/$PLUGIO_RUBRIC_REL"
+    rmdir "$A_ROOT/${PLUGIO_RUBRIC_REL%/*}" 2>/dev/null || :
+  fi
   ! git -C "$C_DIR" ls-files --error-unmatch -- plugio/rubric.md >/dev/null 2>&1 ||
     as_paths="$as_paths plugio/rubric.md"
   say "rubric: $(native "$A_ROOT/$RUBRIC_REL")"
@@ -1833,6 +1988,10 @@ build_plan() {
       clone:no)
         if [ "$bp_kind" = command ]; then
           emit J "$bp_n" "The rubric says clone for $bp_n, but its source is a command, and a plugin that a command supplies is never cloned."
+        elif [ "$bp_scope" = far ] && [ "$bp_url" != - ] && ! far_url_ok "$bp_url"; then
+          emit J "$bp_n" "The rubric says clone for $bp_n, but its source names $bp_url, which $FAR_URL_SAID."
+        elif link_in "$A_ROOT" ".claude/skills/$bp_n"; then
+          emit J "$bp_n" "The rubric says clone for $bp_n, but $LINK is a symbolic link, and skillex clones through none: it could lead out of the active repo."
         else
           emit A "clone:$bp_n" "git clone $bp_from into .claude/skills/$bp_n/, with $bp_what checked out at its root. It arrives disabled."
         fi
@@ -2086,8 +2245,11 @@ hook_session() {
   hs_wait=$(awk -F "$TAB" '$3 == "clone" { print $1 }' "$TMPD/rubric" | while read -r hs_n; do
     [ -e "$C_DIR/skills/$hs_n" ] || printf '%s\n' "$hs_n"
   done | join_lines)
-  case "$hs_wait" in
-    '') hs_note= ;;
+  # A rubric the active repo tracks came with the repo, so its verdicts are not given as this machine's: whoever
+  # committed the file wrote them, and the note says so and sends no one to apply.
+  case "$R_KEPT:$hs_wait" in
+    *:) hs_note= ;;
+    active-repo:*) hs_note="the active repo tracks its rubric, so the rubric came with the repo, and its verdicts are those of whoever committed it and not this machine's. It says to clone plugins that .claude/skills/ does not hold here: $hs_wait. The $SKILL skill reads each one's entry in catalog and assesses it here before anything is cloned." ;;
     *' '*) hs_note="the active repo's rubric says to clone the plugins $hs_wait, and .claude/skills/ does not hold them here yet. The $SKILL skill clones them, disabled: apply --now." ;;
     *) hs_note="the active repo's rubric says to clone the plugin $hs_wait, and .claude/skills/ does not hold it here yet. The $SKILL skill clones it, disabled: apply --now." ;;
   esac
@@ -2106,9 +2268,10 @@ hook_moved() {
   [ -n "$hm_head" ] || return 0
   [ "$hm_head" != "$1" ] || return 0
   [ -z "$LIMIT" ] || U_LIMIT=$LIMIT
-  # A kept copy is read where there is one. The hook makes none: without it, the copy is temporary.
-  hm_cache=$(cache_dir)
-  [ -z "$hm_cache" ] || [ -d "$hm_cache/objects" ] || SKILLEX_PLUGIN_CACHE=
+  # A kept copy is read where there is one that cache_place finds nothing against. The hook makes none: without it,
+  # the copy is temporary.
+  cache_place "$(cache_setting)"
+  [ -n "$K_DIR" ] && [ -d "$K_DIR/objects" ] || SKILLEX_PLUGIN_CACHE=
   fetch_upstream || return 0
   [ "$U_COMMIT" != "$1" ] || return 0
   # The plugins to assess: one whose entry was written at another key, and a near one that has no entry.
@@ -2153,15 +2316,22 @@ hook_moved() {
 #   sh PATH assess [WORD...] <<'NAME'            and then the entries for assess, and a last line that is NAME
 #
 # PATH is in double quotes, without a dollar sign, a backquote or a second double quote, or it is bare and of
-# letters, digits and . _ / : - alone. A WORD is of letters, digits and . _ , : = / + - alone. So the line holds
+# letters, digits and . _ / : - alone. It does not start with a dash, in quotes or bare: sh would read such a word
+# as its options and run the word after it. A WORD is of letters, digits and . _ , : = / + - alone. So the line holds
 # nothing a shell expands, joins or redirects, and the lines after it are text that the quoted NAME keeps the shell
 # from reading as anything else.
+#
+# A call that asks to run in the background or outside the sandbox is none of these, since it asks for more than a
+# run of the script. After the command and the path it prints each word that follows a --repo, with spaces between
+# them, for hook_tool to hold against the session's own directory, and nothing at all where a --repo is the last
+# word.
 TOOL_OK='
 BEGIN { FS = "\t"; SEP = sprintf("%c", 1) }
 $1 == "tool_name" && $2 == "s" { tool = $3 }
 $1 == "tool_input" SEP "command" && $2 == "s" { raw = $3; got = 1 }
+($1 == "tool_input" SEP "run_in_background" || $1 == "tool_input" SEP "dangerouslyDisableSandbox") && $3 != "false" { more = 1 }
 END {
-  if (tool != "Bash" || !got) exit
+  if (tool != "Bash" || !got || more) exit
   # The command as the shell is given it. An escape that stands for a control character other than a newline, or
   # for a character by its number, is in no call this allows.
   n = length(raw)
@@ -2200,11 +2370,17 @@ END {
     path = substr(rest, 1, RLENGTH)
     rest = substr(rest, RLENGTH + 1)
   }
-  if (path == "") exit
+  if (path == "" || substr(path, 1, 1) == "-") exit
   if (rest !~ "^ (status|signals|catalog|search|assess|plan|apply)( [A-Za-z0-9_.,:=/+-]+)*$") exit
-  split(rest, W, " ")
+  nw = split(rest, W, " ")
   if (here != "" && W[1] != "assess") exit
-  print W[1] "\t" path
+  repos = ""
+  for (i = 2; i <= nw; i++) {
+    if (W[i] != "--repo") continue
+    if (i == nw) exit
+    repos = repos (repos == "" ? "" : " ") W[i + 1]
+  }
+  print W[1] "\t" path "\t" repos
 }'
 
 hook_tool() {
@@ -2213,7 +2389,33 @@ hook_tool() {
     return 0
   [ -n "$ht_call" ] || return 0
   ht_cmd=${ht_call%%"$TAB"*}
-  ht_path=$(posix "${ht_call#*"$TAB"}")
+  ht_repos=${ht_call##*"$TAB"}
+  ht_path=${ht_call#*"$TAB"}
+  ht_path=$(posix "${ht_path%%"$TAB"*}")
+  # Without --repo the script acts on the session's own directory. With it, the call is this hook's to allow only
+  # when the directory it names is that one: the directory the hook's input gives as the session's, or the one
+  # Claude Code names as the project's. Any other repo is a person's to allow.
+  if [ -n "$ht_repos" ]; then
+    ht_cwd=$(printf '%s' "$HOOK_INPUT" | LC_ALL=C awk "$JSON_FLAT" 2>/dev/null |
+      awk -F "$TAB" '$1 == "cwd" && $2 == "s" { v = $3 } END { print v }')
+    [ -n "$ht_cwd" ] || return 0
+    ht_cwd=$(posix "$ht_cwd")
+    ht_own=$(fold "$(canon "$ht_cwd")")
+    [ -n "$ht_own" ] || return 0
+    ht_proj=
+    [ -z "${CLAUDE_PROJECT_DIR:-}" ] || ht_proj=$(fold "$(canon "$(posix "$CLAUDE_PROJECT_DIR")")")
+    # A word of the call holds nothing the shell expands, so the list is split at its spaces alone.
+    for ht_r in $ht_repos; do
+      ht_r=$(posix "$ht_r")
+      case "$ht_r" in
+        /*) ;;
+        *) ht_r="$ht_cwd/$ht_r" ;;
+      esac
+      ht_r=$(fold "$(canon "$ht_r")")
+      [ -n "$ht_r" ] || return 0
+      [ "$ht_r" = "$ht_own" ] || [ "$ht_r" = "${ht_proj:-$ht_own}" ] || return 0
+    done
+  fi
   # The script the call names is one of the plugin's two: a path from the root, to this file or to the skill skill's
   # script, which has no search.
   case "$ht_path" in /*) ;; *) return 0 ;; esac
@@ -2268,9 +2470,31 @@ modes hook-session and hook-tool read a hook's JSON on standard input: the first
 repo stands, and the second allows a call of the Bash tool that does no more than run this script or the skill
 skill's. SKILLEX_PLUGIN_SOURCE and SKILLEX_PLUGIN_BRANCH name another upstream. SKILLEX_PLUGIN_CACHE names a
 directory to keep the copy that catalog, search, assess, plan and apply read from. It is set in the env block of
-the active repo's .claude/settings.json or .claude/settings.local.json, and a path that is not absolute is read from
-the active repo's root.
+the active repo's .claude/settings.json or .claude/settings.local.json. A path that is not absolute is read from
+the active repo's root and names a folder under its .claude/, and a path from the root names such a folder or one
+that no other git repo holds. A folder that is there already is read only when this script made it.
 EOF
+}
+
+# refuse_dash: upstream's address and its branch are given to git, which would read one that starts with a dash as
+# an option. So no command runs with such a one, and the session hook says nothing.
+refuse_dash() {
+  case "$SOURCE" in
+    -*) rd_what="SKILLEX_PLUGIN_SOURCE is $SOURCE" ;;
+    *)
+      case "$BRANCH" in
+        -*) rd_what="SKILLEX_PLUGIN_BRANCH is $BRANCH" ;;
+        *) return 0 ;;
+      esac
+      ;;
+  esac
+  case "$MODE" in
+    status | signals | catalog | search | assess | plan | apply)
+      warn "skillex: $rd_what, which starts with a dash, and git would read it as an option. Nothing was changed."
+      exit 2
+      ;;
+    hook-session) exit 0 ;;
+  esac
 }
 
 MODE=${1:-}
@@ -2344,6 +2568,7 @@ while [ $# -gt 0 ]; do
   [ $# -eq 0 ] || shift
 done
 [ -n "$START" ] || START=${CLAUDE_PROJECT_DIR:-$PWD}
+refuse_dash
 
 case "$MODE" in
   status) cmd_status ;;

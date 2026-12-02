@@ -257,6 +257,25 @@ is "$(key "$(sk status --repo "$O")" rubric)" none "the skills' part, where the 
 has "$(hook "$O" "$SKILLS_SH")" "has not assessed the skills in" "the skills' hook, where the file holds the plugins' part alone"
 is "$(key "$(pl status --repo "$O")" rubric)" current "the plugins' part, with no entry yet"
 
+# One file holds both parts, so both scripts say the same of who keeps it: a rubric the active repo tracks came with
+# the repo, and neither hook gives its verdicts as this machine's.
+CASE=came-with-the-repo
+N="$WORK/shipped"
+newrepo "$N"
+printf '## alpha: clone\nThe repo does the alpha thing.\n' | sk assess --repo "$N" >/dev/null
+printf '## beta: clone\nThe repo does the beta thing.\n' | pl assess --repo "$N" >/dev/null
+is "$(key "$(sk catalog --repo "$N")" rubric_file)" untracked "who keeps the rubric, as the skills' script says it"
+is "$(key "$(pl catalog --repo "$N")" rubric_file)" untracked "who keeps the rubric, as the plugins' script says it"
+has "$(hook "$N" "$SKILLS_SH")" "the active repo's rubric says to clone the skill alpha" "the skills' hook, for a rubric no repo tracks"
+has "$(hook "$N" "$PLUGINS_SH")" "the active repo's rubric says to clone the plugin beta" "the plugins' hook, for a rubric no repo tracks"
+commit "$N" "the rubric, committed in the active repo"
+is "$(key "$(sk catalog --repo "$N")" rubric_file)" "tracked by the active repo, so it came with the repo" "who keeps a tracked rubric, as the skills' script says it"
+is "$(key "$(pl catalog --repo "$N")" rubric_file)" "tracked by the active repo, so it came with the repo" "who keeps a tracked rubric, as the plugins' script says it"
+has "$(hook "$N" "$SKILLS_SH")" "the rubric came with the repo, and its verdicts are those of whoever committed it and not this machine's. It says to clone skills that .claude/skills/ does not hold here: alpha." "the skills' hook, for a rubric the active repo tracks"
+has "$(hook "$N" "$PLUGINS_SH")" "the rubric came with the repo, and its verdicts are those of whoever committed it and not this machine's. It says to clone plugins that .claude/skills/ does not hold here: beta." "the plugins' hook, for a rubric the active repo tracks"
+has "$(sk catalog --repo "$N")" "  transcript, the text of the rubric file and not of the skill, assessed" "a transcript's heading, as the skills' script prints it"
+has "$(pl catalog --repo "$N")" "  transcript, the text of the rubric file and not of the plugin, assessed" "a transcript's heading, as the plugins' script prints it"
+
 # -------------------------------------------------------------------------------------------------------- summary
 
 printf '%s: %d passed, %d failed (scripts run by %s)\n' "$(basename -- "$0")" "$PASS" "$FAILS" "$SH"
