@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # One job on one runner, with one checkout. Every step after the first runs whether or not an earlier one failed,
+  # The Linux read: one job on one runner, with one checkout. Every step after the first runs whether or not an earlier one failed,
   # so one run still says which of the tests and which of the checks are red.
   all:
     runs-on: ubuntu-latest
@@ -66,3 +66,29 @@ jobs:
       - name: Validate plugio
         if: ${{ !cancelled() }}
         run: claude plugin validate vibe5/plugins/plugio --strict
+
+  # On Windows, Claude Code runs a plugin's hooks and scripts through Git Bash, whose sh is bash and whose paths and
+  # line endings are not Linux's. The job above says nothing of that, and a run of these tests in Git Bash on ezexe's
+  # machine takes many minutes, so it is read here and no change waits on a local run of it. Starting a process is
+  # slow on Windows, so each test has a runner of its own and the three run side by side. The checks of the catalog
+  # and of the plugins read no shell, so they are not run a second time here.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        test:
+          - vibe5/tests/temportal/quickstart.test.sh
+          - vibe5/tests/skillex/skillex.test.sh
+          - vibe5/tests/plugio/plugio.test.sh
+    defaults:
+      run:
+        # Git for Windows' bash, the one Git Bash is.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the test in Git Bash
+        run: |
+          command -v sh git
+          sh "${{ matrix.test }}"
