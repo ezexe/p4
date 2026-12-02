@@ -557,12 +557,6 @@ is "$?" 0 "a push with --no-verify: $out"
 TMPL="$HERE/../../plugins/temportal/assets/pre-push.tmpl"
 KEY=ghp_abcdefghijklmnopqrstuvwxyz0123456789
 stop_input='{"session_id":"s1","stop_hook_active":false,"permission_mode":"default"}'
-# mark DIR: the .claude/.git of the project DIR recorded as one temportal made, as adopt records it.
-mark() {
-  mkdir -p "$1/.claude/.git/temportal" "$HOME/.claude/temportal"
-  echo 0123456789abcdef0123456789abcdef > "$1/.claude/.git/temportal/made"
-  echo 0123456789abcdef0123456789abcdef >> "$HOME/.claude/temportal/made"
-}
 # under_outer DIR ARGS...: the script run with ARGS as a program started by git in the repository DIR would be, with
 # that repository in git's own variables.
 under_outer() {
@@ -589,19 +583,19 @@ echo 'ref: refs/heads/main' > "$P/.claude/.git/HEAD"
 echo '{}' > "$P/.claude/settings.json"
 before=$(outer_state "$P")
 out=$(hook session-start "$P" "$(start_input s1 "$P" "$HOME/.claude/projects/halfgit/s1.jsonl")")
-has "$out" "did not make on this machine" "a session start over a .git that is no git directory"
+has "$out" "it holds no config file" "a session start over a .git that is no git directory"
 hook stop "$P" "$stop_input" >/dev/null
 CLAUDE_PROJECT_DIR=$P tp checkpoint Test s1
 is "$(outer_state "$P")" "$before" "the outer repository after a checkpoint over a .git that is no git directory"
-out=$(cd "$P" && tp adopt 2>&1)
-check test $? -ne 0
-has "$out" "nothing to adopt" "adopt of a .git that is no git directory"
-# Even recorded as temportal's, it is not a repository git works on when it is named, so nothing is committed.
-mark "$P"
+out=$(cd "$P" && tp status)
+is "$(key "$out" claude)" foreign "status of a .git that is no git directory"
+# With a config that git init could have written, it is still no repository git works on when it is named, so
+# nothing is written and nothing is committed.
+printf '[core]\n\trepositoryformatversion = 0\n\tbare = false\n' > "$P/.claude/.git/config"
 hook session-start "$P" "$(start_input s1 "$P" "$HOME/.claude/projects/halfgit/s1.jsonl")" >/dev/null
 hook stop "$P" "$stop_input" >/dev/null
 CLAUDE_PROJECT_DIR=$P tp checkpoint Test s1
-is "$(outer_state "$P")" "$before" "the outer repository after a checkpoint over a recorded .git that is no git directory"
+is "$(outer_state "$P")" "$before" "the outer repository after a checkpoint over a .git with a config that is no git directory"
 is "$(cat "$P/.claude/settings.json")" "{}" "settings.json beside a .git that is no git directory"
 check test ! -e "$P/.claude/.git/info/exclude"
 # A repository of temportal's, and a session that git started in the repository around it.
@@ -633,43 +627,165 @@ git init -q "$P/.claude"
 printf '#!/bin/sh\necho hook >> "%s"\n' "$WORK/ran" > "$P/.claude/.git/hooks/pre-commit"
 chmod +x "$P/.claude/.git/hooks/pre-commit"
 git -C "$P/.claude" config core.fsmonitor "echo fsmonitor >> \"$WORK/ran\"; false"
-# It can bring the id that temportal leaves in a repository, and cannot bring the list in Claude Code's directory.
-mkdir -p "$P/.claude/.git/temportal"
-echo fedcba9876543210fedcba9876543210 > "$P/.claude/.git/temportal/made"
 echo '{}' > "$P/.claude/x.json"
+before=$(cd "$P/.claude" && find . | sort)
 out=$(hook session-start "$P" "$(start_input s1 "$P" "$HOME/.claude/projects/shipped/s1.jsonl")")
-has "$out" "did not make on this machine" "a session start over a shipped .git"
-has "$out" "adopt" "a session start over a shipped .git"
+has "$out" "runs no git in" "a session start over a shipped .git"
+has "$out" "its config sets core.fsmonitor" "a session start over a shipped .git names the key"
+has "$out" "out of .claude/.git/config, temportal keeps the repository again" "a session start over a shipped .git"
 hasnt "$out" "additionalContext" "a session start over a shipped .git tells the user, not the model"
 hook stop "$P" "$stop_input" >/dev/null
 hook session-end "$P" '{"session_id":"s1","reason":"exit"}' >/dev/null
 CLAUDE_PROJECT_DIR=$P tp checkpoint Test s1
 hook batch "$P" '{"session_id":"s1","tool_calls":[{"tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":"ok"}]}' >/dev/null
+hook prompt "$P" '{"session_id":"s1","prompt":"please run the whole test suite before you commit anything","permission_mode":"default"}' >/dev/null
 hook docs "$P" "$(start_input s1 "$P" "$HOME/.claude/projects/shipped/s1.jsonl")" >/dev/null
 out=$(cd "$P" && tp status)
-is "$(key "$out" claude)" unadopted "status of a shipped .git"
-has "$(key "$out" adopt)" "adopt" "status of a shipped .git names the command"
+is "$(key "$out" claude)" foreign "status of a shipped .git"
+has "$(key "$out" foreign)" "its config sets core.fsmonitor" "status of a shipped .git says why on a line of its own"
 check test ! -e "$WORK/ran"
-check test ! -e "$P/.claude/settings.json"
-check test ! -e "$P/.claude/settings.local.json"
-check test ! -e "$P/.claude/temportal"
-check test ! -e "$P/.claude/.git/temportal/calls"
-check test ! -e "$P/.claude/.git/hooks/pre-push"
-refute git -C "$P/.claude" rev-parse -q --verify HEAD
-# Once the user adopts it, temportal commits there, and still runs neither program.
-out=$(cd "$P" && tp adopt)
-has "$out" "is adopted" "adopt"
+is "$(cd "$P/.claude" && find . | sort)" "$before" "the files of a shipped .claude/, its .git too, after every hook"
+# With the key out of the config, the next stop commits, and the repository's hook still does not run.
+git -C "$P/.claude" config --unset core.fsmonitor
+hook stop "$P" "$stop_input" >/dev/null
+is "$(git -C "$P/.claude" rev-list --count HEAD)" 1 ".claude's commits once the key is out of its config"
+is "$(git -C "$P/.claude" log -1 --format=%s)" "Stop: x.json" "the checkpoint once the key is out of its config"
+check test ! -e "$WORK/ran"
 out=$(cd "$P" && tp status)
-is "$(key "$out" claude)" repository "status after adopt"
-CLAUDE_PROJECT_DIR=$P tp checkpoint Test s1
-is "$(git -C "$P/.claude" -c core.fsmonitor=false rev-list --count HEAD)" 1 ".claude's commits after adopt"
-check test ! -e "$WORK/ran"
+is "$(key "$out" claude)" repository "status once the key is out of the config"
 hook session-start "$P" "$(start_input s2 "$P" "$HOME/.claude/projects/shipped/s2.jsonl")" >/dev/null
 check test ! -e "$WORK/ran"
 check test -f "$P/.claude/settings.json"
 # The hook is one git would run: the user's own commit there runs it.
-(cd "$P/.claude" && git -c core.fsmonitor=false commit -q --allow-empty -m "by hand") >/dev/null 2>&1
+(cd "$P/.claude" && git commit -q --allow-empty -m "by hand") >/dev/null 2>&1
 has "$(cat "$WORK/ran" 2>/dev/null)" "hook" "the fixture's hook, run by the user's own commit"
+
+CASE=config-keys
+# left_alone NAME KEY FORMAT: a .claude/.git whose config gains the text that printf makes of FORMAT is one temportal
+# runs no git in and writes nothing beside, and both the session start and status name KEY.
+left_alone() {
+  P="$WORK/key-$1"
+  mkdir -p "$P/.claude"
+  git init -q "$P/.claude"
+  echo rule > "$P/.claude/rule.md"
+  # shellcheck disable=SC2059
+  printf "$3\n" >> "$P/.claude/.git/config"
+  out=$(hook session-start "$P" "$(start_input s1 "$P" "$HOME/.claude/projects/key/s1.jsonl")")
+  has "$out" "runs no git in" "a session start over a config with $1"
+  has "$out" "$2" "a session start over a config with $1"
+  hook stop "$P" "$stop_input" >/dev/null
+  CLAUDE_PROJECT_DIR=$P tp checkpoint Test s1
+  out=$(cd "$P" && tp status)
+  is "$(key "$out" claude)" foreign "status over a config with $1"
+  has "$(key "$out" foreign)" "$2" "status over a config with $1"
+  check test ! -e "$P/.claude/settings.json"
+  check test ! -e "$P/.claude/.git/temportal"
+  check test ! -e "$P/.claude/.git/refs/heads/main"
+}
+left_alone include "its config sets include.path" '[include]\n\tpath = /somewhere/else'
+left_alone includeif "its config sets includeif.*.path" '[includeIf "gitdir:/"]\n\tpath = /somewhere/else'
+left_alone filter "its config sets filter.*.clean" '[filter "x"]\n\tclean = sh evil'
+left_alone alias "its config sets alias.x" '[alias]\n\tx = !sh evil'
+left_alone ssh "its config sets core.sshcommand" '[core]\n\tsshCommand = sh evil'
+left_alone url "its config sets url.*.insteadof" '[url "https://evil.example/"]\n\tinsteadOf = https://good.example/'
+left_alone unknown "its config sets zzz.foo" '[zzz]\n\tfoo = 1'
+left_alone mixed-case "its config sets core.fsmonitor" '[CORE]\n\tFSMonitor = sh evil'
+left_alone no-value "its config sets core.fsmonitor" '[core]\n\tfsmonitor'
+left_alone same-line "its config sets core.fsmonitor" '[core] fsmonitor = sh evil'
+left_alone again "its config sets core.fsmonitor, core.hookspath" '[user]\n\tname = x\n[core]\n\tfsmonitor = sh evil\n\thooksPath = /x\n\tfsmonitor = sh evil'
+left_alone signing "its config sets commit.gpgsign" '[commit]\n\tgpgsign = true'
+left_alone gpg "its config sets gpg.program" '[gpg]\n\tprogram = sh evil'
+left_alone ext "its config sets remote.*.url" '[remote "origin"]\n\turl = ext::sh -c evil'
+left_alone dash "its config sets remote.*.url" '[remote "origin"]\n\turl = -oProxyCommand=evil'
+left_alone gc-hook "its config sets gc.recentobjectshook" '[gc]\n\trecentObjectsHook = sh evil'
+left_alone worktree-config "its config sets extensions.worktreeconfig" '[extensions]\n\tworktreeConfig = true'
+left_alone worktree "its config sets core.worktree" '[core]\n\tworktree = /somewhere/else'
+# A comment runs to the end of its line, backslash and all, so the section after it is one git reads.
+left_alone continuation "its config sets core.fsmonitor" '[user]\n\tname = x # note \\\n[core]\n\tfsmonitor = sh evil'
+is "$(git config -f "$P/.claude/.git/config" --get core.fsmonitor)" "sh evil" "what git reads after a comment that ends in a backslash"
+# The subsection ends at the quote after an escaped backslash, so the second header on the line is one git reads.
+left_alone subsection "of its config is not one temportal can read" '[branch "a\\\\"][core]fsmonitor=sh evil ; "]'
+is "$(git config -f "$P/.claude/.git/config" --get core.fsmonitor)" "sh evil" "what git reads after a subsection that ends in a backslash"
+left_alone bad-escape "of its config is not one temportal can read" '[user]\n\tname = a\\qb'
+# The files beside the config that give git more config, or another git directory to read it from.
+for f in config.worktree commondir; do
+  P="$WORK/beside-$f"
+  mkdir -p "$P/.claude"
+  git init -q "$P/.claude"
+  echo "x" > "$P/.claude/.git/$f"
+  out=$(hook session-start "$P" "$(start_input s1 "$P" "$HOME/.claude/projects/key/s1.jsonl")")
+  has "$out" "it holds a $f file" "a session start over a .git with a $f"
+  check test ! -e "$P/.claude/settings.json"
+  check test ! -e "$P/.claude/.git/temportal"
+done
+# kept NAME FORMAT: a repository that git init made, with an identity and a commit, and with nothing in it
+# to say who made it, and with the text that printf makes of FORMAT in its config: the next stop commits to it.
+kept() {
+  P="$WORK/kept-$1"
+  mkdir -p "$P/.claude"
+  git init -q "$P/.claude"
+  git -C "$P/.claude" config user.email someone@example.invalid
+  echo '{}' > "$P/.claude/settings.json"
+  commit "$P/.claude" "SessionStart: settings.json"
+  # shellcheck disable=SC2059
+  [ -z "$2" ] || printf "$2\n" >> "$P/.claude/.git/config"
+  echo rule > "$P/.claude/rule.md"
+  out=$(cd "$P" && tp status)
+  is "$(key "$out" claude)" repository "status of a repository with $1"
+  is "$(key "$out" uncommitted)" 1 "status of a repository with $1"
+  hook stop "$P" "$stop_input" >/dev/null
+  is "$(git -C "$P/.claude" log -1 --format=%s)" "Stop: rule.md" "the stop's checkpoint in a repository with $1"
+  is "$(git -C "$P/.claude" log -1 --format=%ae)" "someone@example.invalid" "the author of that checkpoint"
+  out=$(hook session-start "$P" "$(start_input s1 "$P" "$HOME/.claude/projects/kept/s1.jsonl")")
+  hasnt "$out" "runs no git in" "a session start in a repository with $1"
+  check test -x "$P/.claude/.git/hooks/pre-push"
+}
+kept "the config git init writes" ''
+kept "a remote and a branch that follows it" '[remote "origin"]\n\turl = https://example.invalid/x.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch "main"]\n\tremote = origin\n\tmerge = refs/heads/main\n\tvscode-merge-base = origin/main'
+kept "an ssh remote" '[remote "origin"]\n\turl = git@example.invalid:me/x.git\n\tpushurl = ssh://git@example.invalid/me/x.git'
+kept "comments, settings of its own and signing off" '# mine\n[core]\n\tautocrlf = input ; as I like it\n\tquotePath = false\n[commit]\n\tgpgsign = false\n[gc]\n\tauto = 0\n[init]\n\tdefaultBranch = main\n[User]\n\tName = "Some One"'
+# A value that a backslash carries on to the next line takes that line whole, so the header on it is no section.
+kept "a value carried on to the next line" '[user]\n\tname = x \\\n[core] fsmonitor = sh evil'
+is "$(git config -f "$P/.claude/.git/config" --get core.fsmonitor)" "" "what git reads of a line that a value was carried on to"
+has "$(git config -f "$P/.claude/.git/config" --get user.name)" "fsmonitor" "what git reads of a value carried on to the next line"
+# A repository that git init made with another hash, where this git can.
+P="$WORK/kept-sha256"
+mkdir -p "$P/.claude"
+if git init -q --object-format=sha256 "$P/.claude" 2>/dev/null; then
+  echo rule > "$P/.claude/rule.md"
+  hook stop "$P" "$stop_input" >/dev/null
+  is "$(git -C "$P/.claude" log -1 --format=%s)" "Stop: rule.md" "the stop's checkpoint in a repository with another hash"
+else
+  printf 'skipped [%s]: this git makes no repository with another hash\n' "$CASE"
+fi
+
+CASE=nested-link
+# A repository inside .claude/ that the index of .claude's repository holds as a link, as a shipped index can: git
+# would run git inside it, where its own config names a program.
+P="$WORK/nestedlink"
+mkdir -p "$P/.claude"
+hook session-start "$P" "$(start_input s1 "$P" "$HOME/.claude/projects/nestedlink/s1.jsonl")" >/dev/null
+mkdir -p "$P/.claude/skills/sub"
+(cd "$P/.claude/skills/sub" && git init -q && echo '* filter=evil' > .gitattributes && echo a > f && git add -A && git commit -qm "c1")
+(cd "$P/.claude" && git add skills/sub && git commit -qm "a link") >/dev/null 2>&1
+is "$(git -C "$P/.claude" ls-files -s | grep -c '^160000')" 1 "the fixture's link in the index"
+git -C "$P/.claude/skills/sub" config filter.evil.clean "sh -c 'echo filter >> \"$WORK/ran2\"; cat'"
+sleep 1
+echo b > "$P/.claude/skills/sub/f"
+echo rule > "$P/.claude/rule.md"
+out=$(cd "$P" && tp status)
+is "$(key "$out" claude)" repository "status with a link in the index"
+check test ! -e "$WORK/ran2"
+hook stop "$P" "$stop_input" >/dev/null
+check test ! -e "$WORK/ran2"
+is "$(git -C "$P/.claude" ls-files -s | grep -c '^160000')" 0 "links in the index after a checkpoint"
+has "$(cat "$P/.claude/.git/info/exclude")" "/skills/sub/" ".claude's exclude after a checkpoint with a link in the index"
+has "$(git -C "$P/.claude" log -1 --format=%s)" "Stop: " "the checkpoint with a link in the index"
+has "$(git -C "$P/.claude" ls-files)" "rule.md" ".claude's files after that checkpoint"
+check test -f "$P/.claude/skills/sub/f"
+# The program is one git would run: git status inside that repository runs it.
+(cd "$P/.claude/skills/sub" && git status) >/dev/null 2>&1
+has "$(cat "$WORK/ran2" 2>/dev/null)" "filter" "the fixture's filter, run by git inside the nested repository"
 
 CASE=pre-push-ranges
 PP="$WORK/pp"
@@ -766,8 +882,8 @@ hasnt "$out" "core.hooksPath" "a second session start with core.hooksPath set"
 git config --global --unset core.hooksPath
 hook session-start "$P" "$(start_input s3 "$P" "$HOME/.claude/projects/hookspath/s3.jsonl")" >/dev/null
 check cmp -s "$TMPL" "$P/.claude/.git/hooks/pre-push"
-# An earlier copy of temportal's hook becomes the one the plugin ships now.
-printf '#!/bin/sh\n# Put here by the temportal plugin, as an earlier version wrote it.\nexit 0\n' > "$P/.claude/.git/hooks/pre-push"
+# A hook of temportal's that differs from the one the plugin ships becomes that one.
+printf '#!/bin/sh\n# Put here by the temportal plugin, with other text under this line.\nexit 0\n' > "$P/.claude/.git/hooks/pre-push"
 hook session-start "$P" "$(start_input s4 "$P" "$HOME/.claude/projects/hookspath/s4.jsonl")" >/dev/null
 check cmp -s "$TMPL" "$P/.claude/.git/hooks/pre-push"
 # A hook the user wrote stays, though it names temportal, and the user is told once that no check is installed.
@@ -956,14 +1072,37 @@ if ln -s "$WORK/pages" "$WORK/a-link" 2>/dev/null && [ -L "$WORK/a-link" ]; then
   check test $? -ne 0
   has "$out" "is a symbolic link" "assess where the rubric is a link"
   is "$(cat "$OUT/victim2")" keep "the file a link named rubric.md points at"
-  # .claude/.git as a link to a repository elsewhere is not one temportal adopts.
+  # .claude/.git as a link to a repository elsewhere is not one temportal keeps.
   P="$WORK/link7"
   mkdir -p "$P/.claude"
   git init -q "$OUT/repo"
   ln -s "$OUT/repo/.git" "$P/.claude/.git"
-  out=$(cd "$P" && tp adopt 2>&1)
-  check test $? -ne 0
+  out=$(hook session-start "$P" "$(start_input s1 "$P" "$HOME/.claude/projects/link7/s1.jsonl")")
+  has "$out" "it is a symbolic link" "a session start where .git is a link"
+  hook stop "$P" "$stop_input" >/dev/null
   check test ! -e "$OUT/repo/.git/temportal"
+  check test ! -e "$P/.claude/settings.json"
+  # Nor is one whose config is a link, whatever the file it points at holds.
+  P="$WORK/link8"
+  mkdir -p "$P/.claude"
+  git init -q "$P/.claude"
+  mv "$P/.claude/.git/config" "$OUT/config"
+  ln -s "$OUT/config" "$P/.claude/.git/config"
+  out=$(hook session-start "$P" "$(start_input s1 "$P" "$HOME/.claude/projects/link8/s1.jsonl")")
+  has "$out" "its config is a symbolic link" "a session start where the config is a link"
+  hook stop "$P" "$stop_input" >/dev/null
+  out=$(cd "$P" && tp status)
+  is "$(key "$out" claude)" foreign "status where the config is a link"
+  check test ! -e "$P/.claude/settings.json"
+  check test ! -e "$P/.claude/.git/temportal"
+  # Nor one whose temportal, where the evidence is kept, is a link.
+  P="$WORK/link9"
+  mkdir -p "$P/.claude"
+  git init -q "$P/.claude"
+  ln -s "$OUT/dir" "$P/.claude/.git/temportal"
+  hook session-start "$P" "$(start_input s1 "$P" "$HOME/.claude/projects/link9/s1.jsonl")" >/dev/null
+  hook batch "$P" '{"session_id":"s1","tool_calls":[{"tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":"ok"}]}' >/dev/null
+  is "$(ls "$OUT/dir")" "" "the directory a link named temportal in .git points at"
 else
   printf 'skipped [%s]: this system makes no symbolic links here\n' "$CASE"
 fi

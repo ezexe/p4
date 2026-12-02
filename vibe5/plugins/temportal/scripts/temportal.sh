@@ -21,13 +21,12 @@
 # commits, and it never pushes.
 #
 # A project can come from anyone, as an archive or a copied folder does, and whoever sent it wrote everything in it.
-# So temportal runs git in a .claude/.git only when temportal made that repository on this machine or the user adopted
-# it. A list in Claude Code's own directory, temportal/made under ${CLAUDE_CONFIG_DIR:-~/.claude}, records which those
-# are, and nothing inside a project can write there; it is the one file temportal keeps outside the project. A
-# .claude/.git that is not on the list is left alone until the user runs adopt, and that goes for one that temportal
-# made before 0.5.1, when it kept no list. It names the git directory and the work tree in every call on .claude's
-# repository, so git never looks for a repository further up. It writes through no symbolic link in .claude/. And what
-# a note quotes from tool input is marked as quoted.
+# Git runs the programs that a repository's config names, so before temportal runs git in a .claude/.git it reads that
+# config itself, as a file, and runs git there only when every key in it is one that can name no program and bring in
+# no other config, as the keys that git init writes are. A .claude/.git with any other key is left alone, and the
+# user is told which key it was. It names the git directory and the work tree in every call on .claude's repository,
+# so git never looks for a repository further up. It writes through no symbolic link in .claude/. And what a note
+# quotes from tool input is marked as quoted.
 
 set -u
 
@@ -206,8 +205,7 @@ json_set() {
 
 # ------------------------------------------------------------------------------------------- where the project is
 
-# locate DIR [up]: P is the project DIR is in, C its .claude/ and G the git directory that .claude/ would have. MADE
-# is the list, in Claude Code's own directory, of the repositories temportal made or the user adopted. A
+# locate DIR [up]: P is the project DIR is in, C its .claude/ and G the git directory that .claude/ would have. A
 # project's .claude/ is a directory of its own, not a link to one. Claude Code reads a session's .claude/settings.json
 # from the directory the session started in and from no directory above it, so the project is DIR itself, or the
 # directory whose .claude/ DIR is in, as a worktree under .claude/worktrees/ is; a .claude/ further up belongs to
@@ -246,7 +244,6 @@ locate() {
   RUBRIC="$C/temportal/rubric.md"
   BASELINE="$C/temportal/catalog.tsv"
   EV="$G/temportal"
-  MADE="$lo_global/temportal/made"
   return 0
 }
 
@@ -254,7 +251,7 @@ locate() {
 # git looks for no repository above .claude/, and fails when .claude/.git is not one. The repository's hooks, a file
 # system monitor its config names and commit signing are off in these calls: each is a program that the repository or
 # its config picks, a checkpoint is made in the background where nothing can ask the user about one, and no checkpoint
-# should wait on a signing key. The user's own git commands in .claude/ run them as before.
+# should wait on a signing key. The user's own git commands in .claude/ are not these calls, and run all three.
 cgit() {
   git --git-dir="$G" --work-tree="$C" -c core.fsmonitor=false -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"
 }
@@ -271,43 +268,159 @@ own_repo() {
   [ -n "$or_abs" ] && [ "$or_abs" -ef "$G" ]
 }
 
-# made_here: whether .claude/.git is a repository temportal made on this machine, or one the user adopted. Such a
-# repository holds an id in .claude/.git/temportal/made, and the list MADE, in Claude Code's own directory, holds the
-# same id. A project that arrives with a .claude/.git of its own can bring the first and cannot write the second, so
-# its git directory, with the config and hooks someone else wrote, is not one git is run in. It forks nothing.
-made_here() {
-  mh_id=
-  [ -d "$G" ] && [ ! -L "$G" ] && [ ! -L "$EV" ] && [ -f "$EV/made" ] && [ ! -L "$EV/made" ] && [ -f "$MADE" ] || return 1
-  read -r mh_id < "$EV/made" 2>/dev/null || :
-  case $mh_id in '' | *[!0-9a-f]*) return 1 ;; esac
-  while IFS= read -r mh_l; do
-    [ "$mh_l" = "$mh_id" ] && return 0
-  done < "$MADE"
-  return 1
+# CONFIG_AWK reads a git config file as git does and prints ok when every key in it is one of those listed here, which
+# can name no program for git to run and bring in no other config. Otherwise it prints keys: and the keys that are
+# not, or line: and the number of the first line it could not read as git would. A key under a subsection is printed
+# with a * for the subsection, whose text is whatever the writer of the file chose.
+#
+# The keys are those git init writes on Linux, macOS and Windows, with the settings of the same kind beside them, the
+# identity of the user, the branches and remotes a repository gains when it is given a remote, and when gc packs and
+# prunes. Among those left out, each of which names a program or a file of more config or of attributes, are
+# core.fsmonitor, core.hooksPath, core.sshCommand, core.editor, core.pager, core.attributesFile, core.excludesFile,
+# core.worktree, include.* and includeIf.*, alias.*, filter.*, diff.*, merge.*, gpg.*, credential.*, url.*,
+# uploadpack.*, receive.*, protocol.*, http.*, submodule.*, maintenance.*, gc.recentObjectsHook, remote.*.uploadpack,
+# remote.*.receivepack and remote.*.vcs, and with them every key this list does not name.
+#
+# The attributes of a path, in .gitattributes or in .git/info/attributes, can only name a filter, a diff driver or a
+# merge driver, and each of those is a program only where a filter.*, diff.* or merge.* key defines it. This list has
+# none of them, so the attributes of .claude/ can name only what the user has defined in their own config, and they
+# need no check of their own.
+CONFIG_AWK='
+function unread() { if (!done) print "line:" NR; done = 1; exit }
+function isfalse(v) { v = tolower(v); return v == "false" || v == "no" || v == "off" || v == "0" }
+# A remote is reached by a program when its URL is of the form transport::address, as ext::command is, and a URL that
+# begins with a dash can be read as an option by the program it is handed to.
+function plainurl(v) { return v != "" && v !~ /^-/ && v !~ /^[A-Za-z0-9+.-]+::/ }
+function allowed(sec, hs, key, val, has) {
+  if (sec == "core" && !hs) {
+    if (key == "repositoryformatversion") return val == "0" || val == "1"
+    return key ~ /^(filemode|bare|logallrefupdates|symlinks|ignorecase|precomposeunicode|autocrlf|safecrlf|eol|longpaths|quotepath|protectntfs|protecthfs|sharedrepository|trustctime|checkstat|untrackedcache|preloadindex|fscache|hidedotfiles|compression|loosecompression|abbrev)$/
+  }
+  if (sec == "user" && !hs) return key == "name" || key == "email"
+  if (sec == "commit" && !hs) return key == "gpgsign" && has && isfalse(val)
+  if (sec == "init" && !hs) return key == "defaultbranch"
+  if (sec == "branch" && hs) return key ~ /^(remote|merge|rebase|pushremote|description|vscode-merge-base)$/
+  if (sec == "remote" && hs) {
+    if (key == "url" || key == "pushurl") return has && plainurl(val)
+    return key == "fetch"
+  }
+  if (sec == "gc" && !hs) return key ~ /^(auto|autopacklimit|autodetach|pruneexpire|reflogexpire|reflogexpireunreachable|worktreepruneexpire|packrefs|writecommitgraph|bigpacklimit|logexpiry|cruftpacks|maxcruftsize|aggressivedepth|aggressivewindow|rerereresolved|rerereunresolved)$/
+  # What git init writes when the user asked for another hash or another store of refs.
+  if (sec == "extensions" && !hs) {
+    if (key == "objectformat") return val == "sha1" || val == "sha256"
+    if (key == "refstorage") return val == "files" || val == "reftable"
+    return 0
+  }
+  if (sec == "pull" && !hs) return key == "rebase" || key == "ff"
+  if (sec == "push" && !hs) return key == "default" || key == "autosetupremote"
+  if (sec == "fetch" && !hs) return key == "prune"
+  return 0
+}
+function finish(    name) {
+  sub(/^[ \t]+/, "", val)
+  sub(/[ \t]+$/, "", val)
+  if (allowed(sec, hs, key, val, has)) return
+  name = sec (hs ? ".*" : "") "." key
+  if (!(name in B)) { B[name] = 1; list = list (nb++ ? ", " : "") name }
+}
+# scan T: the text T of a value read on into val, as git reads it. A backslash at the end of the line carries the
+# value on to the next line, inside quotes too, and a comment ends the value and carries nothing on.
+function scan(t,    i, n, c, d) {
+  cont = 0
+  n = length(t)
+  for (i = 1; i <= n; i++) {
+    c = substr(t, i, 1)
+    if (c == "\\") {
+      if (i == n) { cont = 1; return }
+      d = substr(t, i + 1, 1)
+      if (!index("tbn\"\\", d)) unread()
+      val = val ((d == "\"" || d == "\\") ? d : " ")
+      i++
+    } else if (c == "\"") inq = !inq
+    else if (!inq && (c == "#" || c == ";")) break
+    else val = val c
+  }
+  if (inq) unread()
+  finish()
+}
+{
+  line = $0
+  sub(/\r$/, "", line)
+  if (cont) { scan(line); next }
+  sub(/^[ \t]+/, "", line)
+  if (line == "" || line ~ /^[#;]/) next
+  if (substr(line, 1, 1) == "[") {
+    # [section], [section "subsection"] and [section.subsection], each of which git reads.
+    if (!match(line, /^\[[A-Za-z0-9.-]+([ \t]+"([^"\\]|\\.)*")?\]/)) unread()
+    hdr = substr(line, 2, RLENGTH - 2)
+    line = substr(line, RLENGTH + 1)
+    hs = match(hdr, /[ \t.]/) ? 1 : 0
+    sec = tolower(hs ? substr(hdr, 1, RSTART - 1) : hdr)
+    insec = 1
+    sub(/^[ \t]+/, "", line)
+    if (line == "" || line ~ /^[#;]/) next
+  }
+  if (!insec || !match(line, /^[A-Za-z][A-Za-z0-9-]*/)) unread()
+  key = tolower(substr(line, 1, RLENGTH))
+  line = substr(line, RLENGTH + 1)
+  sub(/^[ \t]+/, "", line)
+  val = ""
+  has = 0
+  inq = 0
+  # A key alone on its line is set to true.
+  if (line == "" || line ~ /^[#;]/) { finish(); next }
+  if (substr(line, 1, 1) != "=") unread()
+  has = 1
+  scan(substr(line, 2))
+}
+END {
+  if (done) exit
+  if (cont) { print "line:" NR; exit }
+  print (nb ? "keys:" list : "ok")
+}
+'
+
+# config_ok: whether git may be run in .claude/.git, which it may when CONFIG_AWK finds every key of its config on its
+# list. CONFIG_WHY then says why not. It also may not when the config is a link, when a config.worktree is there,
+# which git reads as more config, or when a commondir is, which sends git to another git directory for its config.
+# The config is read once in a run of this script, by one awk, and the answer is kept.
+CONFIG_FOR=
+config_ok() {
+  if [ "$CONFIG_FOR" = "$G" ]; then return "$CONFIG_RC"; fi
+  CONFIG_FOR=$G
+  CONFIG_RC=1
+  CONFIG_WHY=
+  if [ -L "$G" ]; then CONFIG_WHY="it is a symbolic link"
+  elif [ -L "$EV" ]; then CONFIG_WHY="the temportal in it, where temportal keeps what it saw of the sessions, is a symbolic link"
+  elif [ -e "$G/commondir" ] || [ -L "$G/commondir" ]; then CONFIG_WHY="it holds a commondir file, which sends git to another git directory"
+  elif [ -e "$G/config.worktree" ] || [ -L "$G/config.worktree" ]; then CONFIG_WHY="it holds a config.worktree file, which git reads as more config"
+  elif [ -L "$G/config" ]; then CONFIG_WHY="its config is a symbolic link"
+  elif [ ! -f "$G/config" ]; then CONFIG_WHY="it holds no config file"
+  else
+    co_out=$(LC_ALL=C awk "$CONFIG_AWK" "$G/config" 2>/dev/null) || co_out=
+    case $co_out in
+      ok) CONFIG_RC=0 ;;
+      keys:*) CONFIG_WHY="its config sets ${co_out#keys:}, and a key that is not among those git init writes can name a program for git to run or bring in other config. With that out of .claude/.git/config, temportal keeps the repository again" ;;
+      line:*) CONFIG_WHY="line ${co_out#line:} of its config is not one temportal can read as git would. With the config as git init writes it, temportal keeps the repository again" ;;
+      *) CONFIG_WHY="its config could not be read" ;;
+    esac
+  fi
+  return "$CONFIG_RC"
 }
 
-# mark_made: .claude/.git is given an id of its own, which the list MADE gains, so made_here holds for it from now on.
-mark_made() {
-  [ ! -L "$G" ] && [ ! -L "$EV" ] || return 1
-  mm_id=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \t\n')
-  case $mm_id in *[!0-9a-f]*) return 1 ;; esac
-  [ ${#mm_id} -eq 32 ] || return 1
-  mkdir -p "$EV" "${MADE%/*}" || return 1
-  rm -f "$EV/made" 2>/dev/null
-  (set -C; say "$mm_id" > "$EV/made") 2>/dev/null || return 1
-  say "$mm_id" >> "$MADE"
-}
-
-# claude_state: STATE names what .claude/ is. repository: a git repository of its own, with its git directory in it,
-# that temportal made or the user adopted. unadopted: a git directory that neither is true of, which temportal runs no
-# git in and writes nothing to. foreign: a checkout whose git directory is elsewhere, as a submodule's or a linked
-# worktree's is, which temportal leaves to whatever made it. tracked: files that the git repository around the project
-# tracks, which temportal leaves to that repository. plain: none of these, so temportal makes it a repository.
+# claude_state: STATE names what .claude/ is. repository: a git repository of its own, with its git directory in it and
+# a config git may be run with. foreign: a checkout whose git directory is elsewhere, as a submodule's or a linked
+# worktree's is, or one whose config_ok fails, which temportal leaves to whatever made it: it runs no git there and
+# writes nothing. FOREIGN_WHY then says which, and is empty for the first. tracked: files that the git repository
+# around the project tracks, which temportal leaves to that repository. plain: none of these, so temportal makes it
+# a repository.
 claude_state() {
-  if [ -d "$G" ] && made_here && [ -f "$G/HEAD" ]; then
+  FOREIGN_WHY=
+  if [ -d "$G" ] && config_ok && [ -f "$G/HEAD" ]; then
     STATE=repository
   elif [ -d "$G" ]; then
-    STATE=unadopted
+    STATE=foreign
+    FOREIGN_WHY=${CONFIG_WHY:-it holds no HEAD}
   elif [ -e "$G" ] || [ -L "$G" ]; then
     STATE=foreign
   elif [ -n "$(ogit ls-files -- .claude 2>/dev/null | head -n 1)" ]; then
@@ -326,10 +439,12 @@ project() {
 }
 
 # hook_project: the project of a hook that reads and writes only what is under .claude/.git, and only when .claude/
-# is a repository of temportal's already. It forks nothing.
+# is a repository already, with a config git may be run with. It forks only the awk that reads that config, and
+# mkdir when the evidence directory has to be made.
 hook_project() {
   locate "${CLAUDE_PROJECT_DIR:-$PWD}" || return 1
-  [ -f "$G/HEAD" ] && made_here
+  [ -f "$G/HEAD" ] && config_ok || return 1
+  [ -d "$EV" ] || mkdir -p "$EV" || return 1
 }
 
 # read_hook KEY...: IN is the hook input, and H1, H2, H3 and H4 the string values of the KEYs in it, in order. A path's
@@ -1315,7 +1430,7 @@ ensure_excludes() {
 # In an exclude line the characters git reads as a pattern's are escaped, and that byte 1 is a ?, which stands for any
 # one character. Every line begins with a slash, so none begins with the # of a comment or the ! of a negation.
 exclude_nested() {
-  en_new=$(cgit status --porcelain -z --untracked-files=all 2>/dev/null | tr '\n\000' '\001\n' | LC_ALL=C awk '
+  en_new=$(cgit status --porcelain -z --untracked-files=all --ignore-submodules=all 2>/dev/null | tr '\n\000' '\001\n' | LC_ALL=C awk '
     skip { skip = 0; next }
     /^\?\? / {
       p = substr($0, 4)
@@ -1347,6 +1462,22 @@ exclude_nested() {
   add_lines "$G/info/exclude" "# temportal: repositories of their own inside .claude/" "$@" || :
 }
 
+# drop_links: the index of .claude's repository holds no repository inside .claude/. Git keeps such a one in the index
+# as a link to one of its commits, and to see whether it moved, git status, git add and git commit each run git inside
+# it, with its own config, which is someone else's to write and is not the config that config_ok read. So each link is
+# taken out of the index, by a command that reads nothing in the work tree, and exclude_nested then leaves the
+# repository out. It fails when a link is still there.
+drop_links() {
+  dl_list=$(cgit ls-files -s -z 2>/dev/null | tr '\n\000' '\001\n' | LC_ALL=C awk '/^160000 / { sub(/^[^\t]*\t/, ""); print }')
+  [ -n "$dl_list" ] || return 0
+  while IFS= read -r dl_p; do
+    cgit update-index --force-remove -- "$dl_p" >/dev/null 2>&1
+  done <<EOF
+$dl_list
+EOF
+  ! cgit ls-files -s 2>/dev/null | grep -q '^160000 '
+}
+
 # tell_once KEY TEXT: TEXT joins what this session start tells the user, unless an earlier one told KEY already.
 tell_once() {
   [ -f "$EV/told" ] && grep -Fxq -- "$1" "$EV/told" && return 0
@@ -1354,7 +1485,7 @@ tell_once() {
   SYS_NOTE="$SYS_NOTE$2 "
 }
 
-# ensure_pre_push: .claude's repository has temportal's pre-push hook, as the plugin now ships it. A hook there that
+# ensure_pre_push: .claude's repository has temportal's pre-push hook, as the plugin ships it. A hook there that
 # is not temportal's, which its second line tells, is someone else's and stays. With core.hooksPath set, at any level
 # of git's config, git runs the hooks of that directory and none of the repository's own, so the hook would never
 # run. Either way no push from .claude/ is checked, and the user is told so once.
@@ -1497,23 +1628,25 @@ mode_session_start() {
   claude_state
   case $STATE in
     foreign)
-      emit SessionStart "" "temportal: $(native "$C")/.git is not a directory, as a submodule's or a linked worktree's is not, so temportal leaves .claude/ as it is."
+      if [ -n "$FOREIGN_WHY" ]; then
+        emit SessionStart "" "temportal: $(native "$G") is a git directory that temportal runs no git in, and it leaves .claude/ as it is: $FOREIGN_WHY."
+      else
+        emit SessionStart "" "temportal: $(native "$C")/.git is not a directory, as a submodule's or a linked worktree's is not, so temportal leaves .claude/ as it is."
+      fi
       return 0
       ;;
     tracked)
       emit SessionStart "" "temportal: the git repository around $(native "$P") tracks files in .claude/, so temportal leaves .claude/ to it. With them untracked there (git rm -r --cached .claude), temportal makes .claude/ a repository of its own."
       return 0
       ;;
-    unadopted)
-      emit SessionStart "" "temportal: $(native "$G") is a git directory that temportal did not make on this machine, so temportal runs no git in it and leaves .claude/ as it is. Git runs the config and hooks of a git directory, and whoever made this one wrote them. If it is yours, as one that temportal made before 0.5.1 is, run \`sh \"$(native "$CMD_PATH")\" adopt\` in the project, and temportal keeps it from then on."
-      return 0
-      ;;
   esac
   ss_new=0
   if [ "$STATE" = plain ]; then
     git init -q "$C" >/dev/null 2>&1 || return 0
-    if ! mark_made; then
-      emit SessionStart "" "temportal: $(native "$C") is now a git repository, and temportal could not record in $(native "$MADE") that it made it, so it leaves the repository alone."
+    # The config git init wrote is read like any other: a template of the user's can put any key in it.
+    CONFIG_FOR=
+    if ! config_ok; then
+      emit SessionStart "" "temportal: $(native "$C") is now a git repository, and temportal runs no git in it: $CONFIG_WHY."
       return 0
     fi
     ss_new=1
@@ -1676,16 +1809,21 @@ cmd_checkpoint() {
   ck_event=${1:-Checkpoint}
   ck_sid=${2:-}
   locate "${3:-${CLAUDE_PROJECT_DIR:-$PWD}}" || return 0
-  [ -f "$G/HEAD" ] && made_here || return 0
+  [ -f "$G/HEAD" ] && config_ok || return 0
   read -r ck_head < "$G/HEAD" || return 0
   case $ck_head in "ref: refs/heads/"*) ;; *) return 0 ;; esac
   for ck_f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply; do
     [ -e "$G/$ck_f" ] && return 0
   done
   own_repo || return 0
+  mkdir -p "$EV" || return 0
   lock "$EV/commit.lock" || return 0
+  # No repository inside .claude/ is in the index while git stages and commits, before or after the staging, which
+  # can put one there that no exclude line could name.
+  if ! drop_links; then unlock; return 0; fi
   exclude_nested
   cgit add -A >/dev/null 2>&1
+  if ! drop_links; then unlock; return 0; fi
   if cgit diff --cached --quiet >/dev/null 2>&1; then
     unlock
     return 0
@@ -1711,7 +1849,7 @@ cmd_index_past() {
   ip_tdir=$1
   ip_sid=${2:-}
   locate "${3:-${CLAUDE_PROJECT_DIR:-$PWD}}" || return 0
-  [ -f "$G/HEAD" ] && made_here && [ -d "$ip_tdir" ] || return 0
+  [ -f "$G/HEAD" ] && config_ok && [ -d "$ip_tdir" ] || return 0
   mkdir -p "$EV" || return 0
   lock "$EV/index.lock" || return 0
   ip_past=
@@ -1740,9 +1878,9 @@ cmd_status() {
     read -r cs_head < "$G/HEAD"
     case $cs_head in "ref: refs/heads/"*) say "branch=${cs_head#ref: refs/heads/}" ;; *) say "branch=" ;; esac
     say "checkpoints=$(cgit rev-list --count HEAD 2>/dev/null || echo 0)"
-    say "uncommitted=$(cgit status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
-  elif [ "$STATE" = unadopted ]; then
-    say "adopt=temportal did not make .claude/.git on this machine and runs no git in it; when the user says it is theirs, \`sh \"$(native "$CMD_PATH")\" adopt\` has temportal keep it"
+    say "uncommitted=$(cgit status --porcelain --ignore-submodules=all 2>/dev/null | wc -l | tr -d ' ')"
+  elif [ "$STATE" = foreign ]; then
+    say "foreign=${FOREIGN_WHY:-.claude/.git is not a directory}"
   fi
   if [ -f "$RUBRIC" ]; then say "rubric=$RUBRIC_REL"; else say "rubric="; fi
   if [ -f "$DOCS/items.tsv" ]; then catalog counts; else say "docs.fetched=never"; fi
@@ -1753,34 +1891,6 @@ cmd_status() {
       say "evidence.$cs_k=0 in 0 sessions"
     fi
   done
-}
-
-# adopt: the user's word that the .claude/.git of the project is theirs, as one that temportal made before it kept the
-# list MADE is, or one they made by hand. From then on temportal runs git in it. Only the user can know where a git
-# directory came from, so no hook runs this.
-cmd_adopt() {
-  project || return 1
-  claude_state
-  case $STATE in
-    repository)
-      say "temportal: $(native "$G") is one of temportal's already."
-      return 0
-      ;;
-    unadopted) ;;
-    *)
-      warn "temportal: $(native "$C") holds no git directory to adopt: status says claude=$STATE."
-      return 1
-      ;;
-  esac
-  if ! own_repo; then
-    warn "temportal: git does not take $(native "$G") for a git directory, so there is nothing to adopt."
-    return 1
-  fi
-  if ! mark_made; then
-    warn "temportal: could not record the adoption in $(native "$EV")/made and $(native "$MADE"); neither $(native "$G") nor its temportal/ may be a symbolic link."
-    return 1
-  fi
-  say "temportal: $(native "$G") is adopted. temportal commits .claude/ at the end of each turn and session from now on, and the next session start sets up its exclude file and pre-push hook."
 }
 
 cmd_catalog() {
@@ -1944,8 +2054,6 @@ usage: sh temportal.sh <command>
   show ID                    an item's text, beside its baseline text and its entry, or a recurrence's evidence
   assess [--seen]            reads entries on stdin and writes them to .claude/temportal/rubric.md; --seen also
                              makes the pages as fetched the baseline that later fetches are set against
-  adopt                      has temportal keep a .claude/.git it did not make on this machine, as one made before
-                             0.5.1 or by hand is; until then temportal runs no git in it. For the user to decide
   help                       this text
 
 An item's state, with an entry: stale (a clone verdict whose item changed since it was assessed), missing (a clone
@@ -1983,7 +2091,6 @@ case ${1:-help} in
   catalog) shift; cmd_catalog "$@" ;;
   show) shift; cmd_show "$@" ;;
   assess) shift; cmd_assess "$@" ;;
-  adopt) cmd_adopt ;;
   checkpoint) shift; cmd_checkpoint "$@" ;;
   index-past) shift; cmd_index_past "$@" ;;
   help | -h | --help) cmd_help ;;
