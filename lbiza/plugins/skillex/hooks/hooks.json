@@ -1,5 +1,5 @@
 {
-  "description": "Tells a session when anthropics/skills has moved past the project's rubric, or when the project has no rubric yet.",
+  "description": "Tells a session when anthropics/skills has moved past the active repo's rubric, or when the active repo has no rubric yet.",
   "hooks": {
     "SessionStart": [
       {

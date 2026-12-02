@@ -55,7 +55,7 @@ jobs:
       - name: Test the claude-directory quickstart
         run: sh lbiza/tests/temportal/quickstart.test.sh
 
-  # The skillex script is one sh script that needs git and tar. Its test builds the upstream repository it reads in a
+  # The skillex script is one sh script that needs git alone. Its test builds the upstream repo it clones from in a
   # temporary directory too, so it asks the network nothing.
   skillex:
     runs-on: ubuntu-latest

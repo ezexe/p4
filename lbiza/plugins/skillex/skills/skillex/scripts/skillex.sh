@@ -1,11 +1,13 @@
 #!/bin/sh
-# The skillex skill's one script, for sh, git and tar alone.
+# The skillex skill's one script, for sh and git alone.
 #
-# A project keeps a rubric of the skills in an upstream repository: one row for each skill, scored against the
-# project, at the commit the upstream branch pointed to when the rubric was written. A skill the rubric says to
-# adopt is copied into the project's .claude/skills/. This script supplies the facts and does the copying, and an
-# agent does the judging: status and signals say where the project stands, catalog lists upstream's skills, score
-# writes the rubric from the scores it is given, plan lists the copies and updates, and apply makes them.
+# The active repo is the git repo being worked in. It keeps a rubric of the skills in an upstream repo: one row for
+# each skill, scored against the active repo, at the commit the upstream branch pointed to when the rubric was
+# written. A skill the rubric says to clone is cloned with git into the active repo's .claude/skills/<name>/: a git
+# repo of its own, whose origin is upstream and whose files are that skill's folder. This script supplies the facts
+# and runs git, and an agent does the judging: status and signals say where the active repo stands, catalog lists
+# upstream's skills, score writes the rubric from the scores it is given, plan lists the clones and pulls, and apply
+# makes them.
 #
 # status, signals, catalog, plan and hook-session change nothing and exit 0. score and apply exit 0 when all went
 # well, 1 when a step failed, and 2 when they refused to start.
@@ -16,10 +18,12 @@ PLUGIN="skillex"
 SKILL="/$PLUGIN:skillex"
 SOURCE=${SKILLEX_SOURCE:-https://github.com/anthropics/skills}
 BRANCH=${SKILLEX_BRANCH:-main}
-# The folder of the upstream repository whose subfolders are skills.
+# The folder of the upstream repo whose subfolders are skills.
 UP_DIR="skills"
 RUBRIC_REL=".claude/skillex/rubric.md"
-LOCK_REL=".claude/skillex/lock"
+# In a skill's clone: the ref that follows upstream's folder of that skill, and the branch that is checked out.
+MIRROR="refs/skillex/upstream"
+WORK_BRANCH="skill"
 TAB=$(printf '\t')
 
 # ------------------------------------------------------------------------------------------------ small tools
@@ -47,8 +51,23 @@ fold() {
   if [ "$ON_WINDOWS" = 1 ]; then printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; else printf '%s' "$1"; fi
 }
 
+is_abs() {
+  case "$1" in /* | [A-Za-z]:[\\/]*) return 0 ;; esac
+  return 1
+}
+
 short() { printf '%s\n' "$1" | cut -c1-7; }
 join_lines() { tr '\n' ' ' | sed 's/ *$//'; }
+
+ends_with_newline() { [ ! -s "$1" ] || [ -z "$(tail -c 1 "$1")" ]; }
+
+# add_line FILE LINE: LINE becomes FILE's last line unless FILE holds it already.
+add_line() {
+  if [ -f "$1" ] && grep -Fxq -- "$2" "$1"; then return 0; fi
+  mkdir -p "$(dirname -- "$1")" || return 1
+  if [ -f "$1" ] && ! ends_with_newline "$1"; then printf '\n' >> "$1" || return 1; fi
+  printf '%s\n' "$2" >> "$1"
+}
 
 # json_get KEY: the string value of the first "KEY": "..." in $HOOK_INPUT, unescaped.
 json_get() {
@@ -79,7 +98,7 @@ json_get() {
 
 make_tmp() {
   TMPD=$(mktemp -d "${TMPDIR:-/tmp}/skillex.XXXXXX" 2>/dev/null) || return 1
-  # git reads these paths from its options and its environment, so they are in the system's own form.
+  # git reads these paths from its options, so they are in the system's own form.
   TMPD=$(native "$TMPD")
   PLAN_FILE="$TMPD/plan"
   trap 'rm -rf "$TMPD"' EXIT
@@ -93,65 +112,73 @@ no_tmp() {
 
 # ------------------------------------------------------------------------------------------- what a directory is
 
-# resolve START: which project START belongs to. It sets P_STATE to project, or to the reason there is none, and
-# for a project P_MAIN, its root: the main checkout, also when START is in a worktree.
+# resolve START: the active repo, which is the git repo START is in. It sets A_STATE to active-repo, or to the
+# reason there is none, and A_ROOT to the repo's root: the main checkout, also when START is in a worktree.
 resolve() {
-  P_STATE=not-a-repository
-  P_REASON=
-  P_MAIN=
+  A_STATE=not-a-repo
+  A_REASON=
+  A_ROOT=
   if ! command -v git >/dev/null 2>&1; then
-    P_REASON="git is not installed"
+    A_REASON="git is not installed"
     return 0
   fi
   if [ ! -d "$1" ]; then
-    P_REASON="$1 is not a directory"
+    A_REASON="$1 is not a directory"
     return 0
   fi
   r_top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || r_top=
   if [ -z "$r_top" ]; then
-    P_REASON="no git repository holds $(native "$1")"
+    A_REASON="no git repo holds $(native "$1")"
     return 0
   fi
-  # A start inside .claude/ may be inside that directory's own repository. The project is the repository around it.
+  # A start under .claude/ may be inside a repo that .claude/ holds: .claude's own, or a skill's clone. The active
+  # repo is the one around .claude/.
   r_turn=0
-  while [ "${r_top##*/}" = ".claude" ] && [ -n "${r_top%/*}" ] && [ "$r_turn" -lt 4 ]; do
-    r_up=$(git -C "${r_top%/*}" rev-parse --show-toplevel 2>/dev/null) || r_up=
+  while [ "$r_turn" -lt 4 ]; do
+    case "$r_top" in
+      */.claude) r_out=${r_top%/.claude} ;;
+      */.claude/*) r_out=${r_top%%/.claude/*} ;;
+      *) break ;;
+    esac
+    r_up=$(git -C "$r_out" rev-parse --show-toplevel 2>/dev/null) || r_up=
     [ -n "$r_up" ] || break
     r_top=$r_up
     r_turn=$((r_turn + 1))
   done
-  P_MAIN=$r_top
-  # A linked worktree keeps its repository data in the main checkout, and the project is that checkout.
+  A_ROOT=$r_top
+  # A linked worktree keeps its repo data in the main checkout, and the active repo's root is that checkout.
   r_common=$(git -C "$r_top" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || r_common=
   case "$r_common" in
     */.git)
       r_main=$(git -C "${r_common%/.git}" rev-parse --show-toplevel 2>/dev/null) || r_main=
-      [ -z "$r_main" ] || P_MAIN=$r_main
+      [ -z "$r_main" ] || A_ROOT=$r_main
       ;;
   esac
-  r_cmain=$(fold "$(canon "$P_MAIN")")
+  r_croot=$(fold "$(canon "$A_ROOT")")
   r_home=$(fold "$(canon "${HOME:-/nonexistent}")")
   r_glob=$(fold "$(canon "${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}")")
-  if [ -n "$r_home" ] && [ "$r_cmain" = "$r_home" ]; then
-    P_STATE=home-directory
-    P_REASON="the repository's root is the home directory"
+  if [ -n "$r_home" ] && [ "$r_croot" = "$r_home" ]; then
+    A_STATE=home-directory
+    A_REASON="the repo's root is the home directory"
     return 0
   fi
   if [ -n "$r_glob" ]; then
-    case "$r_cmain/" in
+    case "$r_croot/" in
       "${r_glob%/}"/*)
-        P_STATE=global-config-dir
-        P_REASON="the repository lies in Claude Code's own directory"
+        A_STATE=global-config-dir
+        A_REASON="the repo lies in Claude Code's own directory"
         return 0
         ;;
     esac
   fi
-  if [ "${P_MAIN##*/}" = ".claude" ]; then
-    P_REASON="this .claude repository has no repository around it"
-    return 0
-  fi
-  P_STATE=project
-  C_DIR="$P_MAIN/.claude"
+  case "$A_ROOT" in
+    */.claude | */.claude/*)
+      A_REASON="this repo under .claude has no repo around it"
+      return 0
+      ;;
+  esac
+  A_STATE=active-repo
+  C_DIR="$A_ROOT/.claude"
   if [ -L "$C_DIR" ]; then
     C_KIND=symlink
   elif [ ! -e "$C_DIR" ]; then
@@ -160,13 +187,14 @@ resolve() {
     C_KIND=file
   else
     C_KIND=plain
-    if [ -e "$C_DIR/.git" ]; then
-      r_ctop=$(git -C "$C_DIR" rev-parse --show-toplevel 2>/dev/null) || r_ctop=
-      if [ -n "$r_ctop" ] && [ "$(fold "$(canon "$r_ctop")")" = "$(fold "$(canon "$C_DIR")")" ]; then
-        C_KIND=repository
-      fi
-    fi
+    if [ -e "$C_DIR/.git" ] && is_top "$C_DIR"; then C_KIND=repo; fi
   fi
+}
+
+# is_top DIR: DIR is the root of a git repo.
+is_top() {
+  it_top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || it_top=
+  [ -n "$it_top" ] && [ "$(fold "$(canon "$it_top")")" = "$(fold "$(canon "$1")")" ]
 }
 
 # writable: .claude is a directory this script may write under, or may make.
@@ -183,12 +211,11 @@ upstream_head() {
   printf '%s\n' "$uh_out" | awk 'NR == 1 && $1 ~ /^[0-9a-f]+$/ { print $1 }'
 }
 
-ugit() { git --git-dir="$U_GIT" -c core.quotePath=false -c core.autocrlf=false "$@"; }
+ugit() { git --git-dir="$U_GIT" -c core.quotePath=false "$@"; }
 
-# fetch_upstream: a copy of the upstream branch's newest commit. It sets U_GIT and U_COMMIT, and writes one line
-# for each skill to $TMPD/up: name, tree, files, files that hold code, and whether it can be copied (ok or
-# unsupported). The copy is made anew each time, in the temporary directory, unless
-# SKILLEX_CACHE names a directory to keep it in.
+# fetch_upstream: the upstream branch's newest commit, to read from. It sets U_GIT and U_COMMIT, and writes one
+# line for each skill to $TMPD/up: name, tree, files, and files that hold code. This copy is made anew each time,
+# in the temporary directory, unless SKILLEX_CACHE names a directory to keep it in. It is not a skill's clone.
 fetch_upstream() {
   if [ -n "${SKILLEX_CACHE:-}" ]; then
     U_GIT=$(native "$SKILLEX_CACHE")
@@ -210,19 +237,17 @@ fetch_upstream() {
   awk -F "$TAB" '
     FILENAME == ARGV[1] { tree[$1] = $2; next }
     {
-      split($1, m, " ")
       n = split($2, p, "/")
       if (n < 2) next
       s = p[1]
       files[s]++
       if (n == 2 && p[2] == "SKILL.md") has[s] = 1
       if ($2 ~ /\.(py|sh|bash|js|mjs|cjs|ts|rb|pl|php|ps1|bat|cmd)$/) code[s]++
-      if (m[1] == "120000" || m[1] == "160000") bad[s] = 1
     }
     END {
       for (s in has) {
         if (s !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ || !(s in tree)) continue
-        printf "%s\t%s\t%d\t%d\t%s\n", s, tree[s], files[s], code[s], (s in bad) ? "unsupported" : "ok"
+        printf "%s\t%s\t%d\t%d\n", s, tree[s], files[s], code[s]
       }
     }' "$TMPD/trees" "$TMPD/files" | sort > "$TMPD/up"
   [ -s "$TMPD/up" ]
@@ -259,12 +284,13 @@ description() {
     }'
 }
 
-# ------------------------------------------------------------------------------------- the rubric and the lock
+# ------------------------------------------------------------------------------------------------- the rubric
 
-# rubric_load: the project's rubric. It sets R_COMMIT, the commit the rubric was written at, and writes one line
-# for each row to $TMPD/rubric: name, score, verdict, tree, reason.
+# rubric_load: the active repo's rubric. It sets R_COMMIT, the commit the rubric was written at, and writes one
+# line for each row to $TMPD/rubric: name, score, verdict, tree, reason. Version 0.1.0 wrote the verdict clone as
+# adopt, and such a row is read as clone.
 rubric_load() {
-  R_FILE="$P_MAIN/$RUBRIC_REL"
+  R_FILE="$A_ROOT/$RUBRIC_REL"
   R_COMMIT=
   : > "$TMPD/rubric"
   [ -f "$R_FILE" ] || return 0
@@ -273,6 +299,7 @@ rubric_load() {
     NF >= 7 {
       for (i = 2; i <= 5; i++) gsub(/^ +| +$/, "", $i)
       if ($2 == "Skill" || $2 ~ /^-+$/) next
+      if ($4 == "adopt") $4 = "clone"
       r = $6
       for (i = 7; i < NF; i++) r = r "|" $i
       gsub(/^ +| +$/, "", r)
@@ -282,13 +309,14 @@ rubric_load() {
 
 # rubric_write FILE: the rubric, from lines of name, score, verdict, tree, reason.
 rubric_write() {
-  mkdir -p "$P_MAIN/${RUBRIC_REL%/*}" || return 1
+  mkdir -p "$A_ROOT/${RUBRIC_REL%/*}" || return 1
   {
     say "# Skill rubric"
     say ""
-    say "Each skill of the upstream repository, scored against this project. The $PLUGIN plugin's \`score\` command"
-    say "writes this file, so a row is changed through it and not by hand. A verdict of \`adopt\` is what \`plan\`"
-    say "lists for copying into \`.claude/skills/\`; \`unscored\` marks a skill that is new or that changed upstream."
+    say "Each skill of the upstream repo, scored against the active repo, which is the git repo this file is in. The"
+    say "$PLUGIN plugin's \`score\` command writes this file, so a row is changed through it and not by hand. A verdict"
+    say "of \`clone\` is what \`plan\` lists for a git clone into \`.claude/skills/\`; \`unscored\` marks a skill that is"
+    say "new or that changed upstream."
     say ""
     say "- Source: $SOURCE"
     say "- Branch: $BRANCH"
@@ -298,108 +326,187 @@ rubric_write() {
     say "| Skill | Score | Verdict | Tree | Reason |"
     say "|---|---|---|---|---|"
     awk -F "$TAB" '{ printf "| %s | %s | %s | %s | %s |\n", $1, $2, $3, $4, $5 }' "$1"
-  } > "$P_MAIN/$RUBRIC_REL"
+  } > "$A_ROOT/$RUBRIC_REL"
 }
 
-# lock_load: the skills this project adopted, one line each in $TMPD/lock: name, commit, tree, digest.
-lock_load() {
-  : > "$TMPD/lock"
-  [ -f "$P_MAIN/$LOCK_REL" ] || return 0
-  tr -d '\r' < "$P_MAIN/$LOCK_REL" | grep -v '^#' | grep . > "$TMPD/lock" || :
-}
-
-lock_field() { awk -F "$TAB" -v n="$1" -v f="$2" '$1 == n { print $f; exit }' "$TMPD/lock"; }
-
-lock_write() {
-  mkdir -p "$P_MAIN/${LOCK_REL%/*}" || return 1
-  {
-    say "# The skills this project adopted from $SOURCE, written by the $PLUGIN plugin's apply command."
-    say "# name, the upstream commit and tree it was copied at, and a digest of the copy as it was made."
-    sort "$TMPD/lock"
-  } > "$P_MAIN/$LOCK_REL"
-}
-
-# lock_set NAME COMMIT TREE DIGEST, and lock_drop NAME.
-lock_drop() {
-  awk -F "$TAB" -v n="$1" '$1 != n' "$TMPD/lock" > "$TMPD/lock.new" && mv "$TMPD/lock.new" "$TMPD/lock"
-}
-lock_set() {
-  lock_drop "$1" || return 1
-  printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "$TMPD/lock"
-}
-
-# digest DIR: one hash of every file's path and content under DIR. Line endings are read as line feeds and file
-# modes are left out, so the same skill gives the same digest on every system.
-digest() {
-  dg_git="$TMPD/hash/.git"
-  if [ ! -d "$dg_git" ]; then
-    git init -q "$TMPD/hash" >/dev/null 2>&1 || return 1
-    : > "$TMPD/noexclude"
-  fi
-  rm -f "$TMPD/hash.index"
-  (
-    cd "$1" 2>/dev/null || exit 1
-    GIT_DIR="$dg_git" GIT_WORK_TREE=. GIT_INDEX_FILE="$TMPD/hash.index" \
-      git -c core.autocrlf=input -c core.safecrlf=false -c core.fileMode=false \
-      -c core.excludesFile="$TMPD/noexclude" add -A -f . >/dev/null 2>&1 || exit 1
-    GIT_DIR="$dg_git" GIT_WORK_TREE=. GIT_INDEX_FILE="$TMPD/hash.index" \
-      git -c core.quotePath=false ls-files -s
-  ) < /dev/null | sed -e 's/^[0-9]* //' -e "s/ [0-9]$TAB/$TAB/" | git hash-object --stdin
-}
-
-# adoption NAME: what became of an adopted skill: yes, removed, edited, behind, or edited,behind. It reads
-# $TMPD/up, so upstream has been fetched.
-adoption() {
-  ad_tree=$(lock_field "$1" 3)
-  if [ -z "$ad_tree" ]; then
-    say no
-    return 0
-  fi
-  if [ ! -d "$C_DIR/skills/$1" ]; then
-    say removed
-    return 0
-  fi
-  ad_out=
-  [ "$(digest "$C_DIR/skills/$1")" = "$(lock_field "$1" 4)" ] || ad_out=edited
-  ad_up=$(up_field "$1" 2)
-  if [ -n "$ad_up" ] && [ "$ad_up" != "$ad_tree" ]; then ad_out="${ad_out:+$ad_out,}behind"; fi
-  say "${ad_out:-yes}"
-}
-
-# commit_claude MESSAGE PATH...: those paths, committed in .claude's repository and nothing else with them.
+# commit_claude MESSAGE PATH...: those paths, committed in .claude's repo and nothing else with them.
 commit_claude() {
   cc_msg=$1
   shift
-  set -- $(for cc_p in "$@"; do
-    if [ -e "$C_DIR/$cc_p" ] || git -C "$C_DIR" ls-files --error-unmatch -- "$cc_p" >/dev/null 2>&1; then
-      printf '%s\n' "$cc_p"
-    fi
-  done)
-  [ $# -gt 0 ] || return 0
   git -C "$C_DIR" add -A -f -- "$@" >/dev/null 2>&1 || return 1
   if git -C "$C_DIR" diff --cached --quiet -- "$@" 2>/dev/null; then return 0; fi
   git -C "$C_DIR" commit -q -m "$cc_msg" -- "$@" >/dev/null 2>&1
 }
 
+# --------------------------------------------------------------------------------------------- a skill's clone
+
+# A skill's clone is a git repo at .claude/skills/<name>/ that git clone made from upstream. Upstream keeps the
+# skill in a folder, and Claude Code reads a skill from the root of .claude/skills/<name>/, so the clone's branch
+# does not check out upstream's commit. It checks out a commit this script makes from that commit's tree of the
+# skill's folder, and $MIRROR follows those commits: one for each upstream commit that changed the folder.
+
+# is_clone NAME: .claude/skills/NAME is a repo of its own that this script cloned.
+is_clone() {
+  [ -e "$C_DIR/skills/$1/.git" ] || return 1
+  is_top "$C_DIR/skills/$1" || return 1
+  [ "$(git -C "$C_DIR/skills/$1" config --get skillex.path 2>/dev/null)" = "$UP_DIR/$1" ]
+}
+
+# clones: the name of each skill's clone, one to a line.
+clones() {
+  [ -d "$C_DIR/skills" ] || return 0
+  for cl_d in "$C_DIR"/skills/*/; do
+    [ -d "$cl_d" ] || continue
+    cl_n=${cl_d%/}
+    cl_n=${cl_n##*/}
+    if is_clone "$cl_n"; then say "$cl_n"; fi
+  done
+}
+
+# is_edited NAME: the clone holds work of its own: commits upstream does not have, or files changed since.
+is_edited() {
+  [ -n "$(git -C "$C_DIR/skills/$1" status --porcelain 2>/dev/null)" ] && return 0
+  ie_n=$(git -C "$C_DIR/skills/$1" rev-list --count "$MIRROR..HEAD" 2>/dev/null) || ie_n=0
+  [ "$ie_n" -gt 0 ]
+}
+
+# is_behind NAME: upstream's folder is not what the clone last merged. It reads $TMPD/up.
+is_behind() {
+  ib_up=$(up_field "$1" 2)
+  [ -n "$ib_up" ] || return 1
+  ib_have=$(git -C "$C_DIR/skills/$1" rev-parse -q --verify "$MIRROR^{tree}" 2>/dev/null) || ib_have=
+  [ "$ib_have" = "$ib_up" ] || return 0
+  ! git -C "$C_DIR/skills/$1" merge-base --is-ancestor "$MIRROR" HEAD 2>/dev/null
+}
+
+# cloned NAME: what .claude/skills/NAME is: no, foreign (there, and not this script's clone), yes, edited, behind,
+# or edited,behind.
+cloned() {
+  if [ ! -e "$C_DIR/skills/$1" ]; then
+    say no
+  elif ! is_clone "$1"; then
+    say foreign
+  else
+    cd_out=
+    ! is_edited "$1" || cd_out=edited
+    ! is_behind "$1" || cd_out="${cd_out:+$cd_out,}behind"
+    say "${cd_out:-yes}"
+  fi
+}
+
+# mirror_commit NAME COMMIT [PARENT]: a commit in NAME's clone whose tree is the skill's folder at upstream's
+# COMMIT. Its author and its date come from nothing on this machine, so every machine makes the same commit.
+mirror_commit() {
+  mc_dir="$C_DIR/skills/$1"
+  mc_tree=$(git -C "$mc_dir" rev-parse -q --verify "$2:$UP_DIR/$1" 2>/dev/null) || return 1
+  mc_date=$(git -C "$mc_dir" log -1 --format=%cI "$2" 2>/dev/null) || return 1
+  GIT_AUTHOR_NAME=$PLUGIN GIT_AUTHOR_EMAIL="$PLUGIN@localhost" GIT_AUTHOR_DATE=$mc_date \
+    GIT_COMMITTER_NAME=$PLUGIN GIT_COMMITTER_EMAIL="$PLUGIN@localhost" GIT_COMMITTER_DATE=$mc_date \
+    git -C "$mc_dir" commit-tree "$mc_tree" ${3:+-p "$3"} -m "$UP_DIR/$1 at $2" 2>/dev/null
+}
+
+# exclude_clone NAME: the repo that holds .claude/skills/ leaves NAME's clone alone, through one line in its
+# .git/info/exclude. That repo is .claude's own where it has one, and the active repo where it does not.
+exclude_clone() {
+  ec_top=$(git -C "$C_DIR/skills" rev-parse --show-toplevel 2>/dev/null) || return 0
+  ec_prefix=$(git -C "$C_DIR/skills" rev-parse --show-prefix 2>/dev/null) || return 0
+  ec_file=$(git -C "$ec_top" rev-parse --git-path info/exclude 2>/dev/null) || return 0
+  is_abs "$ec_file" || ec_file="$ec_top/$ec_file"
+  add_line "$ec_file" "/$ec_prefix$1/"
+}
+
+# do_clone NAME: git clone of upstream into .claude/skills/NAME, with the skill's folder checked out at its root.
+# The clone fetches upstream's newest commit alone, and no file's content but this skill's.
+do_clone() {
+  dc_dir="$C_DIR/skills/$1"
+  mkdir -p "$C_DIR/skills" || {
+    FAIL=".claude/skills/ could not be made"
+    return 1
+  }
+  # Line endings are kept as upstream has them, on every system: a skill's scripts break with any other.
+  if ! GIT_TERMINAL_PROMPT=0 git clone -q --no-checkout --depth 1 --single-branch --branch "$BRANCH" \
+    --filter=blob:none -c core.autocrlf=false "$SOURCE" "$dc_dir" >/dev/null 2>&1; then
+    rm -rf "$dc_dir"
+    FAIL="git clone of $SOURCE failed"
+    return 1
+  fi
+  dc_head=$(git -C "$dc_dir" rev-parse -q --verify "refs/remotes/origin/$BRANCH^{commit}" 2>/dev/null) || dc_head=
+  if [ "$dc_head" != "$U_COMMIT" ]; then
+    rm -rf "$dc_dir"
+    FAIL="upstream moved to $(short "${dc_head:-unknown}") while the plan was applied: plan again"
+    return 1
+  fi
+  dc_commit=$(mirror_commit "$1" "$dc_head") || dc_commit=
+  if [ -z "$dc_commit" ] ||
+    ! git -C "$dc_dir" update-ref "$MIRROR" "$dc_commit" 2>/dev/null ||
+    ! git -C "$dc_dir" checkout -q -B "$WORK_BRANCH" "$dc_commit" >/dev/null 2>&1 ||
+    [ ! -f "$dc_dir/SKILL.md" ]; then
+    rm -rf "$dc_dir"
+    FAIL="$UP_DIR/$1 could not be checked out of the clone"
+    return 1
+  fi
+  # The branch git clone made points at upstream's whole tree, which is never checked out here.
+  git -C "$dc_dir" branch -q -D "$BRANCH" >/dev/null 2>&1 || :
+  git -C "$dc_dir" config skillex.path "$UP_DIR/$1"
+  exclude_clone "$1" || :
+}
+
+# do_pull NAME: git fetch of upstream in NAME's clone, and a merge of the skill's folder as upstream now has it.
+# Work the clone holds of its own is merged with it by git. A merge that conflicts is undone and left to a reader.
+do_pull() {
+  dp_dir="$C_DIR/skills/$1"
+  if ! GIT_TERMINAL_PROMPT=0 git -C "$dp_dir" fetch -q --depth 1 origin \
+    "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" >/dev/null 2>&1; then
+    FAIL="git fetch failed in .claude/skills/$1"
+    return 1
+  fi
+  dp_head=$(git -C "$dp_dir" rev-parse -q --verify "refs/remotes/origin/$BRANCH^{commit}" 2>/dev/null) || dp_head=
+  if [ "$dp_head" != "$U_COMMIT" ]; then
+    FAIL="upstream moved to $(short "${dp_head:-unknown}") while the plan was applied: plan again"
+    return 1
+  fi
+  dp_old=$(git -C "$dp_dir" rev-parse -q --verify "$MIRROR^{commit}" 2>/dev/null) || dp_old=
+  dp_tree=$(git -C "$dp_dir" rev-parse -q --verify "$dp_head:$UP_DIR/$1" 2>/dev/null) || dp_tree=
+  if [ -z "$dp_old" ] || [ -z "$dp_tree" ]; then
+    FAIL=".claude/skills/$1 does not follow $UP_DIR/$1 any more"
+    return 1
+  fi
+  if [ "$(git -C "$dp_dir" rev-parse -q --verify "$dp_old^{tree}" 2>/dev/null)" != "$dp_tree" ]; then
+    dp_new=$(mirror_commit "$1" "$dp_head" "$dp_old") || dp_new=
+    if [ -z "$dp_new" ] || ! git -C "$dp_dir" update-ref "$MIRROR" "$dp_new" 2>/dev/null; then
+      FAIL="upstream's $UP_DIR/$1 could not be recorded in the clone"
+      return 1
+    fi
+  fi
+  if ! git -C "$dp_dir" -c user.name="$PLUGIN" -c user.email="$PLUGIN@localhost" \
+    merge -q --no-edit -m "Merge $UP_DIR/$1 at $dp_head" "$MIRROR" >/dev/null 2>&1; then
+    if git -C "$dp_dir" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+      git -C "$dp_dir" merge --abort >/dev/null 2>&1 || :
+    fi
+    FAIL="upstream's changes conflict with the work in .claude/skills/$1, which is as it was. To merge by hand: git -C .claude/skills/$1 merge $MIRROR"
+    return 1
+  fi
+}
+
 # --------------------------------------------------------------------------------------------------- the commands
 
-# need_project: the commands after status stop here when there is no project.
-need_project() {
+# need_repo: the commands after status stop here when no git repo is active.
+need_repo() {
   resolve "$START"
-  if [ "$P_STATE" != project ]; then
-    say "state: $P_STATE ($P_REASON)"
-    say "This is not a project, so there is no rubric to keep here."
+  if [ "$A_STATE" != active-repo ]; then
+    say "state: $A_STATE ($A_REASON)"
+    say "There is no active repo here, so there is no rubric to keep."
     exit 0
   fi
 }
 
 cmd_status() {
   resolve "$START"
-  say "state=$P_STATE"
-  say "reason=$P_REASON"
-  [ "$P_STATE" = project ] || return 0
+  say "state=$A_STATE"
+  say "reason=$A_REASON"
+  [ "$A_STATE" = active-repo ] || return 0
   make_tmp || no_tmp
-  say "project=$(native "$P_MAIN")"
+  say "active_repo=$(native "$A_ROOT")"
   say "claude_dir=$C_KIND"
   say "source=$SOURCE"
   say "branch=$BRANCH"
@@ -417,27 +524,21 @@ cmd_status() {
     say "rubric=behind"
   fi
   say "unscored=$(awk -F "$TAB" '$3 == "unscored" { print $1 }' "$TMPD/rubric" | join_lines)"
-  lock_load
-  say "adopted=$(cut -f1 "$TMPD/lock" | join_lines)"
+  cs_clones=$(clones)
+  say "cloned=$(printf '%s\n' "$cs_clones" | join_lines)"
   cs_edited=
-  cs_removed=
-  while IFS="$TAB" read -r cs_n cs_c cs_t cs_d <&3; do
-    if [ ! -d "$C_DIR/skills/$cs_n" ]; then
-      cs_removed="$cs_removed $cs_n"
-    elif [ "$(digest "$C_DIR/skills/$cs_n")" != "$cs_d" ]; then
-      cs_edited="$cs_edited $cs_n"
-    fi
-  done 3< "$TMPD/lock"
+  for cs_n in $cs_clones; do
+    ! is_edited "$cs_n" || cs_edited="$cs_edited $cs_n"
+  done
   say "edited=${cs_edited# }"
-  say "removed=${cs_removed# }"
 }
 
-# What an agent scores a skill against: what the project's repository tracks, and the skills it has already.
+# What an agent scores a skill against: what the active repo tracks, and the skills it has already.
 cmd_signals() {
-  need_project
-  say "project=$(native "$P_MAIN")"
-  say "tracked_files=$(git -C "$P_MAIN" ls-files 2>/dev/null | grep -c . || :)"
-  say "extensions=$(git -C "$P_MAIN" -c core.quotePath=false ls-files 2>/dev/null | awk '
+  need_repo
+  say "active_repo=$(native "$A_ROOT")"
+  say "tracked_files=$(git -C "$A_ROOT" ls-files 2>/dev/null | grep -c . || :)"
+  say "extensions=$(git -C "$A_ROOT" -c core.quotePath=false ls-files 2>/dev/null | awk '
     {
       n = split($0, p, "/")
       b = p[n]
@@ -447,7 +548,7 @@ cmd_signals() {
     }
     END { for (e in c) printf "%d %s\n", c[e], e }' | sort -k1,1nr -k2,2 | head -n 30 |
     awk '{ printf "%s%s:%s", (NR > 1 ? " " : ""), $2, $1 }')"
-  say "manifests=$(git -C "$P_MAIN" -c core.quotePath=false ls-files 2>/dev/null | awk '
+  say "manifests=$(git -C "$A_ROOT" -c core.quotePath=false ls-files 2>/dev/null | awk '
     {
       n = split($0, p, "/")
       b = p[n]
@@ -461,21 +562,20 @@ cmd_signals() {
       cg_skills="$cg_skills ${cg_d##*/}"
     done
   fi
-  say "project_skills=${cg_skills# }"
+  say "skills_here=${cg_skills# }"
 }
 
 cmd_catalog() {
-  need_project
+  need_repo
   make_tmp || no_tmp
   fetch_upstream || no_upstream
   rubric_load
-  lock_load
   say "source=$SOURCE"
   say "branch=$BRANCH"
   say "commit=$U_COMMIT"
   say "rubric_commit=${R_COMMIT:-none}"
   say "skills=$(grep -c . "$TMPD/up")"
-  while IFS="$TAB" read -r cc_n cc_tree cc_files cc_code cc_kind <&3; do
+  while IFS="$TAB" read -r cc_n cc_tree cc_files cc_code <&3; do
     cc_row=$(awk -F "$TAB" -v n="$cc_n" '$1 == n { print $2 "\t" $3 "\t" $4; exit }' "$TMPD/rubric")
     if [ -z "$cc_row" ]; then
       cc_state=new
@@ -496,9 +596,8 @@ cmd_catalog() {
     say "skill=$cc_n"
     say "  tree=$cc_tree"
     say "  files=$cc_files code_files=$cc_code"
-    [ "$cc_kind" = ok ] || say "  copyable=no (it holds a symbolic link or a submodule)"
     say "  rubric=$cc_state"
-    say "  adopted=$(adoption "$cc_n")"
+    say "  cloned=$(cloned "$cc_n" < /dev/null)"
     say "  description=$(description "$cc_n" < /dev/null)"
   done 3< "$TMPD/up"
   cc_gone=$(awk -F "$TAB" 'FILENAME == ARGV[1] { up[$1] = 1; next } !($1 in up) { print $1 }' "$TMPD/up" "$TMPD/rubric" | join_lines)
@@ -511,7 +610,7 @@ cmd_catalog() {
 # score reads lines of "name score verdict reason" and writes the rubric at upstream's newest commit. A skill it is
 # given no line for keeps its row when its tree is the one that row was scored at, and is marked unscored when not.
 cmd_score() {
-  need_project
+  need_repo
   if ! writable; then
     warn "score: .claude is a $C_KIND, which skillex leaves as it is. Nothing was changed."
     exit 2
@@ -531,7 +630,7 @@ cmd_score() {
     sc_bad=
     [ -n "$(up_field "$sc_n" 1)" ] || sc_bad="upstream has no skill named $sc_n"
     case "$sc_s" in [0-9] | 10) ;; *) sc_bad="${sc_bad:-the score is a whole number from 0 to 10, not '$sc_s'}" ;; esac
-    case "$sc_v" in adopt | skip) ;; *) sc_bad="${sc_bad:-the verdict is adopt or skip, not '$sc_v'}" ;; esac
+    case "$sc_v" in clone | skip) ;; *) sc_bad="${sc_bad:-the verdict is clone or skip, not '$sc_v'}" ;; esac
     [ -n "$sc_r" ] || sc_bad="${sc_bad:-a row needs a reason}"
     if [ -n "$sc_bad" ]; then
       warn "score: line $sc_line: $sc_bad. Nothing was changed."
@@ -556,87 +655,71 @@ cmd_score() {
     warn "score: $RUBRIC_REL could not be written."
     exit 1
   fi
-  say "rubric: $(native "$P_MAIN/$RUBRIC_REL")"
+  say "rubric: $(native "$A_ROOT/$RUBRIC_REL")"
   say "commit=$U_COMMIT"
   say "scored=$(grep -c . "$TMPD/in" || :)"
-  say "adopt=$(awk -F "$TAB" '$3 == "adopt" { print $1 }' "$TMPD/new" | join_lines)"
+  say "clone=$(awk -F "$TAB" '$3 == "clone" { print $1 }' "$TMPD/new" | join_lines)"
   say "unscored=$(awk -F "$TAB" '$3 == "unscored" { print $1 }' "$TMPD/new" | join_lines)"
-  if [ "$C_KIND" = repository ]; then
+  if [ "$C_KIND" = repo ]; then
     if commit_claude "skillex: the rubric at $(short "$U_COMMIT")" "skillex/rubric.md"; then
-      say "committed in .claude's repository"
+      say "committed in .claude's repo"
     else
-      say "not committed: git refused the commit in .claude's repository, so the file is left for a reader to commit"
+      say "not committed: git refused the commit in .claude's repo, so the file is left for a reader to commit"
     fi
   else
-    say "not committed: .claude is not a repository of its own, so the file is left for a reader to commit"
+    say "not committed: .claude is not a repo of its own, so the file is left for a reader to commit"
   fi
 }
 
 # emit KIND ID TEXT: one line of the plan. KIND is A for an action and J for a matter left to judgment.
 emit() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$PLAN_FILE"; }
 
-# build_plan: the plan, for a project whose rubric is at upstream's commit. It sets PLAN_ACTIONS and PLAN_ID.
+# build_plan: the plan, for an active repo whose rubric is at upstream's commit. It sets PLAN_ACTIONS and PLAN_ID.
 build_plan() {
   : > "$PLAN_FILE"
   bp_at=$(short "$U_COMMIT")
   while IFS="$TAB" read -r bp_n bp_score bp_verdict bp_tree bp_reason <&3; do
-    bp_dir="$C_DIR/skills/$bp_n"
-    bp_was=$(lock_field "$bp_n" 3)
-    if [ -z "$bp_was" ]; then
-      [ "$bp_verdict" = adopt ] || continue
-            if [ -e "$bp_dir" ]; then
-        emit J "$bp_n" ".claude/skills/$bp_n/ exists and skillex did not put it there. It stays as it is: rename or remove it to adopt upstream's $bp_n."
-      elif [ "$(up_field "$bp_n" 5)" != ok ]; then
-        emit J "$bp_n" "$bp_n holds a symbolic link or a submodule, which skillex does not copy."
-      else
-        emit A "adopt:$bp_n" "copy $UP_DIR/$bp_n at $bp_at ($(up_field "$bp_n" 3) files, $(up_field "$bp_n" 4) of them code) to .claude/skills/$bp_n/"
-      fi
-      continue
-    fi
-    if [ ! -d "$bp_dir" ]; then
-      emit A "forget:$bp_n" "drop $bp_n from the lock: .claude/skills/$bp_n/ is gone"
-      continue
-    fi
-    bp_edited=no
-    [ "$(digest "$bp_dir")" = "$(lock_field "$bp_n" 4)" ] || bp_edited=yes
-    bp_from=$(short "$(lock_field "$bp_n" 2)")
-    if [ "$bp_tree" = "$bp_was" ]; then
-      [ "$bp_edited" = no ] ||
-        emit J "$bp_n" "$bp_n was edited here since it was adopted at $bp_from. It stays as it is, and an update will not replace it."
-      [ "$bp_verdict" != skip ] ||
-        emit J "$bp_n" "The rubric now says skip for $bp_n, which is adopted. Removing .claude/skills/$bp_n/ is the user's to decide."
-    elif [ "$bp_verdict" = unscored ]; then
-      emit J "$bp_n" "$bp_n changed upstream since it was adopted at $bp_from, and the new version is not scored. Score it, then plan again."
-    elif [ "$bp_verdict" = skip ]; then
-      emit J "$bp_n" "$bp_n changed upstream and the rubric now says skip. The copy stays at $bp_from; removing it is the user's to decide."
-    elif [ "$bp_edited" = yes ]; then
-      emit J "$bp_n" "$bp_n changed upstream and was edited here since it was adopted at $bp_from. skillex does not replace an edited skill: the user merges the two, or removes the folder so that it can be adopted anew."
-    else
-      emit A "update:$bp_n" "replace .claude/skills/$bp_n/ (from $bp_from) with $UP_DIR/$bp_n at $bp_at"
-    fi
+    bp_is=$(cloned "$bp_n" < /dev/null)
+    case "$bp_verdict:$bp_is" in
+      clone:no)
+        emit A "clone:$bp_n" "git clone $SOURCE into .claude/skills/$bp_n/, with $UP_DIR/$bp_n at $bp_at ($(up_field "$bp_n" 3) files, $(up_field "$bp_n" 4) of them code) checked out at its root"
+        ;;
+      clone:foreign)
+        emit J "$bp_n" ".claude/skills/$bp_n/ exists and is not a clone skillex made. It stays as it is: rename or remove it to clone upstream's $bp_n."
+        ;;
+      clone:behind)
+        emit A "pull:$bp_n" "git fetch in .claude/skills/$bp_n/, and merge $UP_DIR/$bp_n at $bp_at"
+        ;;
+      clone:edited,behind)
+        emit A "pull:$bp_n" "git fetch in .claude/skills/$bp_n/, and merge $UP_DIR/$bp_n at $bp_at with the work the clone holds of its own. A merge that conflicts is undone and reported."
+        ;;
+      skip:no | skip:foreign | unscored:no | unscored:foreign | clone:yes | clone:edited | unscored:yes | unscored:edited) ;;
+      skip:*)
+        emit J "$bp_n" "The rubric says skip for $bp_n, which is cloned. Removing .claude/skills/$bp_n/ is the user's to decide."
+        ;;
+      unscored:*)
+        emit J "$bp_n" "$bp_n changed upstream since its clone last merged it, and the new version is not scored. Score it, then plan again."
+        ;;
+    esac
   done 3< "$TMPD/rubric"
-  while IFS="$TAB" read -r bp_n bp_c bp_t bp_d <&3; do
+  for bp_n in $(clones); do
     [ -n "$(up_field "$bp_n" 1)" ] ||
-      emit J "$bp_n" "$bp_n is adopted and is no longer upstream. The copy stays at $(short "$bp_c")."
-  done 3< "$TMPD/lock"
+      emit J "$bp_n" "$bp_n is cloned and is no longer upstream. Its clone stays as it is."
+  done
   PLAN_ACTIONS=$(grep -c "^A$TAB" "$PLAN_FILE" || :)
-  if [ "$PLAN_ACTIONS" -gt 0 ] && [ "$C_KIND" = repository ]; then
-    emit A commit "commit what was copied and .claude/skillex/ in .claude's repository"
-  fi
   PLAN_ID=$({
     say "$U_COMMIT"
     cat "$PLAN_FILE"
   } | git hash-object --stdin | cut -c1-12)
 }
 
-# ready: the project, upstream, the rubric and the lock, for plan and apply. It says why and returns 1 when the
-# rubric is not at upstream's commit, since a plan is made from a rubric that is.
+# ready: upstream and the rubric, for plan and apply. It says why and returns 1 when the rubric is not at
+# upstream's commit, since a plan is made from a rubric that is.
 ready() {
   fetch_upstream || no_upstream
   rubric_load
-  lock_load
   if [ -z "$R_COMMIT" ]; then
-    NOT_READY="This project has no rubric yet. Run catalog and signals, score each skill, then plan again."
+    NOT_READY="The active repo has no rubric yet. Run catalog and signals, score each skill, then plan again."
     return 1
   fi
   if [ "$R_COMMIT" != "$U_COMMIT" ]; then
@@ -646,9 +729,9 @@ ready() {
 }
 
 cmd_plan() {
-  need_project
+  need_repo
   make_tmp || no_tmp
-  say "project: $(native "$P_MAIN")"
+  say "active repo: $(native "$A_ROOT")"
   if ! ready; then
     say "upstream: $SOURCE, $BRANCH at $U_COMMIT"
     say "There is no plan: $NOT_READY"
@@ -660,14 +743,11 @@ cmd_plan() {
   [ -z "$cp_un" ] || say "not scored yet, so not planned: $cp_un"
   say ""
   if [ "$PLAN_ACTIONS" -eq 0 ]; then
-    say "apply would do nothing: no skill is waiting to be copied or updated."
+    say "apply would do nothing: no skill is waiting to be cloned or pulled."
   else
     say "apply would, in this order:"
     awk -F "$TAB" '$1 == "A" { printf "  %d. [%s] %s\n", ++i, $2, $3 }' "$PLAN_FILE"
-    case "$C_KIND" in
-      repository) ;;
-      *) say "  .claude is not a repository of its own, so what is copied is left uncommitted for a reader to commit." ;;
-    esac
+    say "  Each clone is a git repo of its own, which the repo around it leaves alone through its .git/info/exclude."
   fi
   if grep -q "^J$TAB" "$PLAN_FILE"; then
     say "left to judgment, which apply never touches:"
@@ -677,64 +757,11 @@ cmd_plan() {
   say "plan: $PLAN_ID"
 }
 
-# copy_skill NAME: upstream's NAME, in place of whatever .claude/skills/NAME holds, and its line in the lock.
-copy_skill() {
-  ck_dest="$C_DIR/skills/$1"
-  ck_new="$C_DIR/skills/.skillex-new-$1"
-  rm -rf "$ck_new"
-  mkdir -p "$ck_new" || {
-    FAIL="$ck_new could not be made"
-    return 1
-  }
-  ugit archive --format=tar "$U_COMMIT:$UP_DIR/$1" 2>/dev/null | tar -x -f - -C "$ck_new" 2>/dev/null
-  if [ ! -f "$ck_new/SKILL.md" ]; then
-    rm -rf "$ck_new"
-    FAIL="$UP_DIR/$1 could not be unpacked"
-    return 1
-  fi
-  rm -rf "$ck_dest" && mv "$ck_new" "$ck_dest" || {
-    FAIL=".claude/skills/$1 could not be replaced"
-    return 1
-  }
-  ck_digest=$(digest "$ck_dest") || ck_digest=
-  if [ -z "$ck_digest" ]; then
-    FAIL="the copy of $1 could not be hashed"
-    return 1
-  fi
-  lock_set "$1" "$U_COMMIT" "$(up_field "$1" 2)" "$ck_digest" && lock_write || {
-    FAIL="$LOCK_REL could not be written"
-    return 1
-  }
-  DONE_PATHS="$DONE_PATHS skills/$1"
-}
-
 run_action() {
   FAIL=
   case "$1" in
-    adopt:*)
-      copy_skill "${1#adopt:}" || return 1
-      DONE_WHAT="${DONE_WHAT:+$DONE_WHAT, }adopt ${1#adopt:}"
-      ;;
-    update:*)
-      copy_skill "${1#update:}" || return 1
-      DONE_WHAT="${DONE_WHAT:+$DONE_WHAT, }update ${1#update:}"
-      ;;
-    forget:*)
-      lock_drop "${1#forget:}" && lock_write || {
-        FAIL="$LOCK_REL could not be written"
-        return 1
-      }
-      DONE_PATHS="$DONE_PATHS skills/${1#forget:}"
-      DONE_WHAT="${DONE_WHAT:+$DONE_WHAT, }forget ${1#forget:}"
-      ;;
-    commit)
-      [ -n "$DONE_WHAT" ] || return 0
-      # shellcheck disable=SC2086
-      commit_claude "skillex: $DONE_WHAT at $(short "$U_COMMIT")" skillex $DONE_PATHS || {
-        FAIL="git refused the commit in .claude's repository, so what was copied is left uncommitted"
-        return 1
-      }
-      ;;
+    clone:*) do_clone "${1#clone:}" ;;
+    pull:*) do_pull "${1#pull:}" ;;
     *)
       FAIL="the plan holds no such action"
       return 1
@@ -744,8 +771,8 @@ run_action() {
 
 cmd_apply() {
   resolve "$START"
-  if [ "$P_STATE" != project ]; then
-    warn "apply: $P_STATE ($P_REASON). Nothing was changed."
+  if [ "$A_STATE" != active-repo ]; then
+    warn "apply: $A_STATE ($A_REASON). Nothing was changed."
     exit 2
   fi
   if ! writable; then
@@ -759,7 +786,7 @@ cmd_apply() {
   fi
   build_plan
   if [ "$PLAN_ACTIONS" -eq 0 ]; then
-    say "Nothing to do: no skill is waiting to be copied or updated."
+    say "Nothing to do: no skill is waiting to be cloned or pulled."
     return 0
   fi
   if [ -z "$WANT_PLAN" ]; then
@@ -770,33 +797,26 @@ cmd_apply() {
     warn "apply: the plan is now $PLAN_ID, not $WANT_PLAN, so something changed since it was listed. Run plan again. Nothing was changed."
     exit 2
   fi
-  DONE_PATHS=
-  DONE_WHAT=
+  ca_failed=0
   while IFS="$TAB" read -r ca_kind ca_id ca_text <&3; do
     [ "$ca_kind" = A ] || continue
     if run_action "$ca_id" < /dev/null; then
       say "done     $ca_id"
     else
       say "FAILED   $ca_id: $FAIL"
-      say "The actions after it did not run. plan lists what is left."
-      exit 1
+      ca_failed=1
     fi
   done 3< "$PLAN_FILE"
   say ""
-  say "project: $(native "$P_MAIN")"
-  if [ -z "$DONE_WHAT" ]; then
-    say "Nothing was copied."
-  elif [ "$C_KIND" = repository ]; then
-    say "Committed in .claude's repository: $DONE_WHAT."
-  else
-    say "Left uncommitted, since .claude is not a repository of its own: $DONE_WHAT."
-  fi
+  say "active repo: $(native "$A_ROOT")"
+  say "cloned: $(clones | join_lines)"
+  [ "$ca_failed" -eq 0 ] || exit 1
 }
 
 # ------------------------------------------------------------------------------------------------------- the hook
 
-# A session is told when upstream has moved past the project's rubric, or when the project has no rubric yet. It is
-# told nothing when the rubric is current, when upstream cannot be reached, and outside a project.
+# A session is told when upstream has moved past the active repo's rubric, or when the active repo has no rubric
+# yet. It is told nothing when the rubric is current, when upstream cannot be reached, and where no repo is active.
 hook_session() {
   HOOK_INPUT=$(cat 2>/dev/null) || HOOK_INPUT=
   # A compaction starts no new work, so it asks the network nothing.
@@ -809,41 +829,39 @@ hook_session() {
   fi
   [ -n "$hs_dir" ] || hs_dir=${CLAUDE_PROJECT_DIR:-$PWD}
   resolve "$hs_dir"
-  [ "$P_STATE" = project ] || return 0
+  [ "$A_STATE" = active-repo ] || return 0
   hs_commit=
-  if [ -f "$P_MAIN/$RUBRIC_REL" ]; then
-    hs_commit=$(tr -d '\r' < "$P_MAIN/$RUBRIC_REL" | sed -n 's/^- Commit: *\([0-9a-f]\{7,64\}\).*/\1/p' | head -n 1)
+  if [ -f "$A_ROOT/$RUBRIC_REL" ]; then
+    hs_commit=$(tr -d '\r' < "$A_ROOT/$RUBRIC_REL" | sed -n 's/^- Commit: *\([0-9a-f]\{7,64\}\).*/\1/p' | head -n 1)
   fi
   if [ -z "$hs_commit" ]; then
-    say "$PLUGIN: this project, $(native "$P_MAIN"), has no rubric of the skills in $SOURCE yet. The $SKILL skill scores each of them against the project and copies the ones worth having into .claude/skills/."
+    say "$PLUGIN: the active repo, $(native "$A_ROOT"), has no rubric of the skills in $SOURCE yet. The $SKILL skill scores each of them against the active repo and clones the ones worth having into .claude/skills/."
     return 0
   fi
   hs_head=$(upstream_head)
   [ -n "$hs_head" ] || return 0
   [ "$hs_head" != "$hs_commit" ] || return 0
-  hs_adopted=
-  if [ -f "$P_MAIN/$LOCK_REL" ]; then
-    hs_adopted=$(tr -d '\r' < "$P_MAIN/$LOCK_REL" | grep -v '^#' | cut -f1 | join_lines)
-  fi
-  say "$PLUGIN: $SOURCE moved to $(short "$hs_head") on $BRANCH, and this project's rubric in $RUBRIC_REL was written at $(short "$hs_commit"). The $SKILL skill scores what changed and lists the updates.${hs_adopted:+ Adopted here: $hs_adopted.}"
+  hs_clones=$(clones | join_lines)
+  say "$PLUGIN: $SOURCE moved to $(short "$hs_head") on $BRANCH, and the active repo's rubric in $RUBRIC_REL was written at $(short "$hs_commit"). The $SKILL skill scores what changed and lists the pulls.${hs_clones:+ Cloned here: $hs_clones.}"
 }
 
 # ----------------------------------------------------------------------------------------------------------- main
 
 usage() {
   cat <<EOF
-usage: sh skillex.sh <status|signals|catalog|score|plan|apply> [--project DIR] [--commit HASH] [--plan ID]
+usage: sh skillex.sh <status|signals|catalog|score|plan|apply> [--repo DIR] [--commit HASH] [--plan ID]
 
-  status    where the project's rubric stands against upstream, as key=value lines
-  signals   what the project's repository tracks, for scoring a skill against it
+  status    where the active repo's rubric stands against upstream, as key=value lines
+  signals   what the active repo tracks, for scoring a skill against it
   catalog   every upstream skill at the newest commit, and what the rubric says of each
   score     write the rubric from lines of "name score verdict reason" on standard input.
             --commit HASH refuses when upstream is no longer at the commit the catalog named
-  plan      the copies and updates apply would make, and the id that names them
+  plan      the git clones and pulls apply would make, and the id that names them
   apply     those and no others: it needs --plan ID
 
-DIR is the working directory when it is not given. The mode hook-session reads a hook's JSON on standard input.
-SKILLEX_SOURCE and SKILLEX_BRANCH name another upstream, and SKILLEX_CACHE a directory to keep its copy in.
+The active repo is the git repo DIR is in, and DIR is the working directory when it is not given. The mode
+hook-session reads a hook's JSON on standard input. SKILLEX_SOURCE and SKILLEX_BRANCH name another upstream, and
+SKILLEX_CACHE a directory to keep the copy that catalog, score and plan read from.
 EOF
 }
 
@@ -854,7 +872,7 @@ WANT_PLAN=
 WANT_COMMIT=
 while [ $# -gt 0 ]; do
   case "$1" in
-    --project)
+    --repo)
       START=${2:-}
       shift
       ;;
