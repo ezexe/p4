@@ -36,10 +36,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Each script under test is one sh script that needs git alone, and the runner's sh is dash. Each test builds
-      # every repository it reads, writes or clones from in a temporary directory, with a home directory of its own,
-      # and the skillex plugin's tests run a stub in place of claude. So these ask the network nothing and need no
-      # Claude Code, and they run before it is installed.
+      # Each script under test is one sh script that needs awk, and git for skillex's, and the runner's sh is dash.
+      # Each test builds every repository and page it reads, writes or clones from in a temporary directory, with a
+      # home directory of its own, and the skillex plugin's tests run a stub in place of claude. So these ask the
+      # network nothing and need no Claude Code, and they run before it is installed.
       - name: Test temportal's script
         run: sh vibe5/tests/temportal/temportal.test.sh
       - name: Test the skillex skill skill's script

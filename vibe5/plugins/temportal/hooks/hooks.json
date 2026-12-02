@@ -1,5 +1,5 @@
 {
-  "description": "Makes a project's .claude/ a git repository of its own, committed at the end of each turn and session, and keeps .claude/temportal/rubric.md, a running rubric of what of Claude Code's reference pages, and of the calls and requests that recur across the project's sessions, is cloned into .claude/. Each hook sits where a turn can be seen repeating itself: the session's start, the prompt, each batch of tool calls, and the turn's end.",
+  "description": "Keeps .claude/temportal/rubric.md, the project's rubric of the terms of Claude Code's glossary, each used or not-used with a brief and the key and name of the session that decided, and has agents write to and keep current the places those terms define, as they do auto memory. A session's start points plan files and auto memory into .claude/ and gives the model the rubric, while the best-practices updater runs beside it: it pulls the glossary and the pages it links once a day, builds each term's best-practices file and the directories of the terms not marked not-used, and marks regressions and deprecations. Each prompt records the session's name and when its turn began, and each turn's end has the turn record a verdict for a term whose places it wrote into while the rubric does not mark it used, and once a session assess what is unassessed or regressed.",
   "hooks": {
     "SessionStart": [
       {
@@ -11,7 +11,7 @@
           },
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" docs",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" pull --hook",
             "async": true,
             "timeout": 300
           }
@@ -29,17 +29,6 @@
         ]
       }
     ],
-    "PostToolBatch": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" batch",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
     "Stop": [
       {
         "hooks": [
@@ -47,16 +36,6 @@
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" stop",
             "timeout": 30
-          }
-        ]
-      }
-    ],
-    "SessionEnd": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" session-end"
           }
         ]
       }
