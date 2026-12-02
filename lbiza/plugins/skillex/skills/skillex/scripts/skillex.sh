@@ -213,12 +213,49 @@ upstream_head() {
 
 ugit() { git --git-dir="$U_GIT" -c core.quotePath=false "$@"; }
 
+# cache_setting: the directory to keep the copy of upstream that catalog, score, plan and apply read from, or
+# nothing when no copy is kept. It is SKILLEX_CACHE: from the environment when it is set there, which is where
+# Claude Code puts the env block of the active repo's .claude/settings.json and .claude/settings.local.json, and
+# else read from those two files, the local one first. So the setting lives in the active repo's .claude/ and
+# holds also where Claude Code did not load it: in a worktree, below the root, and outside a session.
+cache_setting() {
+  if [ -n "${SKILLEX_CACHE+set}" ]; then
+    printf '%s\n' "$SKILLEX_CACHE"
+    return 0
+  fi
+  for cs_f in "$C_DIR/settings.local.json" "$C_DIR/settings.json"; do
+    [ -f "$cs_f" ] || continue
+    HOOK_INPUT=$(tr -d '\r' < "$cs_f" 2>/dev/null) || continue
+    case "$HOOK_INPUT" in
+      *'"SKILLEX_CACHE"'*)
+        json_get SKILLEX_CACHE
+        printf '\n'
+        return 0
+        ;;
+    esac
+  done
+}
+
+# exclude_path DIR: the repo that holds DIR's parent leaves DIR alone, through one line in its .git/info/exclude.
+# Nothing happens when no repo holds it.
+exclude_path() {
+  ep_parent=$(dirname -- "$1")
+  ep_top=$(git -C "$ep_parent" rev-parse --show-toplevel 2>/dev/null) || return 0
+  ep_prefix=$(git -C "$ep_parent" rev-parse --show-prefix 2>/dev/null) || return 0
+  ep_file=$(git -C "$ep_top" rev-parse --git-path info/exclude 2>/dev/null) || return 0
+  is_abs "$ep_file" || ep_file="$ep_top/$ep_file"
+  add_line "$ep_file" "/$ep_prefix$(basename -- "$1")/"
+}
+
 # fetch_upstream: the upstream branch's newest commit, to read from. It sets U_GIT and U_COMMIT, and writes one
 # line for each skill to $TMPD/up: name, tree, files, and files that hold code. This copy is made anew each time,
-# in the temporary directory, unless SKILLEX_CACHE names a directory to keep it in. It is not a skill's clone.
+# in the temporary directory, unless cache_setting names a directory to keep it in. It is not a skill's clone.
 fetch_upstream() {
-  if [ -n "${SKILLEX_CACHE:-}" ]; then
-    U_GIT=$(native "$SKILLEX_CACHE")
+  fu_cache=$(cache_setting)
+  if [ -n "$fu_cache" ]; then
+    # A path that is not absolute is read from the active repo's root.
+    is_abs "$fu_cache" || fu_cache="$A_ROOT/$fu_cache"
+    U_GIT=$(native "$fu_cache")
   else
     U_GIT="$TMPD/upstream.git"
   fi
@@ -229,6 +266,8 @@ fetch_upstream() {
     mkdir -p "$(dirname -- "$U_GIT")" 2>/dev/null
     GIT_TERMINAL_PROMPT=0 git clone -q --bare --depth 1 --single-branch --branch "$BRANCH" "$SOURCE" "$U_GIT" \
       >/dev/null 2>&1 || return 1
+    # A kept copy that lies inside a repo is left alone by that repo, as a skill's clone is.
+    [ -z "$fu_cache" ] || exclude_path "$U_GIT" || :
   fi
   U_COMMIT=$(ugit rev-parse --verify -q "refs/heads/$BRANCH^{commit}" 2>/dev/null) || return 1
   ugit ls-tree "$U_COMMIT:$UP_DIR" 2>/dev/null |
@@ -407,13 +446,7 @@ mirror_commit() {
 
 # exclude_clone NAME: the repo that holds .claude/skills/ leaves NAME's clone alone, through one line in its
 # .git/info/exclude. That repo is .claude's own where it has one, and the active repo where it does not.
-exclude_clone() {
-  ec_top=$(git -C "$C_DIR/skills" rev-parse --show-toplevel 2>/dev/null) || return 0
-  ec_prefix=$(git -C "$C_DIR/skills" rev-parse --show-prefix 2>/dev/null) || return 0
-  ec_file=$(git -C "$ec_top" rev-parse --git-path info/exclude 2>/dev/null) || return 0
-  is_abs "$ec_file" || ec_file="$ec_top/$ec_file"
-  add_line "$ec_file" "/$ec_prefix$1/"
-}
+exclude_clone() { exclude_path "$C_DIR/skills/$1"; }
 
 # do_clone NAME: git clone of upstream into .claude/skills/NAME, with the skill's folder checked out at its root.
 # The clone fetches upstream's newest commit alone, and no file's content but this skill's.
@@ -860,8 +893,10 @@ usage: sh skillex.sh <status|signals|catalog|score|plan|apply> [--repo DIR] [--c
   apply     those and no others: it needs --plan ID
 
 The active repo is the git repo DIR is in, and DIR is the working directory when it is not given. The mode
-hook-session reads a hook's JSON on standard input. SKILLEX_SOURCE and SKILLEX_BRANCH name another upstream, and
-SKILLEX_CACHE a directory to keep the copy that catalog, score and plan read from.
+hook-session reads a hook's JSON on standard input. SKILLEX_SOURCE and SKILLEX_BRANCH name another upstream.
+SKILLEX_CACHE names a directory to keep the copy that catalog, score, plan and apply read from. It is set in the env
+block of the active repo's .claude/settings.json or .claude/settings.local.json, and a path that is not absolute is
+read from the active repo's root.
 EOF
 }
 

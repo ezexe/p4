@@ -423,6 +423,32 @@ commit "$UP" "upstream c6"
 is "$(key "$(sx catalog --repo "$Q")" commit)" "$(git -C "$UP" rev-parse HEAD)" "catalog's commit, from the kept copy"
 unset SKILLEX_CACHE
 
+CASE=cache-set-in-claude
+S="$WORK/set"
+newrepo "$S"
+mkdir -p "$S/.claude"
+printf '{\n  "env": {\n    "SKILLEX_CACHE": ".claude/skillex/upstream.git"\n  }\n}\n' > "$S/.claude/settings.json"
+is "$(key "$(sx catalog --repo "$S")" skills)" 3 "catalog's skills, read from a copy kept in .claude/"
+check test -d "$S/.claude/skillex/upstream.git/objects"
+check grep -Fxq "/.claude/skillex/upstream.git/" "$S/.git/info/exclude"
+is "$(git -C "$S" status --porcelain -uall)" "?? .claude/settings.json" "the active repo's status with a kept copy in it"
+mkdir -p "$S/sub"
+sx catalog --repo "$S/sub" >/dev/null
+refute test -e "$S/sub/.claude"
+printf '{"env": {"SKILLEX_CACHE": "%s"}}\n' "$(nat "$WORK/cache2/upstream.git")" > "$S/.claude/settings.local.json"
+rm -rf "$S/.claude/skillex/upstream.git"
+sx catalog --repo "$S" >/dev/null
+check test -d "$WORK/cache2/upstream.git/objects"
+refute test -e "$S/.claude/skillex/upstream.git"
+rm -rf "$WORK/cache2"
+SKILLEX_CACHE="$WORK/cache3/upstream.git" sx catalog --repo "$S" >/dev/null
+check test -d "$WORK/cache3/upstream.git/objects"
+refute test -e "$WORK/cache2"
+rm -rf "$WORK/cache3"
+is "$(key "$(SKILLEX_CACHE= sx catalog --repo "$S")" skills)" 3 "catalog's skills, with the setting emptied in the environment"
+refute test -e "$WORK/cache2"
+refute test -e "$S/.claude/skillex/upstream.git"
+
 CASE=unsupported
 R="$WORK/linked"
 newrepo "$R"

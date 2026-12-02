@@ -117,11 +117,32 @@ is not `active-repo`, the directory is not inside a git repo, and there is no ru
    - *The rubric says skip for a cloned skill, or the skill is gone upstream.* The clone stays. Removing its
      folder is the user's to decide.
 
+## Settings, in the active repo's `.claude/`
+
+`SKILLEX_CACHE` names a directory to keep the copy of upstream that `catalog`, `score`, `plan` and `apply` read
+from. With it, a run fetches only what is new; without it, each run fetches the newest commit into a temporary
+directory and removes it. It is set in the `env` block of `.claude/settings.json`, for everyone who works in the
+repo, or of `.claude/settings.local.json`, for one person, and the local file wins:
+
+```json
+{
+  "env": {
+    "SKILLEX_CACHE": ".claude/skillex/upstream.git"
+  }
+}
+```
+
+A path that is not absolute is read from the active repo's root. A copy kept inside a repo is left alone by that
+repo, through one line in its `.git/info/exclude`. The script reads the two files itself when the environment
+does not hold the variable, so the setting also holds in a worktree, below the root and outside a session. An
+empty value keeps no copy. `SKILLEX_SOURCE` and `SKILLEX_BRANCH` name another upstream and are read from the
+environment alone, which Claude Code fills from the same `env` block.
+
 ## What this cannot do
 
 - The script reads upstream over the network with git. Each `catalog`, `score`, `plan` and `apply` fetches the
-  newest commit to read from, which takes a few seconds, and each clone and pull is a fetch of its own.
-  Setting `SKILLEX_CACHE` to a directory keeps the copy that is read from between runs.
+  newest commit to read from, which takes a few seconds unless `SKILLEX_CACHE` is set, and each clone and pull
+  is a fetch of its own.
 - The session-start note is one `git ls-remote`. It says nothing when the rubric is current, when upstream
   cannot be reached, or where no repo is active, so no note does not mean upstream was checked.
 - A clone is not committed anywhere but in itself. A worktree, another machine and a cloud session start
