@@ -14,6 +14,10 @@
     {
       "name": "skillex",
       "source": "./lbiza/plugins/skillex"
+    },
+    {
+      "name": "plugio",
+      "source": "./lbiza/plugins/plugio"
     }
   ]
 }

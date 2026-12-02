@@ -44,6 +44,9 @@ jobs:
       - name: Validate skillex
         if: ${{ !cancelled() }}
         run: claude plugin validate lbiza/plugins/skillex --strict
+      - name: Validate plugio
+        if: ${{ !cancelled() }}
+        run: claude plugin validate lbiza/plugins/plugio --strict
 
   # The quickstart is one sh script that needs git alone. Its test builds every repository it reads or writes in a
   # temporary directory, with a home directory of its own, and the runner's sh is dash.
@@ -64,3 +67,14 @@ jobs:
       - uses: actions/checkout@v7
       - name: Test the skillex script
         run: sh lbiza/tests/skillex/skillex.test.sh
+
+  # The plugio script is one sh script that needs git alone as well. Its test builds the catalog's repo and a second
+  # repo an entry points at in a temporary directory, and runs a stub in place of claude, so it asks the network
+  # nothing and needs no Claude Code.
+  plugio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the plugio script
+        run: sh lbiza/tests/plugio/plugio.test.sh

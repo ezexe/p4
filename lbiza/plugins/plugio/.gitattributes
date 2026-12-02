@@ -1,0 +1,3 @@
+# sh reads these files, and a carriage return at a line's end breaks it. So they are checked out with line feeds on
+# every system, whatever core.autocrlf says.
+*.sh text eol=lf
