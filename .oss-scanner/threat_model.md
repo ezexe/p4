@@ -11,9 +11,14 @@ agent runs one of them.
 - **temportal** (`scripts/temportal.sh`) makes a project's `.claude/` directory a git repository of its own and
   commits it at the end of each turn and session. Its hooks run at the session's start, on every prompt, after
   every batch of tool calls, at the turn's end and at the session's end. It keeps `.claude/temportal/rubric.md`.
+  Before it runs git in `.claude/.git` it reads that repository's `config` file itself, and runs git there only
+  when every key is on a list of keys that cannot name a program (`CONFIG_AWK`). Any other repository is `foreign`
+  and left alone. Its own git calls name the git directory and work tree and turn off fsmonitor, hooks and signing.
 - **skillex** (`skills/skill/scripts/skill.sh`, `skills/plugin/scripts/plugin.sh`, and `scripts/rubric.sh`, which
   both source) keeps `.claude/skillex/rubric.md` and clones skills and plugins from upstream into the active repo's
-  `.claude/skills/<name>/`.
+  `.claude/skills/<name>/`. It can keep a copy of each upstream in a folder a setting names, and uses such a folder
+  only when it holds the file `skillex-kept` that skillex wrote, no repository tracks a file under it, and its
+  config holds only what `git clone` writes.
 
 Untrusted input enters in these places:
 
@@ -23,7 +28,8 @@ Untrusted input enters in these places:
   tool calls and their inputs are attacker-influenced.
 - **skillex's `PreToolUse` hook** (`plugin.sh hook-tool`) reads a Bash command from that input and answers whether
   Claude Code may run it with no permission prompt. It is meant to allow a command that does no more than run
-  `skill.sh` or `plugin.sh`.
+  `skill.sh` or `plugin.sh` with one of their modes and plain arguments, in the foreground and sandboxed, and with
+  `--repo` only when it names the session's own project.
 - **Session transcripts.** temportal reads the JSON-lines transcripts of the project's earlier sessions for the
   sentences the user typed and the calls the model made, and writes what recurs into its indexes and into notes it
   prints into a session's context. A transcript holds text from anything a session read.
@@ -36,13 +42,16 @@ Untrusted input enters in these places:
   `.claude-plugin/marketplace.json`; an entry of that catalog can point at any other repository, which `plugin.sh`
   then clones. Names, URLs, refs, paths and front matter from upstream are untrusted.
 - **A cloned plugin.** `plugin.sh` enables a clone by running `claude plugin enable ... --scope local`, with no
-  person asked. A clone is meant to arrive disabled, and what it holds (hooks, MCP and LSP servers, `bin/`,
-  settings) is meant to be reported before it is enabled.
+  person asked. A clone is meant to arrive disabled, and what it holds (hooks, MCP and LSP servers, monitors,
+  channels, dependencies, `bin/`, settings) is meant to be reported before it is enabled. A clone whose manifest
+  has two names or a name outside `[A-Za-z0-9._-]` is meant to be refused, and so is a skill folder that holds
+  plugin parts.
 - **Fetched pages.** temportal fetches Claude Code's reference pages with curl from
   `https://code.claude.com/docs/en` (or what `TEMPORTAL_DOCS_BASE` names) and reads items out of them with awk.
 - **Environment variables** named `SKILLEX_*`, `TEMPORTAL_*`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PROJECT_DIR`,
   `CLAUDE_CONFIG_DIR` and `HOME`. These are the user's own and are trusted. Claude Code also fills the environment
-  from the `env` block of the project's `.claude/settings.json`, which a cloned repository can supply.
+  from the `env` block of the project's `.claude/settings.json`, which a cloned repository can supply, and skillex
+  reads `SKILLEX_SKILL_CACHE` and `SKILLEX_PLUGIN_CACHE` from that file itself.
 
 ## Components that matter most / least
 
@@ -76,13 +85,18 @@ Untrusted input enters in these places:
 - Critical: content that the user did not write (a repository they cloned, an upstream repository or catalog, a
   fetched page, a transcript, a hook's JSON input) makes a script run a command of the attacker's choosing, with no
   further action by the user than starting a session, typing a prompt or running a skill.
-- Critical: a Bash command that does more than run `skill.sh` or `plugin.sh` and that `hook-tool` allows with no
-  permission prompt.
+- Critical: a Bash command that does more than run `skill.sh` or `plugin.sh`, or that acts on a directory other
+  than the session's own project, and that `hook-tool` allows with no permission prompt.
+- Critical: temportal runs git in a `.claude/.git` whose config holds a key off its list, or a key on the list
+  turns out to name a program or pull in other config; or git runs inside a nested repository under `.claude/`.
+- Critical: skillex runs git in a kept copy of upstream that it did not make.
 - High: the same content makes a script write, overwrite or delete a file outside the project's root and its
   `.claude/` directory (path traversal through a name, a symlink that is followed, an unquoted expansion), or makes
   git or curl run with an attacker-chosen option or config.
-- High: a plugin that `plugin.sh` enables although it did not arrive disabled, or whose hooks, servers or `bin/`
-  were not reported before it was enabled.
+- High: a plugin that `plugin.sh` enables although it did not arrive disabled, or that Claude Code loads under a
+  name other than the one that was disabled, or whose hooks, servers, monitors or `bin/` were not reported before
+  it was enabled.
+- High: a write or a clone that follows a symbolic link under `.claude/` out of the project.
 - High: temportal stages, commits or pushes in the repository around the project, or pushes `.claude/`'s. It is
   meant to add one line to the outer repository's local exclude file and do nothing else there, and never to push.
 - High: a way past the pre-push credential check that needs no `--no-verify`, when the check would have matched the
@@ -102,5 +116,11 @@ Untrusted input enters in these places:
   credential it has no pattern for is not a finding; a pattern it has that can be slipped past is.
 - That `plugin.sh` enables a plugin from the upstream catalog with no person asked is its design; a plugin from
   anywhere else enabled that way is a finding.
+- Known: a project's `.claude/settings.json` can set `SKILLEX_SKILL_SOURCE` and `SKILLEX_PLUGIN_SOURCE` through
+  Claude Code's `env` block, which lets a repository choose the upstream; and the clones of skills and plugins
+  themselves do not carry the git hardening the kept copy does. A way to run a command through either is still a
+  finding; that the setting is honoured is not.
+- temportal's list of config keys is a judgment about git's keys. A key on it that is harmless is not a finding
+  for being there.
 - Behaviour of Claude Code itself, of git and curl, and of the skills and plugins that upstream holds is out of
   scope.
