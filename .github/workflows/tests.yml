@@ -41,6 +41,9 @@ jobs:
       - name: Validate temportal
         if: ${{ !cancelled() }}
         run: claude plugin validate lbiza/plugins/temportal --strict
+      - name: Validate skillex
+        if: ${{ !cancelled() }}
+        run: claude plugin validate lbiza/plugins/skillex --strict
 
   # The quickstart is one sh script that needs git alone. Its test builds every repository it reads or writes in a
   # temporary directory, with a home directory of its own, and the runner's sh is dash.
@@ -51,3 +54,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Test the claude-directory quickstart
         run: sh lbiza/tests/temportal/quickstart.test.sh
+
+  # The skillex script is one sh script that needs git and tar. Its test builds the upstream repository it reads in a
+  # temporary directory too, so it asks the network nothing.
+  skillex:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the skillex script
+        run: sh lbiza/tests/skillex/skillex.test.sh

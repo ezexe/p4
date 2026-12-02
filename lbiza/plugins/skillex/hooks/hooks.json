@@ -1,0 +1,16 @@
+{
+  "description": "Tells a session when anthropics/skills has moved past the project's rubric, or when the project has no rubric yet.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/skillex/scripts/skillex.sh\" hook-session",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}
