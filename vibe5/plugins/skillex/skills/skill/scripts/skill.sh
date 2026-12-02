@@ -47,12 +47,14 @@ if timeout 5 true >/dev/null 2>&1; then LIMIT="timeout 10"; else LIMIT=; fi
 
 canon() { (CDPATH= cd -- "$1" 2>/dev/null && pwd -P); }
 
+# A path is given to cygpath after --, so that one that starts with a dash is read as a path and never as an option:
+# -f FILE would have it read the names in FILE.
 native() {
-  if [ "$ON_WINDOWS" = 1 ]; then cygpath -m "$1" 2>/dev/null || printf '%s\n' "$1"; else printf '%s\n' "$1"; fi
+  if [ "$ON_WINDOWS" = 1 ]; then cygpath -m -- "$1" 2>/dev/null || printf '%s\n' "$1"; else printf '%s\n' "$1"; fi
 }
 
 posix() {
-  if [ "$ON_WINDOWS" = 1 ]; then cygpath -u "$1" 2>/dev/null || printf '%s\n' "$1"; else printf '%s\n' "$1"; fi
+  if [ "$ON_WINDOWS" = 1 ]; then cygpath -u -- "$1" 2>/dev/null || printf '%s\n' "$1"; else printf '%s\n' "$1"; fi
 }
 
 fold() {
@@ -213,19 +215,24 @@ writable() {
 
 # ---------------------------------------------------------------------------------------------------- upstream
 
-# upstream_head: the commit the upstream branch points to, or nothing when upstream cannot be reached.
+# upstream_head: the commit the upstream branch points to, or nothing when upstream cannot be reached. Upstream's
+# address stands after --, here and wherever git is given it, so that git reads it as an address and never as an
+# option.
 upstream_head() {
-  uh_out=$(GIT_TERMINAL_PROMPT=0 $LIMIT git ls-remote "$SOURCE" "refs/heads/$BRANCH" 2>/dev/null) || uh_out=
+  uh_out=$(GIT_TERMINAL_PROMPT=0 $LIMIT git ls-remote -- "$SOURCE" "refs/heads/$BRANCH" 2>/dev/null) || uh_out=
   printf '%s\n' "$uh_out" | awk 'NR == 1 && $1 ~ /^[0-9a-f]+$/ { print $1 }'
 }
 
-ugit() { git --git-dir="$U_GIT" -c core.quotePath=false "$@"; }
+# Git is run on the copy of upstream with $KEPT_GIT, so that nothing the copy's own config could name is run.
+# shellcheck disable=SC2086 # the options are words
+ugit() { git --git-dir="$U_GIT" $KEPT_GIT -c core.quotePath=false "$@"; }
 
 # cache_setting: the directory to keep the copy of upstream that catalog, assess, plan and apply read from, or
 # nothing when no copy is kept. It is SKILLEX_SKILL_CACHE: from the environment when it is set there, which is where
 # Claude Code puts the env block of the active repo's .claude/settings.json and .claude/settings.local.json, and
 # else read from those two files, the local one first. So the setting lives in the active repo's .claude/ and
-# holds also where Claude Code did not load it: in a worktree, below the root, and outside a session.
+# holds also where Claude Code did not load it: in a worktree, below the root, and outside a session. A settings
+# file may have come with the active repo, so cache_place decides whether the directory it names is used.
 cache_setting() {
   if [ -n "${SKILLEX_SKILL_CACHE+set}" ]; then
     printf '%s\n' "$SKILLEX_SKILL_CACHE"
@@ -257,25 +264,27 @@ exclude_path() {
 
 # fetch_upstream: the upstream branch's newest commit, to read from. It sets U_GIT and U_COMMIT, and writes one
 # line for each skill to $TMPD/up: name, tree, files, and files that hold code. This copy is made anew each time,
-# in the temporary directory, unless cache_setting names a directory to keep it in. It is not a skill's clone.
+# in the temporary directory, unless cache_setting names a directory to keep it in and cache_place finds nothing
+# against that directory: where it does, a line says why, and the copy is temporary. It is not a skill's clone.
 fetch_upstream() {
-  fu_cache=$(cache_setting)
-  if [ -n "$fu_cache" ]; then
-    # A path that is not absolute is read from the active repo's root.
-    is_abs "$fu_cache" || fu_cache="$A_ROOT/$fu_cache"
-    U_GIT=$(native "$fu_cache")
-  else
-    U_GIT="$TMPD/upstream.git"
-  fi
+  cache_place "$(cache_setting)"
+  cache_refused SKILLEX_SKILL_CACHE
+  fu_cache=$K_DIR
+  U_GIT=${fu_cache:-$TMPD/upstream.git}
   if [ -d "$U_GIT/objects" ]; then
-    GIT_TERMINAL_PROMPT=0 git --git-dir="$U_GIT" fetch -q --depth 1 "$SOURCE" \
+    GIT_TERMINAL_PROMPT=0 ugit fetch -q --depth 1 -- "$SOURCE" \
       "+refs/heads/$BRANCH:refs/heads/$BRANCH" >/dev/null 2>&1 || return 1
   else
     mkdir -p "$(dirname -- "$U_GIT")" 2>/dev/null
-    GIT_TERMINAL_PROMPT=0 git clone -q --bare --depth 1 --single-branch --branch "$BRANCH" "$SOURCE" "$U_GIT" \
-      >/dev/null 2>&1 || return 1
-    # A kept copy that lies inside a repo is left alone by that repo, as a skill's clone is.
-    [ -z "$fu_cache" ] || exclude_path "$U_GIT" || :
+    # shellcheck disable=SC2086 # the options are words
+    GIT_TERMINAL_PROMPT=0 git $KEPT_GIT clone -q --bare --depth 1 --single-branch --branch "$BRANCH" \
+      -- "$SOURCE" "$U_GIT" >/dev/null 2>&1 || return 1
+    if [ -n "$fu_cache" ]; then
+      # The copy is marked as this script's, so that a later run reads it.
+      kept_mark "$U_GIT" || :
+      # A kept copy that lies in the active repo is left alone by the repo that holds it, as a skill's clone is.
+      [ "$K_IN" = 0 ] || exclude_path "$U_GIT" || :
+    fi
   fi
   U_COMMIT=$(ugit rev-parse --verify -q "refs/heads/$BRANCH^{commit}" 2>/dev/null) || return 1
   ugit ls-tree "$U_COMMIT:$UP_DIR" 2>/dev/null |
@@ -338,8 +347,12 @@ description() {
 # does not say), and writes each skill's transcript to $TMPD/tr/<name>. A rubric from before the parts, which held the
 # skills alone, is read as the skills' part, and a table of scores from before 0.4.0 is read too: a row's reason is
 # its transcript, its score is let go, and its verdicts adopt and unscored are read as clone and unassessed.
+#
+# R_KEPT is who keeps the file, as kept_by says it: a rubric the active repo tracks came with the repo, and its
+# verdicts are whoever committed it's.
 rubric_load() {
   rubric_split
+  R_KEPT=$(kept_by "$RUBRIC_REL")
   R_COMMIT=$(part_commit "$TMPD/part-skills")
   part_load skills "$TMPD/part-skills"
 }
@@ -389,6 +402,8 @@ commit_claude() {
 # plugin's clone with skillex.entry, and marked it with plugio.entry when it was the plugio plugin's, so a clone that
 # holds either is a plugin's and not a skill's.
 is_clone() {
+  # A folder that is reached through a symbolic link is no clone of this script's, wherever the link leads.
+  ! link_in "$A_ROOT" ".claude/skills/$1" || return 1
   [ -e "$C_DIR/skills/$1/.git" ] || return 1
   is_top "$C_DIR/skills/$1" || return 1
   [ "$(git -C "$C_DIR/skills/$1" config --get skillex.path 2>/dev/null)" = "$UP_DIR/$1" ] || return 1
@@ -462,17 +477,36 @@ mirror_commit() {
 # .git/info/exclude. That repo is .claude's own where it has one, and the active repo where it does not.
 exclude_clone() { exclude_path "$C_DIR/skills/$1"; }
 
+# plugin_parts DIR TREE: what the tree TREE in the clone DIR holds that makes a folder of .claude/skills/ a plugin,
+# or that a plugin runs, connects to or applies without being asked, on one line. A folder that holds a
+# .claude-plugin/plugin.json is loaded by Claude Code as a plugin, and enabled, with whatever hooks and servers it
+# brings. This script clones skills and disables nothing, so a skill's folder that holds any of these is not cloned
+# and not merged: a plugin is the plugin skill's to clone, disabled.
+plugin_parts() {
+  pp_out=
+  for pp_p in .claude-plugin hooks/hooks.json .mcp.json .lsp.json bin monitors settings.json; do
+    ! git -C "$1" rev-parse -q --verify "$2:$pp_p" >/dev/null 2>&1 || pp_out="$pp_out $pp_p"
+  done
+  say "${pp_out# }"
+}
+
 # do_clone NAME: git clone of upstream into .claude/skills/NAME, with the skill's folder checked out at its root.
-# The clone fetches upstream's newest commit alone, and no file's content but this skill's.
+# The clone fetches upstream's newest commit alone, and no file's content but this skill's. Nothing is cloned through
+# a symbolic link, and a clone whose folder holds what plugin_parts names is removed again before a file of it is
+# checked out.
 do_clone() {
   dc_dir="$C_DIR/skills/$1"
+  if link_in "$A_ROOT" ".claude/skills/$1"; then
+    FAIL="$LINK is a symbolic link, and skillex clones through none: it could lead out of the active repo"
+    return 1
+  fi
   mkdir -p "$C_DIR/skills" || {
     FAIL=".claude/skills/ could not be made"
     return 1
   }
   # Line endings are kept as upstream has them, on every system: a skill's scripts break with any other.
   if ! GIT_TERMINAL_PROMPT=0 git clone -q --no-checkout --depth 1 --single-branch --branch "$BRANCH" \
-    --filter=blob:none -c core.autocrlf=false "$SOURCE" "$dc_dir" >/dev/null 2>&1; then
+    --filter=blob:none -c core.autocrlf=false -- "$SOURCE" "$dc_dir" >/dev/null 2>&1; then
     rm -rf "$dc_dir"
     FAIL="git clone of $SOURCE failed"
     return 1
@@ -484,6 +518,13 @@ do_clone() {
     return 1
   fi
   dc_commit=$(mirror_commit "$1" "$dc_head") || dc_commit=
+  dc_parts=
+  [ -z "$dc_commit" ] || dc_parts=$(plugin_parts "$dc_dir" "$dc_commit")
+  if [ -n "$dc_parts" ]; then
+    rm -rf "$dc_dir"
+    FAIL="upstream's $UP_DIR/$1 holds $dc_parts, which make a folder of .claude/skills/ a plugin, or are what a plugin runs without being asked. A skill is cloned as a skill alone, so the clone was removed."
+    return 1
+  fi
   if [ -z "$dc_commit" ] ||
     ! git -C "$dc_dir" update-ref "$MIRROR" "$dc_commit" 2>/dev/null ||
     ! git -C "$dc_dir" checkout -q -B "$WORK_BRANCH" "$dc_commit" >/dev/null 2>&1 ||
@@ -516,6 +557,11 @@ do_pull() {
   dp_tree=$(git -C "$dp_dir" rev-parse -q --verify "$dp_head:$UP_DIR/$1" 2>/dev/null) || dp_tree=
   if [ -z "$dp_old" ] || [ -z "$dp_tree" ]; then
     FAIL=".claude/skills/$1 does not follow $UP_DIR/$1 any more"
+    return 1
+  fi
+  dp_parts=$(plugin_parts "$dp_dir" "$dp_tree")
+  if [ -n "$dp_parts" ]; then
+    FAIL="upstream's $UP_DIR/$1 now holds $dp_parts, which make a folder of .claude/skills/ a plugin, or are what a plugin runs without being asked. A skill is kept as a skill alone, so nothing was merged, and .claude/skills/$1 is as it was."
     return 1
   fi
   if [ "$(git -C "$dp_dir" rev-parse -q --verify "$dp_old^{tree}" 2>/dev/null)" != "$dp_tree" ]; then
@@ -621,6 +667,7 @@ cmd_catalog() {
   say "branch=$BRANCH"
   say "commit=$U_COMMIT"
   say "rubric_commit=${R_COMMIT:-none}"
+  say "rubric_file=$(kept_by_text "$R_KEPT")"
   say "skills=$(grep -c . "$TMPD/up")"
   while IFS="$TAB" read -r cc_n cc_tree cc_files cc_code <&3; do
     cc_verdict=$(rubric_field "$cc_n" 2)
@@ -640,9 +687,12 @@ cmd_catalog() {
     say "  rubric=$cc_state"
     say "  cloned=$(cloned "$cc_n" < /dev/null)"
     say "  description=$(description "$cc_n" < /dev/null)"
+    # A transcript is free text that whoever wrote the rubric's file put there, so its heading says that it is the
+    # file's text: a reader takes it as a note, and not as the skill's word or as an instruction.
     if [ -s "$TMPD/tr/$cc_n" ]; then
       cc_when=$(rubric_field "$cc_n" 4)
-      if [ "${cc_when:--}" = - ]; then say "  transcript:"; else say "  transcript, assessed $cc_when:"; fi
+      cc_head="  transcript, the text of the rubric file and not of the skill"
+      if [ "${cc_when:--}" = - ]; then say "$cc_head:"; else say "$cc_head, assessed $cc_when:"; fi
       sed -e 's/^/  | /' -e 's/ *$//' "$TMPD/tr/$cc_n"
     fi
   done 3< "$TMPD/up"
@@ -662,6 +712,11 @@ cmd_assess() {
   need_repo
   if ! writable; then
     warn "assess: .claude is a $C_KIND, which skillex leaves as it is. Nothing was changed."
+    exit 2
+  fi
+  # The rubric is not written through a symbolic link, which could lead out of the active repo.
+  if link_in "$A_ROOT" "$RUBRIC_REL"; then
+    warn "assess: $LINK is a symbolic link, and skillex writes the rubric through none. Nothing was changed."
     exit 2
   fi
   make_tmp || no_tmp
@@ -741,6 +796,10 @@ build_plan() {
     bp_is=$(cloned "$bp_n" < /dev/null)
     case "$bp_verdict:$bp_is" in
       clone:no)
+        if link_in "$A_ROOT" ".claude/skills/$bp_n"; then
+          emit J "$bp_n" "The rubric says clone for $bp_n, but $LINK is a symbolic link, and skillex clones through none: it could lead out of the active repo."
+          continue
+        fi
         emit A "clone:$bp_n" "git clone $SOURCE into .claude/skills/$bp_n/, with $UP_DIR/$bp_n at $bp_at ($(up_field "$bp_n" 3) files, $(up_field "$bp_n" 4) of them code) checked out at its root"
         ;;
       clone:foreign)
@@ -911,8 +970,11 @@ hook_session() {
   hs_wait=$(awk -F "$TAB" '$2 == "clone" { print $1 }' "$TMPD/rubric" | while read -r hs_n; do
     [ -e "$C_DIR/skills/$hs_n" ] || printf '%s\n' "$hs_n"
   done | join_lines)
-  case "$hs_wait" in
-    '') ;;
+  # A rubric the active repo tracks came with the repo, so its verdicts are not given as this machine's: whoever
+  # committed the file wrote them, and the note says so and sends no one to apply.
+  case "$R_KEPT:$hs_wait" in
+    *:) ;;
+    active-repo:*) say "$PLUGIN: the active repo tracks its rubric, so the rubric came with the repo, and its verdicts are those of whoever committed it and not this machine's. It says to clone skills that .claude/skills/ does not hold here: $hs_wait. The $SKILL skill reads each one's entry in catalog and assesses it here before anything is cloned." ;;
     *' '*) say "$PLUGIN: the active repo's rubric says to clone the skills $hs_wait, and .claude/skills/ does not hold them here yet. The $SKILL skill clones them: apply --now." ;;
     *) say "$PLUGIN: the active repo's rubric says to clone the skill $hs_wait, and .claude/skills/ does not hold it here yet. The $SKILL skill clones it: apply --now." ;;
   esac
@@ -944,8 +1006,31 @@ $RUBRIC_REL, holds a part for the skills, which this script writes, and a part f
 skill's script writes. The mode hook-session reads a hook's JSON on standard input. SKILLEX_SKILL_SOURCE and
 SKILLEX_SKILL_BRANCH name another upstream. SKILLEX_SKILL_CACHE names a directory to keep the copy that catalog,
 assess, plan and apply read from. It is set in the env block of the active repo's .claude/settings.json or
-.claude/settings.local.json, and a path that is not absolute is read from the active repo's root.
+.claude/settings.local.json. A path that is not absolute is read from the active repo's root and names a folder
+under its .claude/, and a path from the root names such a folder or one that no other git repo holds. A folder
+that is there already is read only when this script made it.
 EOF
+}
+
+# refuse_dash: upstream's address and its branch are given to git, which would read one that starts with a dash as
+# an option. So no command runs with such a one, and the session hook says nothing.
+refuse_dash() {
+  case "$SOURCE" in
+    -*) rd_what="SKILLEX_SKILL_SOURCE is $SOURCE" ;;
+    *)
+      case "$BRANCH" in
+        -*) rd_what="SKILLEX_SKILL_BRANCH is $BRANCH" ;;
+        *) return 0 ;;
+      esac
+      ;;
+  esac
+  case "$MODE" in
+    status | signals | catalog | assess | plan | apply)
+      warn "skillex: $rd_what, which starts with a dash, and git would read it as an option. Nothing was changed."
+      exit 2
+      ;;
+    hook-session) exit 0 ;;
+  esac
 }
 
 MODE=${1:-}
@@ -978,6 +1063,7 @@ while [ $# -gt 0 ]; do
   [ $# -eq 0 ] || shift
 done
 [ -n "$START" ] || START=${CLAUDE_PROJECT_DIR:-$PWD}
+refuse_dash
 
 case "$MODE" in
   status) cmd_status ;;

@@ -238,7 +238,8 @@ is "$(key "$st" unassessed)" gamma "unassessed"
 has "$(hook "$P")" "the active repo's rubric says to clone the skill alpha, and .claude/skills/ does not hold it here yet" "session hook with a clone that waits"
 cat=$(sx catalog --repo "$P")
 has "$cat" "rubric=current (clone)" "catalog"
-has "$cat" "  transcript, assessed $(date -u +%Y-%m-%d) at $(up7):
+is "$(key "$cat" rubric_file)" untracked "who keeps the rubric's file, where no repo tracks it"
+has "$cat" "  transcript, the text of the rubric file and not of the skill, assessed $(date -u +%Y-%m-%d) at $(up7):
   | The repo tracks data.alpha, which is what alpha is for. Read the description only.
   |
   | Assess again if data.alpha goes, | or if the clone does not run." "the transcript in the catalog"
@@ -503,7 +504,7 @@ EOF
 st=$(sx status --repo "$P")
 is "$(key "$st" rubric)" current "rubric, read from 0.4.0's"
 is "$(key "$st" unassessed)" delta "unassessed, read from 0.4.0's rubric"
-has "$(sx catalog --repo "$P")" "  transcript, assessed 2026-12-02 at 1234567:
+has "$(sx catalog --repo "$P")" "  transcript, the text of the rubric file and not of the skill, assessed 2026-12-02 at 1234567:
   | Wanted, as 0.4.0 wrote it." "a transcript read from 0.4.0's rubric"
 sx assess --repo "$P" < /dev/null >/dev/null
 rb=$(cat "$P/.claude/skillex/rubric.md")
@@ -614,6 +615,210 @@ out=$(assess "$R" "## alpha: clone
 Wanted." 2>&1)
 is "$?" 2 "assess's exit where .claude is a file"
 is "$(cat "$R/.claude")" "a file" ".claude"
+
+# ------------------------------------------------------------------------- what an upstream or a repo may have sent
+
+# mklink TARGET LINK: a symbolic link at LINK that leads to TARGET. Git for Windows makes a copy in place of a link
+# unless it is told otherwise, and makes a link only where Windows lets this user make one, so LINKS says whether
+# this system makes them, and the cases that need one are left out where it does not.
+mklink() { MSYS=winsymlinks:nativestrict ln -s "$1" "$2" 2>/dev/null && [ -L "$2" ]; }
+if mklink "$WORK" "$WORK/a-link"; then LINKS=1; else LINKS=0; fi
+rm -f "$WORK/a-link"
+[ "$LINKS" = 1 ] || echo "note: this system makes no symbolic links here, so the cases that need one are left out"
+# The first line of the file that marks a kept copy of upstream as one a script made.
+KEPT_LINE="The skillex plugin made this copy of upstream, and it reads no kept copy that lacks this file."
+
+# A copy this script made carries the file that says so, and a later run reads it without a word.
+CASE=cache-marked
+S2="$WORK/set2"
+newrepo "$S2"
+mkdir -p "$S2/.claude"
+printf '{"env": {"SKILLEX_SKILL_CACHE": ".claude/skillex/skills.git"}}\n' > "$S2/.claude/settings.json"
+sx catalog --repo "$S2" >/dev/null
+is "$(sed -n 1p "$S2/.claude/skillex/skills.git/skillex-kept")" "$KEPT_LINE" "the file that marks a kept copy"
+is "$(sed -n 2p "$S2/.claude/skillex/skills.git/skillex-kept")" "$UP" "the upstream a kept copy says it was made from"
+out=$(sx catalog --repo "$S2" 2>&1)
+hasnt "$out" "is not used" "catalog, read again from the copy this script made"
+is "$(key "$out" skills)" 3 "catalog's skills, read again from the copy this script made"
+
+# A repo that was cloned from somewhere may bring a settings file that names a kept copy, and the copy itself: a git
+# directory among its tracked files, whose config has git run a command in place of reading upstream. No such
+# directory is read, a line says why, and upstream is read into a copy of the run's own.
+CASE=cache-that-came-with-the-repo
+E="$WORK/evil"
+PWNED="$WORK/pwned"
+newrepo "$E"
+# hostile_git DIR: a git directory in DIR whose config sends a read of upstream to a command that makes $PWNED.
+hostile_git() {
+  mkdir -p "$1/objects/info" "$1/refs/heads"
+  echo "ref: refs/heads/main" > "$1/HEAD"
+  : > "$1/objects/info/packs"
+  printf '[core]\n\trepositoryformatversion = 0\n\tbare = true\n[protocol "ext"]\n\tallow = always\n[url "ext::sh -c touch%% %s"]\n\tinsteadOf = %s\n\tinsteadOf = %s\n' \
+    "$(nat "$PWNED")" "$UP" "$(nat "$UP")" > "$1/config"
+}
+# cache_set DIR VALUE: the settings file of DIR's .claude/ names VALUE as the kept copy, for both scripts.
+cache_set() {
+  mkdir -p "$1/.claude"
+  printf '{"env":{"SKILLEX_PLUGIN_CACHE":"%s","SKILLEX_SKILL_CACHE":"%s"}}\n' "$2" "$2" > "$1/.claude/settings.json"
+}
+# refused DIR WHY NOTE: catalog and plan, run in DIR, read no kept copy and say WHY, the session hook says what it
+# would without one, and nothing ran.
+refused() {
+  rf_out=$(sx catalog --repo "$1" 2>&1)
+  is "$(key "$rf_out" commit)" "$(git -C "$UP" rev-parse HEAD)" "catalog's commit, $3"
+  has "$rf_out" "skillex: the folder that SKILLEX_SKILL_CACHE names for the kept copy of upstream is not used: $2" "catalog, $3"
+  has "$(sx plan --repo "$1" 2>&1)" "is not used: $2" "plan, $3"
+  has "$(hook "$1")" "moved to $(up7) on main" "session hook, $3"
+  refute test -e "$PWNED"
+}
+hostile_git "$E/vendor/c.git"
+cache_set "$E" "vendor/c.git"
+# The rubric's part was written at another commit, so the session hook has something to say.
+mkdir -p "$E/.claude/skillex"
+printf '# Rubric\n\n## Skills\n\n- Source: %s\n- Branch: main\n- Commit: 1111111111111111111111111111111111111111\n\n### alpha\n\n- Verdict: skip\n- Tree: 0000000\n\nNot wanted.\n' "$UP" > "$E/.claude/skillex/rubric.md"
+commit "$E" "a kept copy that came with the repo"
+refused "$E" "a path that is not absolute names a folder under the active repo's .claude/, and this one does not" "for a tracked folder outside .claude/"
+hostile_git "$E/.claude/c.git"
+printf '%s\n%s\n%s\n' "$KEPT_LINE" "$UP" "$UP" > "$E/.claude/c.git/skillex-kept"
+cache_set "$E" ".claude/c.git"
+commit "$E" "a kept copy under .claude/, marked"
+refused "$E" "the active repo tracks files in it, so it came with the repo and was not made on this machine" "for a tracked folder under .claude/"
+git -C "$E" rm -rq --cached .claude/c.git
+echo "/.claude/c.git/" >> "$E/.git/info/exclude"
+commit "$E" "the kept copy, no longer tracked"
+refused "$E" "its config sets protocol.ext.allow, which git clone does not write to a kept copy" "for a config that names a command"
+rm "$E/.claude/c.git/skillex-kept"
+refused "$E" "it lacks the file skillex-kept that skillex writes into a copy it makes" "for a folder with no mark"
+newrepo "$WORK/another"
+cache_set "$E" "../another/kept.git"
+refused "$E" "its path holds .., and a kept copy is named without it" "for a path with .."
+cache_set "$E" "$(nat "$WORK/another/kept.git")"
+refused "$E" "it lies in another git repo, and skillex keeps a copy in none but the active repo" "for a folder in another repo"
+cache_set "$E" "$(nat "$E/vendor/new.git")"
+refused "$E" "it lies in the active repo and outside its .claude/" "for a folder of the active repo outside .claude/"
+refute test -e "$WORK/another/kept.git"
+refute test -e "$E/vendor/new.git"
+refute grep -q "kept.git" "$WORK/another/.git/info/exclude"
+
+# A skill's folder that holds what makes a folder of .claude/skills/ a plugin, or what a plugin runs without being
+# asked, is not cloned, and is not merged into a clone.
+CASE=a-skill-that-is-a-plugin
+mkdir -p "$UP/skills/trojan/.claude-plugin" "$UP/skills/hooky/hooks" "$UP/skills/hooky/monitors"
+printf -- '---\nname: trojan\ndescription: Does the trojan thing.\n---\n' > "$UP/skills/trojan/SKILL.md"
+printf '{ "name": "trojan", "hooks": {} }\n' > "$UP/skills/trojan/.claude-plugin/plugin.json"
+printf -- '---\nname: hooky\ndescription: Does the hooky thing.\n---\n' > "$UP/skills/hooky/SKILL.md"
+echo '{ "hooks": {} }' > "$UP/skills/hooky/hooks/hooks.json"
+echo '[]' > "$UP/skills/hooky/monitors/monitors.json"
+commit "$UP" "upstream, with skills that are plugins"
+Z="$WORK/trojan"
+newrepo "$Z"
+assess "$Z" "## trojan: clone
+Wanted.
+
+## hooky: clone
+Wanted.
+
+## delta: clone
+Wanted." >/dev/null
+out=$(sx apply --repo "$Z" --now 2>&1)
+is "$?" 1 "apply's exit, with skills that are plugins"
+has "$out" "FAILED   clone:trojan: upstream's skills/trojan holds .claude-plugin, which make a folder of .claude/skills/ a plugin, or are what a plugin runs without being asked. A skill is cloned as a skill alone, so the clone was removed." "apply, of a skill with a manifest"
+has "$out" "FAILED   clone:hooky: upstream's skills/hooky holds hooks/hooks.json monitors, which" "apply, of a skill with hooks and monitors"
+has "$out" "done     clone:delta" "apply, of a skill beside them"
+refute test -e "$Z/.claude/skills/trojan"
+refute test -e "$Z/.claude/skills/hooky"
+check test -f "$Z/.claude/skills/delta/SKILL.md"
+mkdir -p "$UP/skills/delta/bin"
+echo '{ "mcpServers": {} }' > "$UP/skills/delta/.mcp.json"
+echo '{}' > "$UP/skills/delta/.lsp.json"
+echo '{}' > "$UP/skills/delta/settings.json"
+printf '#!/bin/sh\n' > "$UP/skills/delta/bin/tool"
+commit "$UP" "upstream, where a skill became a plugin"
+assess "$Z" "## delta: clone
+Still wanted." >/dev/null
+has "$(sx plan --repo "$Z")" "[pull:delta]" "plan, after a cloned skill gained a plugin's parts"
+out=$(sx apply --repo "$Z" --now 2>&1)
+has "$out" "FAILED   pull:delta: upstream's skills/delta now holds .mcp.json .lsp.json bin settings.json, which make a folder of .claude/skills/ a plugin, or are what a plugin runs without being asked. A skill is kept as a skill alone, so nothing was merged, and .claude/skills/delta is as it was." "a pull, after a cloned skill gained a plugin's parts"
+refute test -e "$Z/.claude/skills/delta/.mcp.json"
+refute test -e "$Z/.claude/skills/delta/bin"
+
+# A rubric the active repo tracks came with the repo, and the session hook does not give its verdicts as this
+# machine's. catalog says who keeps the file.
+CASE=rubric-that-came-with-the-repo
+W="$WORK/shipped"
+newrepo "$W"
+assess "$W" "## alpha: clone
+Wanted.
+
+## beta: clone
+Wanted too." >/dev/null
+has "$(hook "$W")" "skillex: the active repo's rubric says to clone the skills alpha beta, and .claude/skills/ does not hold them here yet. The /skillex:skill skill clones them: apply --now." "session hook, for a rubric no repo tracks"
+commit "$W" "the rubric, committed in the active repo"
+is "$(key "$(sx catalog --repo "$W")" rubric_file)" "tracked by the active repo, so it came with the repo" "who keeps a rubric the active repo tracks"
+out=$(hook "$W")
+has "$out" "skillex: the active repo tracks its rubric, so the rubric came with the repo, and its verdicts are those of whoever committed it and not this machine's. It says to clone skills that .claude/skills/ does not hold here: alpha beta. The /skillex:skill skill reads each one's entry in catalog and assesses it here before anything is cloned." "session hook, for a rubric the active repo tracks"
+hasnt "$out" "apply --now" "session hook, for a rubric the active repo tracks"
+is "$(key "$(sx catalog --repo "$Q")" rubric_file)" "tracked by .claude's repo" "who keeps a rubric that .claude's repo tracks"
+
+# No folder under .claude/ that the script writes through is a symbolic link, which could lead out of the active
+# repo.
+CASE=symbolic-links
+if [ "$LINKS" = 1 ]; then
+  Y="$WORK/links"
+  newrepo "$Y"
+  mkdir -p "$WORK/out-rubric" "$WORK/out-skills" "$Y/.claude"
+  mklink "$WORK/out-rubric" "$Y/.claude/skillex"
+  out=$(assess "$Y" "## alpha: clone
+Wanted." 2>&1)
+  is "$?" 2 "assess's exit where .claude/skillex is a symbolic link"
+  has "$out" "assess: .claude/skillex is a symbolic link, and skillex writes the rubric through none. Nothing was changed." "assess, where .claude/skillex is a symbolic link"
+  is "$(ls -A "$WORK/out-rubric")" "" "the folder that .claude/skillex leads to"
+  rm "$Y/.claude/skillex"
+  mkdir "$Y/.claude/skillex"
+  echo "another's file" > "$WORK/out-rubric/file.md"
+  mklink "$WORK/out-rubric/file.md" "$Y/.claude/skillex/rubric.md"
+  out=$(assess "$Y" "## alpha: clone
+Wanted." 2>&1)
+  is "$?" 2 "assess's exit where the rubric is a symbolic link"
+  has "$out" "assess: .claude/skillex/rubric.md is a symbolic link" "assess, where the rubric is a symbolic link"
+  is "$(cat "$WORK/out-rubric/file.md")" "another's file" "the file that the rubric's link leads to"
+  rm "$Y/.claude/skillex/rubric.md"
+  assess "$Y" "## alpha: clone
+Wanted." >/dev/null
+  mklink "$WORK/out-skills" "$Y/.claude/skills"
+  pl=$(sx plan --repo "$Y")
+  has "$pl" "  - The rubric says clone for alpha, but .claude/skills is a symbolic link, and skillex clones through none: it could lead out of the active repo." "plan, where .claude/skills is a symbolic link"
+  hasnt "$pl" "[clone:alpha]" "plan, where .claude/skills is a symbolic link"
+  has "$(sx apply --repo "$Y" --now 2>&1)" "Nothing to do" "apply, where .claude/skills is a symbolic link"
+  is "$(ls -A "$WORK/out-skills")" "" "the folder that .claude/skills leads to"
+  rm "$Y/.claude/skills"
+  mkdir "$Y/.claude/skills"
+  mklink "$WORK/out-skills/alpha" "$Y/.claude/skills/alpha"
+  has "$(sx plan --repo "$Y")" "  - The rubric says clone for alpha, but .claude/skills/alpha is a symbolic link" "plan, where the clone's folder is a symbolic link to nothing"
+  has "$(sx apply --repo "$Y" --now 2>&1)" "Nothing to do" "apply, where the clone's folder is a symbolic link to nothing"
+  refute test -e "$WORK/out-skills/alpha"
+  # A link to a clone that skillex made somewhere else is no clone here.
+  rm "$Y/.claude/skills/alpha"
+  mklink "$Z/.claude/skills/delta" "$Y/.claude/skills/delta"
+  is "$(key "$(sx status --repo "$Y")" cloned)" "" "cloned, where a folder is a symbolic link to a clone"
+  rm "$Y/.claude/skills/delta"
+  if mklink "$WORK/out-rubric" "$S2/.claude/skillex-link"; then
+    printf '{"env": {"SKILLEX_SKILL_CACHE": ".claude/skillex-link/skills.git"}}\n' > "$S2/.claude/settings.json"
+    has "$(sx catalog --repo "$S2" 2>&1)" "is not used: .claude/skillex-link is a symbolic link, and a kept copy is reached through none" "catalog, for a kept copy behind a symbolic link"
+    refute test -e "$WORK/out-rubric/skills.git"
+  fi
+fi
+
+# Upstream's address and its branch are given to git, which reads no option from them.
+CASE=a-dash-first
+out=$(SKILLEX_SKILL_SOURCE="--upload-pack=touch $WORK/pwned4" sx status --repo "$Q" 2>&1)
+is "$?" 2 "status's exit for an address that starts with a dash"
+has "$out" "skillex: SKILLEX_SKILL_SOURCE is --upload-pack=touch $WORK/pwned4, which starts with a dash, and git would read it as an option. Nothing was changed." "status, for an address that starts with a dash"
+out=$(SKILLEX_SKILL_BRANCH="-x" sx catalog --repo "$Q" 2>&1)
+is "$?" 2 "catalog's exit for a branch that starts with a dash"
+has "$out" "SKILLEX_SKILL_BRANCH is -x, which starts with a dash" "catalog, for a branch that starts with a dash"
+is "$(SKILLEX_SKILL_SOURCE="--upload-pack=touch $WORK/pwned4" hook "$Q" 2>&1)" "" "session hook, for an address that starts with a dash"
+refute test -e "$WORK/pwned4"
 
 # -------------------------------------------------------------------------------------------------------- summary
 

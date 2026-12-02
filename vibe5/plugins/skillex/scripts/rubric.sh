@@ -16,10 +16,257 @@
 #   - Verdict:, - Scope: near or far, - Key: HASH, - Assessed:
 #   the transcript of its assessment
 #
-# The script that sources this file defines say, A_ROOT and TMPD before it calls a function here. It is sh and awk
-# alone.
+# This file also holds what both scripts check before they trust what the active repo holds: that no folder they write
+# through is a symbolic link, who keeps the rubric's file, and that a kept copy of upstream is one they made.
+#
+# The script that sources this file defines say, canon, fold, posix, native and is_abs, and sets SOURCE, A_ROOT, C_DIR,
+# C_KIND and TMPD before it calls a function here. It is sh, awk and git alone.
 
 RUBRIC_REL=".claude/skillex/rubric.md"
+
+# ------------------------------------------------------------------------------- what the active repo may have brought
+
+# A repo that was cloned from somewhere brings whatever its tracked files hold, and the scripts read some of them: a
+# settings file that names a kept copy, a rubric, and the folders under .claude/. So a path is not written through a
+# symbolic link, a rubric the active repo tracks is said to have come with it, and a kept copy is read only when a
+# script made it on this machine.
+
+# link_in BASE REL: a folder on the way from BASE down to BASE/REL, or BASE/REL itself, is a symbolic link. It sets
+# LINK to the first one, as a path from BASE.
+link_in() {
+  li_at=$1
+  li_rest=$2
+  LINK=
+  while [ -n "$li_rest" ]; do
+    li_at="$li_at/${li_rest%%/*}"
+    case "$li_rest" in
+      */*) li_rest=${li_rest#*/} ;;
+      *) li_rest= ;;
+    esac
+    if [ -L "$li_at" ]; then
+      LINK=${li_at#"$1"/}
+      return 0
+    fi
+  done
+  return 1
+}
+
+# kept_by REL: who keeps the file REL of the active repo, which is a rubric: active-repo when the active repo tracks
+# it, so that it came with the repo, claude-repo when .claude's own repo tracks it, untracked when no repo does, and
+# none when the file is not there.
+kept_by() {
+  if [ ! -f "$A_ROOT/$1" ]; then
+    say none
+  elif git -C "$A_ROOT" ls-files --error-unmatch -- "$1" >/dev/null 2>&1; then
+    say active-repo
+  elif [ "$C_KIND" = repo ] && git -C "$C_DIR" ls-files --error-unmatch -- "${1#.claude/}" >/dev/null 2>&1; then
+    say claude-repo
+  else
+    say untracked
+  fi
+}
+
+# kept_by_text WHO: what catalog prints for what kept_by said.
+kept_by_text() {
+  case "$1" in
+    active-repo) say "tracked by the active repo, so it came with the repo" ;;
+    claude-repo) say "tracked by .claude's repo" ;;
+    *) say "$1" ;;
+  esac
+}
+
+# The file a script writes into a copy of upstream that it keeps, and the file's first line. Its second line is the
+# upstream the copy was made from, as the script names it, and its third is that upstream as git wrote it to the
+# copy's config.
+KEPT_MARK="skillex-kept"
+KEPT_LINE="The skillex plugin made this copy of upstream, and it reads no kept copy that lacks this file."
+# The names a kept copy's config may hold, which are the ones git clone writes to it. Any other name is one that
+# could make git run a command or read another address, so a copy that holds one is not read.
+KEPT_KEYS="core.repositoryformatversion core.filemode core.bare core.symlinks core.ignorecase core.precomposeunicode core.logallrefupdates remote.origin.url remote.origin.fetch remote.origin.promisor remote.origin.partialclonefilter extensions.partialclone extensions.objectformat extensions.refstorage"
+# The options every git command on a copy of upstream is run with, kept or not: no command that a config could name
+# is run.
+KEPT_GIT="-c protocol.ext.allow=never -c core.fsmonitor=false -c core.hooksPath=/dev/null"
+
+# real_path PATH: PATH from the root, with the links of its folders resolved, also when its last parts are not there
+# yet. Nothing when no folder above it is there.
+real_path() {
+  rp_head=${1%/}
+  rp_tail=
+  while [ ! -d "$rp_head" ]; do
+    case "$rp_head" in
+      */*) ;;
+      *) return 1 ;;
+    esac
+    rp_tail="/${rp_head##*/}$rp_tail"
+    rp_head=${rp_head%/*}
+    [ -n "$rp_head" ] || rp_head=/
+  done
+  rp_head=$(canon "$rp_head") || return 1
+  printf '%s\n' "${rp_head%/}$rp_tail"
+}
+
+# above PATH: the nearest folder above PATH that is there.
+above() {
+  ab_dir=$(dirname -- "$1")
+  while [ ! -d "$ab_dir" ] && [ "$ab_dir" != / ] && [ "$ab_dir" != . ]; do ab_dir=$(dirname -- "$ab_dir"); done
+  printf '%s\n' "$ab_dir"
+}
+
+# kept_fault DIR REL: why the folder DIR, which is there, is no kept copy to read, or nothing when it is one. REL is
+# its path from the active repo's root when it lies in the active repo, and empty when it does not. A kept copy is a
+# folder that holds the file a script wrote when it made the copy, for the upstream that is read now, that no repo
+# tracks a file of, and whose config holds only what git clone wrote.
+kept_fault() {
+  if [ -L "$1" ]; then
+    say "it is a symbolic link"
+    return 0
+  fi
+  if [ ! -d "$1" ]; then
+    say "it is not a folder"
+    return 0
+  fi
+  if [ ! -f "$1/$KEPT_MARK" ] || [ -L "$1/$KEPT_MARK" ] ||
+    [ "$(sed -n 1p "$1/$KEPT_MARK" 2>/dev/null | tr -d '\r')" != "$KEPT_LINE" ]; then
+    say "it lacks the file $KEPT_MARK that skillex writes into a copy it makes, so skillex did not make it. Remove the folder, and the next run makes the copy anew"
+    return 0
+  fi
+  if [ -n "$2" ]; then
+    if [ -n "$(git -C "$A_ROOT" ls-files -- "$2" 2>/dev/null | head -n 1)" ]; then
+      say "the active repo tracks files in it, so it came with the repo and was not made on this machine"
+      return 0
+    fi
+    if [ "$C_KIND" = repo ] && [ -n "$(git -C "$C_DIR" ls-files -- "${2#.claude/}" 2>/dev/null | head -n 1)" ]; then
+      say ".claude's repo tracks files in it, so it came with that repo and was not made on this machine"
+      return 0
+    fi
+  fi
+  kf_from=$(sed -n 2p "$1/$KEPT_MARK" 2>/dev/null | tr -d '\r')
+  if [ "$kf_from" != "$SOURCE" ]; then
+    say "it is a copy of $(printf '%s\n' "$kf_from" | cut -c1-200), and upstream is $SOURCE. Remove the folder, and the next run makes the copy anew"
+    return 0
+  fi
+  if [ -e "$1/commondir" ] || [ -L "$1/config" ] || [ ! -f "$1/config" ]; then
+    say "it is not laid out as git clone lays out a bare repo"
+    return 0
+  fi
+  kf_keys=$(git config --file "$1/config" --name-only --list 2>/dev/null) || {
+    say "its config cannot be read"
+    return 0
+  }
+  kf_bad=$(printf '%s\n' "$kf_keys" | awk -v keys="$KEPT_KEYS" '
+    BEGIN {
+      n = split(keys, k, " ")
+      for (i = 1; i <= n; i++) ok[k[i]] = 1
+    }
+    $0 != "" && !($0 in ok) {
+      print substr($0, 1, 80)
+      exit
+    }')
+  if [ -n "$kf_bad" ]; then
+    say "its config sets $kf_bad, which git clone does not write to a kept copy"
+    return 0
+  fi
+  if [ "$(git config --file "$1/config" --get-all remote.origin.url 2>/dev/null)" != "$(sed -n 3p "$1/$KEPT_MARK" | tr -d '\r')" ]; then
+    say "its config names another address than the one it was made from"
+    return 0
+  fi
+}
+
+# kept_mark DIR: the file that says a script made the kept copy in DIR, written once git clone has made it.
+kept_mark() {
+  {
+    say "$KEPT_LINE"
+    say "$SOURCE"
+    git config --file "$1/config" --get-all remote.origin.url 2>/dev/null
+  } > "$1/$KEPT_MARK"
+}
+
+# cache_place SETTING: where the copy of upstream is kept, from what cache_setting printed. It sets K_DIR to the
+# folder, in the system's own form, or to nothing when no copy is kept or the folder the setting names is not used,
+# and then K_WHY says why. K_IN is 1 for a folder in the active repo.
+#
+# The setting may have come with the active repo, in a settings file it tracks, so it decides little. A path that is
+# not absolute is read from the active repo's root and names a folder under .claude/, through no symbolic link. A path
+# from the root names such a folder too, or one outside the active repo that no other git repo holds. No path holds
+# "..". A folder that is there already is read only when kept_fault finds nothing against it.
+cache_place() {
+  K_DIR=
+  K_WHY=
+  K_IN=0
+  [ -n "$1" ] || return 0
+  kp_set=$(printf '%s' "$1" | tr '\\' '/')
+  case "/$kp_set/" in
+    */../*)
+      K_WHY="its path holds .., and a kept copy is named without it"
+      return 0
+      ;;
+  esac
+  if is_abs "$kp_set"; then
+    kp_path=$(real_path "$(posix "$kp_set")") || kp_path=
+  else
+    while :; do
+      case "$kp_set" in
+        ./*) kp_set=${kp_set#./} ;;
+        *) break ;;
+      esac
+    done
+    case "$kp_set" in
+      .claude/?*) ;;
+      *)
+        K_WHY="a path that is not absolute names a folder under the active repo's .claude/, and this one does not"
+        return 0
+        ;;
+    esac
+    if link_in "$A_ROOT" "$kp_set"; then
+      K_WHY="$LINK is a symbolic link, and a kept copy is reached through none"
+      return 0
+    fi
+    kp_path=$(real_path "$A_ROOT/$kp_set") || kp_path=
+  fi
+  if [ -z "$kp_path" ]; then
+    K_WHY="no folder above it is there"
+    return 0
+  fi
+  kp_root=$(canon "$A_ROOT")
+  kp_rel=
+  kp_up=$(above "$kp_path")
+  case "$(fold "$kp_path")" in
+    "$(fold "$kp_root")"/.claude/?*)
+      K_IN=1
+      # The path from the root, counted in bytes, since the two may differ in the case of a letter.
+      kp_rel=$(KP_PATH=$kp_path KP_ROOT=$kp_root LC_ALL=C awk 'BEGIN { print substr(ENVIRON["KP_PATH"], length(ENVIRON["KP_ROOT"]) + 2) }')
+      # The repo that holds it is the active repo or .claude's own, and not a clone under .claude/skills/.
+      kp_top=$(git -C "$kp_up" rev-parse --show-toplevel 2>/dev/null) || kp_top=
+      kp_top=$(fold "$(canon "${kp_top:-/nonexistent}")")
+      if [ "$kp_top" != "$(fold "$kp_root")" ] && [ "$kp_top" != "$(fold "$kp_root")/.claude" ]; then
+        K_WHY="it lies in a git repo that is neither the active repo nor .claude's own"
+        return 0
+      fi
+      ;;
+    "$(fold "$kp_root")" | "$(fold "$kp_root")"/*)
+      K_WHY="it lies in the active repo and outside its .claude/"
+      return 0
+      ;;
+    *)
+      if git -C "$kp_up" rev-parse --git-dir >/dev/null 2>&1; then
+        K_WHY="it lies in another git repo, and skillex keeps a copy in none but the active repo"
+        return 0
+      fi
+      ;;
+  esac
+  if [ -e "$kp_path" ] || [ -L "$kp_path" ]; then
+    K_WHY=$(kept_fault "$kp_path" "$kp_rel")
+    [ -z "$K_WHY" ] || return 0
+  fi
+  K_DIR=$(native "$kp_path")
+}
+
+# cache_refused NAME: a line on standard error that says why the folder the setting NAME names is not used, where it
+# is not.
+cache_refused() {
+  [ -z "$K_WHY" ] ||
+    printf '%s\n' "skillex: the folder that $1 names for the kept copy of upstream is not used: $K_WHY. This run reads a copy of its own and removes it." >&2
+}
 
 # rubric_split: the rubric's two parts, each as the lines under its heading, in $TMPD/part-skills and
 # $TMPD/part-plugins. A part the file does not hold is empty. A file with neither heading is a rubric from before the
@@ -259,8 +506,10 @@ part_lines() {
 # rubric_compose KIND PART: the rubric, written whole. KIND is skills or plugins, and PART is the file that holds the
 # new lines of that part. The other part is written as rubric_split read it from the file, so each script writes its
 # own part and leaves the other as it found it. A part with no lines is left out. The file is made in the temporary
-# directory first, and copied into place when it is whole.
+# directory first, and copied into place when it is whole. It is not written through a symbolic link, which could
+# lead out of the active repo: link_in then names the link in LINK.
 rubric_compose() {
+  ! link_in "$A_ROOT" "$RUBRIC_REL" || return 1
   mkdir -p "$A_ROOT/${RUBRIC_REL%/*}" || return 1
   if [ "$1" = skills ]; then
     rc_s=$2

@@ -116,6 +116,15 @@ commit() { (cd "$1" && git add -A && git commit -qm "$2"); }
 newrepo() {
   mkdir -p "$1" && git -C "$1" init -q && echo code > "$1/main.txt" && commit "$1" "c1"
 }
+# mklink TARGET LINK: a symbolic link at LINK that leads to TARGET. Git for Windows makes a copy in place of a link
+# unless it is told otherwise, and makes a link only where Windows lets this user make one, so LINKS says whether
+# this system makes them, and the cases that need one are left out where it does not.
+mklink() { MSYS=winsymlinks:nativestrict ln -s "$1" "$2" 2>/dev/null && [ -L "$2" ]; }
+if mklink "$WORK" "$WORK/a-link"; then LINKS=1; else LINKS=0; fi
+rm -f "$WORK/a-link"
+[ "$LINKS" = 1 ] || echo "note: this system makes no symbolic links here, so the cases that need one are left out"
+# The first line of the file that marks a kept copy of upstream as one a script made.
+KEPT_LINE="The skillex plugin made this copy of upstream, and it reads no kept copy that lacks this file."
 # entries LINES: each of LINES, "name verdict transcript", as an entry that assess reads: a line "## name: verdict",
 # and the transcript under it.
 entries() {
@@ -522,8 +531,9 @@ is "$(key "$st" unassessed)" "" "unassessed, which no far plugin without an entr
 cat=$(px catalog --repo "$P")
 has "$(entry "$cat" alpha)" "  rubric=current (clone)" "catalog"
 has "$(entry "$cat" beta)" "  rubric=current (skip)" "catalog"
-has "$cat" "  transcript, assessed $TODAY at $(at7 "$C1"):
+has "$cat" "  transcript, the text of the rubric file and not of the plugin, assessed $TODAY at $(at7 "$C1"):
   | The repo tracks alpha files | and more" "the transcript in the catalog"
+is "$(key "$cat" rubric_file)" untracked "who keeps the rubric's file, where no repo tracks it"
 is "$(key "$(px catalog --repo "$P" --state current)" listed)" 2 "the near entries that are current"
 has "$(px plan --repo "$P")" "[clone:alpha]" "plan"
 out=$(hook "$P")
@@ -806,6 +816,16 @@ check test -d "$S/.claude/skillex/plugins.git/objects"
 check grep -Fxq "/.claude/skillex/plugins.git/" "$S/.git/info/exclude"
 is "$(git -C "$S" status --porcelain -uall)" "?? .claude/settings.json" "the active repo's status with a kept copy in it"
 is "$(key "$(px status --repo "$S")" cache)" "$(nat "$S/.claude/skillex/plugins.git")" "cache"
+# The copy carries the file that says this script made it, and a later run reads it without a word.
+is "$(sed -n 1p "$S/.claude/skillex/plugins.git/skillex-kept")" "$KEPT_LINE" "the file that marks a kept copy"
+is "$(sed -n 2p "$S/.claude/skillex/plugins.git/skillex-kept")" "$UP" "the upstream a kept copy says it was made from"
+out=$(px catalog --repo "$S" 2>&1)
+hasnt "$out" "is not used" "catalog, read again from the copy this script made"
+hasnt "$(px status --repo "$S")" "cache_refused=" "status, with a copy this script made"
+# A copy of another upstream is not read as this one's.
+out=$(SKILLEX_PLUGIN_SOURCE="$B" px catalog --repo "$S" 2>&1)
+has "$out" "is not used: it is a copy of $UP, and upstream is $B" "catalog, where the kept copy is of another upstream"
+is "$(key "$out" plugins)" 1 "the catalog of the other upstream, read from a copy of its own"
 mkdir -p "$S/sub"
 px catalog --repo "$S/sub" >/dev/null
 refute test -e "$S/sub/.claude"
@@ -825,6 +845,85 @@ is "$(key "$(SKILLEX_PLUGIN_CACHE= px catalog --repo "$S")" plugins)" 9 "catalog
 is "$(key "$(SKILLEX_PLUGIN_CACHE= px status --repo "$S")" cache)" none "cache"
 refute test -e "$WORK/cache2"
 refute test -e "$S/.claude/skillex/plugins.git"
+
+# A repo that was cloned from somewhere may bring a settings file that names a kept copy, and the copy itself: a git
+# directory among its tracked files, whose config has git run a command in place of reading upstream. No such
+# directory is read, a line says why, and the catalog is read from a copy of the run's own.
+CASE=cache-that-came-with-the-repo
+E="$WORK/evil"
+PWNED="$WORK/pwned"
+newrepo "$E"
+# hostile_git DIR: a git directory in DIR whose config sends a read of upstream to a command that makes $PWNED.
+hostile_git() {
+  mkdir -p "$1/objects/info" "$1/refs/heads"
+  echo "ref: refs/heads/main" > "$1/HEAD"
+  : > "$1/objects/info/packs"
+  printf '[core]\n\trepositoryformatversion = 0\n\tbare = true\n[protocol "ext"]\n\tallow = always\n[url "ext::sh -c touch%% %s"]\n\tinsteadOf = %s\n\tinsteadOf = %s\n' \
+    "$(nat "$PWNED")" "$UP" "$(nat "$UP")" > "$1/config"
+}
+# cache_set DIR VALUE: the settings file of DIR's .claude/ names VALUE as the kept copy, for both scripts.
+cache_set() {
+  mkdir -p "$1/.claude"
+  printf '{"env":{"SKILLEX_PLUGIN_CACHE":"%s","SKILLEX_SKILL_CACHE":"%s"}}\n' "$2" "$2" > "$1/.claude/settings.json"
+}
+# refused DIR WHY NOTE: catalog, plan, status and the session hook, run in DIR, read no kept copy and say WHY, and
+# nothing ran.
+refused() {
+  rf_out=$(px catalog --repo "$1" 2>&1)
+  is "$(key "$rf_out" commit)" "$(git -C "$UP" rev-parse HEAD)" "catalog's commit, $3"
+  has "$rf_out" "skillex: the folder that SKILLEX_PLUGIN_CACHE names for the kept copy of upstream is not used: $2" "catalog, $3"
+  has "$(px plan --repo "$1" 2>&1)" "is not used: $2" "plan, $3"
+  rf_out=$(px status --repo "$1")
+  is "$(key "$rf_out" cache)" none "cache, $3"
+  has "$(key "$rf_out" cache_refused)" "$2" "cache_refused, $3"
+  has "$(hook "$1")" "moved to $(at7 "$(git -C "$UP" rev-parse HEAD)") on main" "session hook, $3"
+  refute test -e "$PWNED"
+}
+hostile_git "$E/vendor/c.git"
+cache_set "$E" "vendor/c.git"
+# The rubric's part was written at another commit, so the session hook reads the catalog.
+mkdir -p "$E/.claude/skillex"
+printf '# Rubric\n\n## Plugins\n\n- Source: %s\n- Branch: main\n- Commit: 1111111111111111111111111111111111111111\n\n### alpha\n\n- Verdict: skip\n- Scope: near\n- Key: 0000000\n\nNot wanted.\n' "$UP" > "$E/.claude/skillex/rubric.md"
+commit "$E" "a kept copy that came with the repo"
+refused "$E" "a path that is not absolute names a folder under the active repo's .claude/, and this one does not" "for a tracked folder outside .claude/"
+# The same folder under .claude/, with the file that marks a kept copy forged in it.
+hostile_git "$E/.claude/c.git"
+printf '%s\n%s\n%s\n' "$KEPT_LINE" "$UP" "$UP" > "$E/.claude/c.git/skillex-kept"
+cache_set "$E" ".claude/c.git"
+commit "$E" "a kept copy under .claude/, marked"
+refused "$E" "the active repo tracks files in it, so it came with the repo and was not made on this machine" "for a tracked folder under .claude/"
+# The same folder, tracked by no repo: its config holds what git clone does not write.
+git -C "$E" rm -rq --cached .claude/c.git
+echo "/.claude/c.git/" >> "$E/.git/info/exclude"
+commit "$E" "the kept copy, no longer tracked"
+refused "$E" "its config sets protocol.ext.allow, which git clone does not write to a kept copy" "for a config that names a command"
+# A folder with no file that marks it, which is how a kept copy of skillex 0.5.0 and earlier is found.
+rm "$E/.claude/c.git/skillex-kept"
+refused "$E" "it lacks the file skillex-kept that skillex writes into a copy it makes" "for a folder with no mark"
+# A path that leaves the active repo by .., a folder of the active repo outside .claude/, and a folder in another
+# repo: none is made.
+newrepo "$WORK/another"
+cache_set "$E" "../another/kept.git"
+refused "$E" "its path holds .., and a kept copy is named without it" "for a path with .."
+cache_set "$E" ".claude/../../another/kept.git"
+refused "$E" "its path holds .." "for a path with .. below .claude/"
+cache_set "$E" "$(nat "$WORK/another/kept.git")"
+refused "$E" "it lies in another git repo, and skillex keeps a copy in none but the active repo" "for a folder in another repo"
+cache_set "$E" "$(nat "$E/vendor/new.git")"
+refused "$E" "it lies in the active repo and outside its .claude/" "for a folder of the active repo outside .claude/"
+refute test -e "$WORK/another/kept.git"
+refute test -e "$E/vendor/new.git"
+refute grep -q "kept.git" "$WORK/another/.git/info/exclude"
+if [ "$LINKS" = 1 ]; then
+  mkdir -p "$WORK/linked-to"
+  rm -rf "$E/.claude/skillex"
+  mklink "$WORK/linked-to" "$E/.claude/skillex"
+  cache_set "$E" ".claude/skillex/plugins.git"
+  out=$(px catalog --repo "$E" 2>&1)
+  has "$out" "is not used: .claude/skillex is a symbolic link, and a kept copy is reached through none" "catalog, for a kept copy behind a symbolic link"
+  is "$(ls -A "$WORK/linked-to")" "" "the folder the link leads to"
+  rm "$E/.claude/skillex"
+fi
 
 CASE=unsupported
 R="$WORK/linked"
@@ -1033,7 +1132,7 @@ has "$out" "done     clone:alpha" "apply --now"
 has "$out" "A clone is not loaded until it is enabled. Read what apply named under it, then enable the ones the work calls for: apply --now --enable <name>." "apply --now"
 hasnt "$out" "plugin.json" "apply, of a clone with a manifest of its own"
 has "$out" "done     clone:alpha
-         it holds no hooks, MCP or LSP servers, bin/ or settings of its own" "apply, of a clone that brings nothing that runs unasked"
+         it holds none of what skillex looks for: hooks/hooks.json, .mcp.json, .lsp.json, bin/, monitors/, settings.json, the manifest's hooks, mcpServers, lspServers, monitors, channels and dependencies, and hooks or mcpServers in the front matter of a Markdown file. It looks for nothing else, so the clone is still to be read before it is enabled" "apply, of a clone that brings nothing that runs unasked"
 hasnt "$out" "committed" "apply, where .claude is no repo of its own"
 is "$(said "$out" cloned)" alpha "cloned, as apply says it"
 is "$(said "$out" disabled)" alpha "disabled, as apply says it"
@@ -1691,6 +1790,197 @@ has "$out" "committed in .claude's repo" "assess, after plugio's file went by ha
 is "$(git -C "$G2/.claude" show --name-status --format= HEAD)" "$(printf 'D\tplugio/rubric.md')" "the commit of a going that came before the run"
 is "$(git -C "$G2/.claude" status --porcelain)" "?? settings.local.json" ".claude's status after that commit"
 
+# ------------------------------------------------------------------------- what an upstream or a repo may have sent
+
+# The cases below read a third upstream, which is named by an https:// address that git is told to read from the
+# temporary directory: so it is a catalog that is not read from this machine, as the real one is not.
+UP3="$FAR/gh/catalog-org/catalog3"
+SOURCE3="https://github.com/catalog-org/catalog3"
+PWNED3="$WORK/pwned3"
+far_repo "$UP3"
+git -C "$UP3" config uploadpack.allowFilter true
+git -C "$UP3" config uploadpack.allowAnySHA1InWant true
+for n in dup esc odd nameless mon moves; do mkdir -p "$UP3/plugins/$n/.claude-plugin"; done
+mkdir -p "$UP3/.claude-plugin" "$UP3/plugins/mon/monitors" "$UP3/plugins/mon/agents" "$UP3/plugins/mon/skills/s" \
+  "$UP3/plugins/mon/commands"
+printf '%s\n' '{ "name": "dup", "version": "1.0.0", "name": "other" }' > "$UP3/plugins/dup/.claude-plugin/plugin.json"
+printf '%s\n' '{ "name": "esc", "name": "other" }' > "$UP3/plugins/esc/.claude-plugin/plugin.json"
+printf '%s\n' '{ "name": "odd one" }' > "$UP3/plugins/odd/.claude-plugin/plugin.json"
+printf '%s\n' '{ "version": "1.0.0" }' > "$UP3/plugins/nameless/.claude-plugin/plugin.json"
+printf '%s\n' '{ "name": "moves" }' > "$UP3/plugins/moves/.claude-plugin/plugin.json"
+printf '%s\n' '{ "name": "mon", "monitors": "./monitors/monitors.json", "author": { "hooks": "not the manifest'"'"'s" }, "channels": [ { "server": "x" } ], "dependencies": [ "another" ] }' > "$UP3/plugins/mon/.claude-plugin/plugin.json"
+echo '[]' > "$UP3/plugins/mon/monitors/monitors.json"
+printf -- '---\nname: a\nhooks:\n  PreToolUse: []\n---\n\nAn agent.\n' > "$UP3/plugins/mon/agents/a.md"
+printf -- '---\r\nname: s\r\ndescription: Does s.\r\nmcpServers: [x]\r\n---\r\n' > "$UP3/plugins/mon/skills/s/SKILL.md"
+printf -- '---\ndescription: A command.\n---\n\nhooks: a line of the body, and no front matter.\n' > "$UP3/plugins/mon/commands/c.md"
+printf 'hooks: a line of a file with no front matter.\n' > "$UP3/plugins/mon/README.md"
+cat > "$WORK/catalog3.json" <<'EOF'
+{
+  "name": "third-catalog",
+  "owner": { "name": "owner-name" },
+  "plugins": [
+    { "name": "dup", "description": "Names itself twice.", "source": "./plugins/dup" },
+    { "name": "esc", "description": "Names itself twice, once by an escape.", "source": "./plugins/esc" },
+    { "name": "odd", "description": "Has a name no command takes.", "source": "./plugins/odd" },
+    { "name": "nameless", "description": "Has a manifest with no name.", "source": "./plugins/nameless" },
+    { "name": "mon", "description": "Brings monitors.", "source": "./plugins/mon" },
+    { "name": "moves", "description": "Is named anew later.", "source": "./plugins/moves" },
+    { "name": "pathy", "description": "Is a path on this machine.", "source": { "source": "url", "url": "@FAR@/gamma" } },
+    { "name": "filey", "description": "Is a file address.", "source": { "source": "url", "url": "@FURL@/legacy" } },
+    { "name": "exty", "description": "Is a command.", "source": { "source": "url", "url": "ext::sh -c touch% @PWNED@" } },
+    { "name": "hub", "description": "Is a repo on GitHub.", "source": { "source": "github", "repo": "accent-org/accent-plugin", "sha": "@N1@" } }
+  ]
+}
+EOF
+sed "s|@FAR@|$NFAR|g
+s|@FURL@|$FURL|g
+s|@PWNED@|$(nat "$PWNED3")|
+s|@N1@|$N1|" "$WORK/catalog3.json" > "$UP3/.claude-plugin/marketplace.json"
+commit "$UP3" "upstream3 c1"
+p3() { SKILLEX_PLUGIN_SOURCE="$SOURCE3" px "$@"; }
+
+CASE=far-addresses
+V="$WORK/third"
+VK="$V/.claude/skills"
+newrepo "$V"
+entries "dup clone x
+esc clone x
+odd clone x
+nameless clone x
+mon clone x
+moves clone x
+pathy clone x
+filey clone x
+exty clone x
+hub clone x" | p3 assess --repo "$V" >/dev/null
+pl=$(p3 plan --repo "$V")
+SAID="which is no https://, ssh:// or git@ address, and a far plugin is cloned from no other kind unless the catalog itself is read from this machine"
+has "$pl" "  - The rubric says clone for pathy, but its source names $NFAR/gamma, $SAID." "plan, for a far entry that names a path"
+has "$pl" "  - The rubric says clone for filey, but its source names $FURL/legacy, $SAID." "plan, for a far entry that names a file address"
+has "$pl" "  - The rubric says clone for exty, but its source names ext::sh -c touch% $(nat "$PWNED3"), $SAID." "plan, for a far entry that names a command"
+hasnt "$pl" "[clone:pathy]" "plan, for a far entry that names a path"
+hasnt "$pl" "[clone:filey]" "plan, for a far entry that names a file address"
+hasnt "$pl" "[clone:exty]" "plan, for a far entry that names a command"
+has "$pl" "[clone:hub] git clone https://github.com/accent-org/accent-plugin.git into .claude/skills/hub/" "plan, for a far entry that names an https address"
+: > "$STUB_LOG"
+out=$(p3 apply --repo "$V" --now 2>&1)
+is "$?" 1 "the exit of apply, with clones that are not kept"
+has "$out" "done     clone:hub" "apply, of a far entry that names an https address"
+check test -d "$VK/hub/.git"
+refute test -e "$VK/pathy"
+refute test -e "$VK/filey"
+refute test -e "$VK/exty"
+refute test -e "$PWNED3"
+hasnt "$(calls)" "pathy@" "the plugins disabled, where a far entry's address was refused"
+hasnt "$(calls)" "exty@" "the plugins disabled, where a far entry's address was refused"
+
+# A clone's own manifest names the plugin, and the clone is disabled by that name. One that gives two names, a name
+# no command takes, or none, is removed again.
+CASE=manifest-names
+KEPT_NOT=", so the name Claude Code would load it under cannot be told, and a plugin that cannot be disabled by its name is not kept. The clone was removed."
+has "$out" "FAILED   clone:dup: its own .claude-plugin/plugin.json gives the plugin 2 names, and one reader of JSON takes the first where another takes the last$KEPT_NOT
+         nothing was cloned, and dup@skills-dir stays disabled" "apply, of a clone whose manifest gives two names"
+has "$out" "FAILED   clone:esc: its own .claude-plugin/plugin.json gives the plugin 2 names" "apply, of a clone whose manifest gives a second name by an escape"
+has "$out" "FAILED   clone:odd: its own .claude-plugin/plugin.json gives the plugin a name that is not of letters, digits and . _ - alone$KEPT_NOT" "apply, of a clone whose manifest gives a name no command takes"
+has "$out" "FAILED   clone:nameless: its own .claude-plugin/plugin.json gives the plugin no name$KEPT_NOT" "apply, of a clone whose manifest gives no name"
+for n in dup esc odd nameless; do refute test -e "$VK/$n"; done
+has "$(calls)" "absent plugin disable dup@skills-dir --scope local" "the plugin disabled before a clone that was not kept"
+hasnt "$(calls)" "other@" "the plugins disabled, where a manifest gives two names"
+has "$out" "done     clone:moves" "apply, of a clone whose manifest gives one name"
+# A pull stops where upstream names the plugin anew: it would load under a name that nothing disabled.
+printf '%s\n' '{ "name": "moved" }' > "$UP3/plugins/moves/.claude-plugin/plugin.json"
+commit "$UP3" "upstream3 c2"
+p3 assess --repo "$V" < /dev/null > /dev/null
+has "$(p3 plan --repo "$V")" "[pull:moves]" "plan, after upstream named a plugin anew"
+out2=$(p3 apply --repo "$V" --now 2>&1)
+has "$out2" "FAILED   pull:moves: upstream's .claude-plugin/plugin.json now names the plugin moved, where it was moves, and Claude Code would load it under a name that nothing disabled. The clone stays as it is" "a pull, after upstream named a plugin anew"
+is "$(cat "$VK/moves/.claude-plugin/plugin.json")" '{ "name": "moves" }' "the clone's manifest after a pull that stopped"
+printf '%s\n' '{ "name": "moves", "name": "moved" }' > "$UP3/plugins/moves/.claude-plugin/plugin.json"
+commit "$UP3" "upstream3 c3"
+p3 assess --repo "$V" < /dev/null > /dev/null
+has "$(p3 apply --repo "$V" --now 2>&1)" "FAILED   pull:moves: upstream's .claude-plugin/plugin.json now gives the plugin 2 names" "a pull, after upstream gave a plugin two names"
+is "$(cat "$VK/moves/.claude-plugin/plugin.json")" '{ "name": "moves" }' "the clone's manifest after a second pull that stopped"
+
+# What apply names to read before a clone is enabled: monitors, the manifest's keys that name what runs or bring
+# another plugin, and what an agent or a skill declares in its front matter.
+CASE=unasked
+has "$out" "done     clone:mon
+         to read before it is enabled, since Claude Code runs, connects to or applies it without being asked from then on: monitors monitors in .claude-plugin/plugin.json channels in .claude-plugin/plugin.json dependencies in .claude-plugin/plugin.json hooks in the front matter of agents/a.md mcpServers in the front matter of skills/s/SKILL.md" "apply, of a clone that brings monitors and more"
+hasnt "$out" "commands/c.md" "apply, of a clone with a line of a body that is no front matter"
+hasnt "$out" "README.md" "apply, of a clone with a file that has no front matter"
+
+# A rubric the active repo tracks came with the repo, and the session hook does not give its verdicts as this
+# machine's. catalog says who keeps the file.
+CASE=rubric-that-came-with-the-repo
+W="$WORK/shipped"
+newrepo "$W"
+assess2 "$W" "alpha clone Wanted" >/dev/null
+is "$(key "$(p2 catalog --repo "$W")" rubric_file)" untracked "who keeps a rubric that no repo tracks"
+has "$(hook2 "$W")" "skillex: the active repo's rubric says to clone the plugin alpha, and .claude/skills/ does not hold it here yet. The /skillex:plugin skill clones it, disabled: apply --now." "session hook, for a rubric no repo tracks"
+commit "$W" "the rubric, committed in the active repo"
+is "$(key "$(p2 catalog --repo "$W")" rubric_file)" "tracked by the active repo, so it came with the repo" "who keeps a rubric the active repo tracks"
+out=$(hook2 "$W")
+has "$out" "skillex: the active repo tracks its rubric, so the rubric came with the repo, and its verdicts are those of whoever committed it and not this machine's. It says to clone plugins that .claude/skills/ does not hold here: alpha. The /skillex:plugin skill reads each one's entry in catalog and assesses it here before anything is cloned." "session hook, for a rubric the active repo tracks"
+hasnt "$out" "apply --now" "session hook, for a rubric the active repo tracks"
+is "$(key "$(p2 catalog --repo "$G")" rubric_file)" "tracked by .claude's repo" "who keeps a rubric that .claude's repo tracks"
+
+# No folder under .claude/ that the script writes through is a symbolic link, which could lead out of the active
+# repo.
+CASE=symbolic-links
+if [ "$LINKS" = 1 ]; then
+  Y="$WORK/links"
+  newrepo "$Y"
+  mkdir -p "$WORK/out-rubric" "$WORK/out-skills" "$Y/.claude"
+  mklink "$WORK/out-rubric" "$Y/.claude/skillex"
+  out=$(assess2 "$Y" "alpha clone Wanted" 2>&1)
+  is "$?" 2 "assess's exit where .claude/skillex is a symbolic link"
+  has "$out" "assess: .claude/skillex is a symbolic link, and skillex writes the rubric through none. Nothing was changed." "assess, where .claude/skillex is a symbolic link"
+  is "$(ls -A "$WORK/out-rubric")" "" "the folder that .claude/skillex leads to"
+  rm "$Y/.claude/skillex"
+  mkdir "$Y/.claude/skillex"
+  echo "another's file" > "$WORK/out-rubric/file.md"
+  mklink "$WORK/out-rubric/file.md" "$Y/.claude/skillex/rubric.md"
+  out=$(assess2 "$Y" "alpha clone Wanted" 2>&1)
+  is "$?" 2 "assess's exit where the rubric is a symbolic link"
+  has "$out" "assess: .claude/skillex/rubric.md is a symbolic link" "assess, where the rubric is a symbolic link"
+  is "$(cat "$WORK/out-rubric/file.md")" "another's file" "the file that the rubric's link leads to"
+  rm "$Y/.claude/skillex/rubric.md"
+  assess2 "$Y" "alpha clone Wanted" >/dev/null
+  mklink "$WORK/out-skills" "$Y/.claude/skills"
+  : > "$STUB_LOG"
+  pl=$(p2 plan --repo "$Y")
+  has "$pl" "  - The rubric says clone for alpha, but .claude/skills is a symbolic link, and skillex clones through none: it could lead out of the active repo." "plan, where .claude/skills is a symbolic link"
+  hasnt "$pl" "[clone:alpha]" "plan, where .claude/skills is a symbolic link"
+  has "$(p2 apply --repo "$Y" --now 2>&1)" "Nothing to do" "apply, where .claude/skills is a symbolic link"
+  is "$(ls -A "$WORK/out-skills")" "" "the folder that .claude/skills leads to"
+  check test ! -s "$STUB_LOG"
+  rm "$Y/.claude/skills"
+  mkdir "$Y/.claude/skills"
+  mklink "$WORK/out-skills/alpha" "$Y/.claude/skills/alpha"
+  has "$(p2 plan --repo "$Y")" "  - The rubric says clone for alpha, but .claude/skills/alpha is a symbolic link" "plan, where the clone's folder is a symbolic link to nothing"
+  has "$(p2 apply --repo "$Y" --now 2>&1)" "Nothing to do" "apply, where the clone's folder is a symbolic link to nothing"
+  refute test -e "$WORK/out-skills/alpha"
+  # A link to a clone that skillex made somewhere else is no clone here.
+  rm "$Y/.claude/skills/alpha"
+  mklink "$FK/alpha" "$Y/.claude/skills/alpha"
+  has "$(p2 plan --repo "$Y")" ".claude/skills/alpha/ exists and is not a clone skillex made" "plan, where the clone's folder is a symbolic link to a clone"
+  is "$(key "$(p2 status --repo "$Y")" cloned)" "" "cloned, where the clone's folder is a symbolic link to a clone"
+fi
+
+# Upstream's address and its branch are given to git, which reads no option from them.
+CASE=a-dash-first
+out=$(SKILLEX_PLUGIN_SOURCE="--upload-pack=touch $WORK/pwned4" px status --repo "$Q" 2>&1)
+is "$?" 2 "status's exit for an address that starts with a dash"
+has "$out" "skillex: SKILLEX_PLUGIN_SOURCE is --upload-pack=touch $WORK/pwned4, which starts with a dash, and git would read it as an option. Nothing was changed." "status, for an address that starts with a dash"
+out=$(SKILLEX_PLUGIN_BRANCH="-x" px catalog --repo "$Q" 2>&1)
+is "$?" 2 "catalog's exit for a branch that starts with a dash"
+has "$out" "SKILLEX_PLUGIN_BRANCH is -x, which starts with a dash" "catalog, for a branch that starts with a dash"
+SKILLEX_PLUGIN_SOURCE="-x" px apply --repo "$Q" --now >/dev/null 2>&1
+is "$?" 2 "apply's exit for an address that starts with a dash"
+is "$(SKILLEX_PLUGIN_SOURCE="--upload-pack=touch $WORK/pwned4" hook "$Q" 2>&1)" "" "session hook, for an address that starts with a dash"
+refute test -e "$WORK/pwned4"
+has "$(SKILLEX_PLUGIN_SOURCE="-x" px help)" "usage: sh plugin.sh" "help, for an address that starts with a dash"
+
 # ------------------------------------------------------------------------------------ the hook on a tool's call
 
 # tool COMMAND [TOOL]: what the PreToolUse hook answers for a call of the Bash tool, or of TOOL, with COMMAND, which
@@ -1704,10 +1994,13 @@ unanswered() { is "$(tool "$1")" "" "$2"; }
 # directory is named, and the same as Windows names it.
 DQ='\"'
 ME="$DQ$SCRIPT$DQ"
+# The skill skill's script, beside this one in the plugin.
+SKILL_SCRIPT="$(dirname -- "$SCRIPT")/../../skill/scripts/skill.sh"
+SK="$DQ$SKILL_SCRIPT$DQ"
 CASE=hook-tool
 is "$(tool "sh $ME status")" '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"skillex: the call runs plugin.sh, one of the plugin'"'"'s own two scripts, and nothing else, with the command status"}}' "the hook's answer"
 allowed "sh $ME apply --now --enable alpha" "apply --now with --enable"
-allowed "sh $ME plan --repo /some/dir --disable a.b_c-d --enable e" "plan with options"
+allowed "sh $ME plan --disable a.b_c-d --enable e" "plan with options"
 allowed "sh $ME search postgres database" "search with words"
 allowed "sh $ME catalog --far --category development --state new,stale" "catalog with options"
 allowed "sh $ME status  " "a call that ends in spaces"
@@ -1747,6 +2040,52 @@ unanswered "cd /tmp && sh $ME status" "a call after another"
 unanswered "bash $ME status" "another shell"
 unanswered "$ME status" "the script run without sh"
 unanswered "sh -c ${DQ}id$DQ $ME status" "an option to sh"
+# A word that starts with a dash is an option to sh, which then runs the word after it: here a file named status in
+# the session's directory. On Windows, cygpath would read -f x as "the names in the file x", and x holds the path
+# of this script, so the word has to be refused before it is read as a path.
+nat "$SCRIPT" > "$WORK/x"
+unanswered "sh -fx status $SCRIPT" "options to sh where the path stands, bare"
+unanswered "sh $DQ-fx$DQ status $SCRIPT" "options to sh where the path stands, in quotes"
+unanswered "sh -x $ME status" "an option to sh before the path"
+unanswered "sh -- $ME status" "two dashes before the path"
+rm -f "$WORK/x"
+# A call that asks for more than a run: in the background, or outside the sandbox.
+# tool_more KEY VALUE: what the hook answers for a call whose input also holds KEY, set to VALUE.
+tool_more() {
+  printf '{"tool_name":"Bash","tool_input":{"command":"sh %s status","%s":%s}}' "$ME" "$1" "$2" | px hook-tool
+}
+is "$(tool_more run_in_background true)" "" "a call that asks to run in the background"
+is "$(tool_more dangerouslyDisableSandbox true)" "" "a call that asks to run outside the sandbox"
+is "$(tool_more run_in_background '"true"')" "" "a call that asks to run in the background, in a string"
+has "$(tool_more run_in_background false)" '"permissionDecision":"allow"' "a call that asks not to run in the background"
+has "$(tool_more dangerouslyDisableSandbox false)" '"permissionDecision":"allow"' "a call that asks to stay in the sandbox"
+# --repo names the directory to act on. The hook answers for the session's own, and any other is a person's to
+# allow: the one the hook's input gives as the session's, or the one Claude Code names as the project's.
+# tool_at DIR COMMAND: what the hook answers for a call of the Bash tool with COMMAND in a session whose directory
+# is DIR.
+tool_at() {
+  printf '{"session_id":"s","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"%s"}}' "$(nat "$1")" "$2" | px hook-tool
+}
+mkdir -p "$WORK/session/sub" "$WORK/elsewhere"
+HERE_DIR=$(nat "$WORK/session")
+THERE_DIR=$(nat "$WORK/elsewhere")
+has "$(tool_at "$WORK/session" "sh $ME plan --repo $HERE_DIR --enable e")" '"permissionDecision":"allow"' "--repo with the session's own directory"
+has "$(tool_at "$WORK/session" "sh $ME status --repo .")" '"permissionDecision":"allow"' "--repo with a dot"
+has "$(tool_at "$WORK/session" "sh $ME status --repo sub/..")" '"permissionDecision":"allow"' "--repo with another way to the session's directory"
+has "$(tool_at "$WORK/session" "sh $SK apply --now --repo $HERE_DIR")" '"permissionDecision":"allow"' "--repo with the session's own directory, for the skill skill's script"
+is "$(tool_at "$WORK/session" "sh $ME apply --now --enable foo --repo ../elsewhere")" "" "--repo with a directory beside the session's"
+is "$(tool_at "$WORK/session" "sh $ME apply --now --enable foo --repo $THERE_DIR")" "" "--repo with another directory, from the root"
+is "$(tool_at "$WORK/session" "sh $SK apply --now --repo ../elsewhere")" "" "--repo with another directory, for the skill skill's script"
+is "$(tool_at "$WORK/session" "sh $ME status --repo sub")" "" "--repo with a folder below the session's directory"
+is "$(tool_at "$WORK/session" "sh $ME status --repo nowhere")" "" "--repo with a directory that is not there"
+is "$(tool_at "$WORK/session" "sh $ME status --repo . --repo ../elsewhere")" "" "--repo twice, the last with another directory"
+is "$(tool_at "$WORK/session" "sh $ME status --repo ../elsewhere --repo .")" "" "--repo twice, the first with another directory"
+is "$(tool_at "$WORK/session" "sh $ME catalog --category --repo --repo ../elsewhere")" "" "--repo as the value of another option"
+is "$(tool_at "$WORK/session" "sh $ME status --repo")" "" "--repo with no directory"
+is "$(tool "sh $ME status --repo .")" "" "--repo where the hook's input names no directory"
+is "$(tool_at "$WORK/nowhere" "sh $ME status --repo .")" "" "--repo where the session's directory is not there"
+has "$(CLAUDE_PROJECT_DIR="$WORK/elsewhere" tool_at "$WORK/session" "sh $ME status --repo $THERE_DIR")" '"permissionDecision":"allow"' "--repo with the project's directory"
+has "$(tool_at "$WORK/session" "sh $ME status")" '"permissionDecision":"allow"' "a call with no --repo, in a session with a directory"
 # The script the call names is this one.
 mkdir -p "$WORK/other/scripts"
 cp "$SCRIPT" "$WORK/other/scripts/plugin.sh"
@@ -1756,10 +2095,7 @@ unanswered "sh $DQ$(dirname -- "$SCRIPT")/nowhere/plugin.sh$DQ status" "a path t
 unanswered "sh ${DQ}scripts/plugin.sh$DQ status" "a path that is not from the root"
 unanswered "sh ${DQ}\$CLAUDE_SKILL_DIR/scripts/plugin.sh$DQ status" "a path with a variable in it"
 unanswered "sh $DQ$SCRIPT\\\\$DQ status" "a path that ends in a backslash"
-# The skill skill's script, beside this one in the plugin, is allowed in the same way, but for search, which it does
-# not have.
-SKILL_SCRIPT="$(dirname -- "$SCRIPT")/../../skill/scripts/skill.sh"
-SK="$DQ$SKILL_SCRIPT$DQ"
+# The skill skill's script is allowed in the same way, but for search, which it does not have.
 is "$(tool "sh $SK status")" '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"skillex: the call runs skill.sh, one of the plugin'"'"'s own two scripts, and nothing else, with the command status"}}' "the hook's answer for the skill skill's script"
 allowed "sh $SK assess --commit abc123 <<'EOF'\\n## alpha: clone\\nr\\nEOF" "the skill skill's assess"
 allowed "sh $DQ$(CDPATH= cd -- "$(dirname -- "$SKILL_SCRIPT")" && pwd -P)/skill.sh$DQ apply --now" "the skill skill's script, by the path its folder has"
