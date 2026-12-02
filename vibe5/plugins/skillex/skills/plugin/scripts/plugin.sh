@@ -1729,14 +1729,13 @@ cmd_assess() {
     warn "assess: $RUBRIC_REL could not be written."
     exit 1
   fi
-  # The plugins' part holds what the plugio plugin's file held, so that file goes.
+  # The plugins' part holds what the plugio plugin's file held, so that file goes. Its going is committed whenever
+  # .claude's repo still tracks it, also when it went before this run, by hand or in a run whose commit failed.
   as_paths="skillex/rubric.md"
-  if [ -f "$A_ROOT/$PLUGIO_RUBRIC_REL" ]; then
-    rm -f "$A_ROOT/$PLUGIO_RUBRIC_REL"
-    rmdir "$A_ROOT/${PLUGIO_RUBRIC_REL%/*}" 2>/dev/null || :
-    ! git -C "$C_DIR" ls-files --error-unmatch -- plugio/rubric.md >/dev/null 2>&1 ||
-      as_paths="$as_paths plugio/rubric.md"
-  fi
+  rm -f "$A_ROOT/$PLUGIO_RUBRIC_REL"
+  rmdir "$A_ROOT/${PLUGIO_RUBRIC_REL%/*}" 2>/dev/null || :
+  ! git -C "$C_DIR" ls-files --error-unmatch -- plugio/rubric.md >/dev/null 2>&1 ||
+    as_paths="$as_paths plugio/rubric.md"
   say "rubric: $(native "$A_ROOT/$RUBRIC_REL")"
   say "commit=$U_COMMIT"
   say "assessed=$(grep -c . "$TMPD/in" || :)"

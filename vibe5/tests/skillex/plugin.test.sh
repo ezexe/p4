@@ -1680,6 +1680,16 @@ has "$rb" "### alpha
 Wanted, as plugio wrote it" "plugio's rubric, written again"
 is "$(git -C "$G2/.claude" show --name-status --format= HEAD | LC_ALL=C sort)" "$(printf 'A\tskillex/rubric.md\nD\tplugio/rubric.md')" "the commit that takes plugio's rubric over"
 is "$(git -C "$G2/.claude" status --porcelain)" "?? settings.local.json" ".claude's status after the rubric was taken over"
+# plugio's file, gone by hand while .claude's repo still tracks it: the next assess commits its going.
+mkdir -p "$G2/.claude/plugio"
+printf '%s\n' "| alpha | near | 9 | clone | $PKEY | Wanted |" >"$G2/.claude/plugio/rubric.md"
+git -C "$G2/.claude" add plugio/rubric.md
+git -C "$G2/.claude" commit -qm "plugio's rubric, back"
+rm -r "$G2/.claude/plugio"
+out=$(p2 assess --repo "$G2" < /dev/null)
+has "$out" "committed in .claude's repo" "assess, after plugio's file went by hand"
+is "$(git -C "$G2/.claude" show --name-status --format= HEAD)" "$(printf 'D\tplugio/rubric.md')" "the commit of a going that came before the run"
+is "$(git -C "$G2/.claude" status --porcelain)" "?? settings.local.json" ".claude's status after that commit"
 
 # ------------------------------------------------------------------------------------ the hook on a tool's call
 
