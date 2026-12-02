@@ -1,3 +1,3 @@
 <div align="center">
-<img width="480" height="306" alt="ConfusedThinkingGIF" src="https://github.com/user-attachments/assets/ecc46de7-d5be-4ad1-84b8-2770fd69af8f" />
+<img width="200" height="356" alt="DogSmileGIFbyMOODMAN" src="https://github.com/user-attachments/assets/9dee82df-a120-474b-9e06-35d8c9c61eb4" />
 </div>
