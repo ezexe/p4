@@ -3,11 +3,17 @@ name: skillex
 description: >-
   Keeps the active repo's rubric of the skills in the anthropics/skills repo, scored against the active repo at
   the newest commit of upstream's main branch, and git-clones the skills the rubric says to clone into the active
-  repo's .claude/skills/. The active repo is the git repo being worked in. Use this skill whenever a session-start
-  note says anthropics/skills moved past the rubric or that the active repo has no rubric yet; whenever the user
-  asks which of Anthropic's skills would help this repo, asks to clone, pull, pin or update one of them, or asks
-  what changed upstream; and whenever .claude/skillex/rubric.md or a skill's clone under .claude/skills/ is about
-  to be read or changed, even if the user does not name this skill.
+  repo's .claude/skills/, without waiting to be asked. The active repo is the git repo being worked in. Use this
+  skill in the middle of a task, before doing the work by hand, whenever the task turns to a kind of work a
+  ready-made skill may cover and the active repo's .claude/skills/ has no skill for it: reading, filling or
+  producing PDF, Word, Excel or PowerPoint files, building an MCP server, calling the Claude API, frontend or
+  visual design, testing a web app in a browser, writing a skill, internal communications, co-authoring a
+  document, and anything else upstream has come to hold. Use it also whenever a session-start note says
+  anthropics/skills moved past the rubric, that the rubric says to clone a skill that is not here, or that the
+  active repo has no rubric yet; whenever the user asks which of Anthropic's skills would help this repo, asks to
+  clone, pull, pin or update one of them, or asks what changed upstream; and whenever .claude/skillex/rubric.md
+  or a skill's clone under .claude/skills/ is about to be read or changed, even if the user does not name this
+  skill.
 allowed-tools: Bash(sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" *)
 ---
 
@@ -22,7 +28,8 @@ written at the commit upstream's `main` branch pointed to. When that commit move
 scored again. A skill the rubric says to clone is cloned with `git clone` into the active repo's
 `.claude/skills/<name>/`, where Claude Code loads it.
 
-The script supplies the facts and runs git. You do the judging.
+The script supplies the facts and runs git. You do the judging, and you act on it: a skill you score as `clone`
+is cloned in the same turn and used for the work at hand. Nothing here waits for the user's word.
 
 | Path | What it is | Who writes it |
 |---|---|---|
@@ -45,6 +52,30 @@ The script supplies the facts and runs git. You do the judging.
   repo where `.claude/` is one, and the active repo where it is not. So a clone is on this machine only. The
   rubric is what travels: on another machine, `plan` lists the same clones to make.
 
+## In the middle of a task
+
+When the work in front of you is of a kind a skill may cover, and `.claude/skills/` holds no skill for it, stop
+before doing it by hand:
+
+1. `catalog` lists what upstream holds. When no skill there covers the work, go on with the task.
+2. When one does, the work itself is the evidence: the active repo is doing this now. Score that skill with one
+   line to `score`, as under [Score](#score). Skills you give no line for keep their rows.
+3. `apply --now` clones it.
+4. Read the clone's `SKILL.md` at `.claude/skills/<name>/SKILL.md` and follow it for the task. The running session
+   also lists the skill from here on; `/reload-skills` finds it when it does not.
+5. Tell the user in one line what was cloned, at which upstream commit, and why.
+
+```bash
+sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" catalog
+sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" score --commit <commit> <<'EOF'
+pdf 8 clone The task at hand fills PDF forms under forms/, and nothing in .claude/skills/ does that
+EOF
+sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" apply --now
+```
+
+A one-off does not make a skill worth cloning. The score still follows [references/rubric.md](references/rubric.md):
+work the repo will meet again scores 6 or more, and a single stray file does not.
+
 ## Find out where the active repo stands
 
 ```bash
@@ -57,7 +88,7 @@ It changes nothing and prints `key=value` lines. `rubric` decides what comes nex
 |---|---|---|
 | `none` | The active repo has no rubric | Score every skill: the steps below. |
 | `behind` | Upstream moved since the rubric was written | Score what the catalog marks `stale` or `new`. Most commits change one or two skills. |
-| `current` | The rubric is at upstream's commit | Run `plan` when `unscored` or `cloned` is not empty, or when the user asks. |
+| `current` | The rubric is at upstream's commit | Score what `unscored` names, then `apply --now`: it does nothing when nothing waits. |
 | `unknown` | Upstream could not be reached | Say so. The rubric and the clones stay as they are. |
 
 `cloned` names the skills cloned here, and `edited` the ones among them that hold work of their own. When `state`
@@ -97,19 +128,17 @@ is not `active-repo`, the directory is not inside a git repo, and there is no ru
 
 ## Clone and pull
 
-1. **Plan.** `sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" plan` changes nothing. It lists what `apply` would do:
-   `clone:<name>` is a `git clone` of a skill whose verdict is `clone`, and `pull:<name>` is a `git fetch` and
-   merge in a clone that upstream has moved past. Then it lists what is left to judgment, and its last line gives
-   the plan's id.
-2. **Show the user the plan and apply on their word**, unless they already asked for this clone or pull. A skill
-   is instructions and often code that later sessions will follow and run, so the user decides what comes in.
-   Quote the plan's lines instead of rewording them.
-3. **Apply.** `sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" apply --plan <id>` makes those changes and no others.
-   It refuses when `<id>` is no longer the plan's id, which means something changed since the plan was read: plan
-   again. An action that fails is reported and the ones after it still run.
-4. **Report** what was cloned or pulled and at which upstream commit. A cloned skill is live in the running
-   session; if it is not listed, `/reload-skills` finds it.
-5. **Go through what was left to judgment or failed**, with the user:
+1. **Apply, straight after scoring.** `sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" apply --now` lists what the
+   plan holds and makes it: `clone:<name>` is a `git clone` of a skill whose verdict is `clone`, and
+   `pull:<name>` is a `git fetch` and merge in a clone that upstream has moved past. An action that fails is
+   reported and the ones after it still run. It does not wait for the user: the verdict in the rubric is the
+   decision, and the rubric's reason is the record of why.
+2. **Report** what was cloned or pulled, at which upstream commit, and the reason from the rubric. A cloned skill
+   is live in the running session; if it is not listed, `/reload-skills` finds it. The user did not see this
+   before it happened, so this line is how they learn of it.
+3. **Look first only when the user asks to.** `plan` changes nothing and lists the same actions with an id, and
+   `apply --plan <id>` makes them only while the plan is still that one.
+4. **Go through what was left to judgment or failed**, with the user:
    - *A folder of that name exists and is not a clone skillex made.* It stays. Upstream's skill can be cloned
      only once the folder is renamed or removed, which is the user's to decide.
    - *A pull conflicted.* The clone is as it was, and `refs/skillex/upstream` holds upstream's version. The
@@ -139,6 +168,9 @@ empty value keeps no copy. `SKILLEX_SOURCE` and `SKILLEX_BRANCH` name another up
 environment alone, which Claude Code fills from the same `env` block.
 
 ## What this cannot do
+
+- Nobody reads a skill before it is cloned and followed. A skill is instructions and often code, and upstream's
+  newest commit is taken as it is. A user who wants to look first says so, and then `plan` comes before `apply`.
 
 - The script reads upstream over the network with git. Each `catalog`, `score`, `plan` and `apply` fetches the
   newest commit to read from, which takes a few seconds unless `SKILLEX_CACHE` is set, and each clone and pull

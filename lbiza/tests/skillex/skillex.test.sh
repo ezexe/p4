@@ -199,7 +199,7 @@ has "$rb" "| gamma | - | unscored |" "rubric"
 st=$(sx status --repo "$P")
 is "$(key "$st" rubric)" current "rubric"
 is "$(key "$st" unscored)" gamma "unscored"
-is "$(hook "$P")" "" "session hook with a current rubric"
+has "$(hook "$P")" "the active repo's rubric says to clone alpha, and .claude/skills/ does not hold that here yet" "session hook with a clone that waits"
 has "$(sx catalog --repo "$P")" "rubric=current (clone 8)" "catalog"
 
 CASE=clone
@@ -243,6 +243,7 @@ is "$(key "$st" edited)" "" "edited"
 has "$(sx plan --repo "$P")" "apply would do nothing" "second plan"
 has "$(sx apply --repo "$P")" "Nothing to do" "second apply"
 has "$(sx catalog --repo "$P")" "cloned=yes" "catalog"
+is "$(hook "$P")" "" "session hook with a current rubric and its clone here"
 has "$(sx signals --repo "$P")" "skills_here=alpha" "signals"
 is "$(key "$(sx status --repo "$K")" active_repo)" "$(nat "$P")" "the active repo seen from inside a clone"
 
@@ -336,8 +337,12 @@ rm -rf "$K"
 is "$(key "$(sx status --repo "$P")" cloned)" "" "cloned"
 pl=$(sx plan --repo "$P")
 has "$pl" "[clone:alpha]" "plan"
-apply_all "$P" >/dev/null
+out=$(sx apply --repo "$P" --now)
+is "$?" 0 "the exit of apply --now"
+has "$out" "1. [clone:alpha] git clone" "apply --now lists the plan"
+has "$out" "done     clone:alpha" "apply --now"
 check test -f "$K/SKILL.md"
+has "$(sx apply --repo "$P" --now)" "Nothing to do" "a second apply --now"
 is "$(grep -c . "$P/.git/info/exclude" | tr -d ' ')" "$(grep -vc '^/.claude/skills/alpha/$' "$P/.git/info/exclude" | awk '{ print $1 + 1 }')" "the exclude line, written once"
 
 CASE=name-taken

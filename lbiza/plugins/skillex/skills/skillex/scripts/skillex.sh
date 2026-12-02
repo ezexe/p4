@@ -822,11 +822,18 @@ cmd_apply() {
     say "Nothing to do: no skill is waiting to be cloned or pulled."
     return 0
   fi
-  if [ -z "$WANT_PLAN" ]; then
-    warn "apply: it needs --plan <id>, the id that plan printed. Nothing was changed."
+  if [ "$WANT_NOW" = 1 ]; then
+    say "plan $PLAN_ID:"
+    awk -F "$TAB" '$1 == "A" { printf "  %d. [%s] %s\n", ++i, $2, $3 }' "$PLAN_FILE"
+    if grep -q "^J$TAB" "$PLAN_FILE"; then
+      say "left to judgment, which apply never touches:"
+      awk -F "$TAB" '$1 == "J" { printf "  - %s\n", $3 }' "$PLAN_FILE"
+    fi
+    say ""
+  elif [ -z "$WANT_PLAN" ]; then
+    warn "apply: it needs --now, or --plan <id> with the id that plan printed. Nothing was changed."
     exit 2
-  fi
-  if [ "$WANT_PLAN" != "$PLAN_ID" ]; then
+  elif [ "$WANT_PLAN" != "$PLAN_ID" ]; then
     warn "apply: the plan is now $PLAN_ID, not $WANT_PLAN, so something changed since it was listed. Run plan again. Nothing was changed."
     exit 2
   fi
@@ -848,8 +855,9 @@ cmd_apply() {
 
 # ------------------------------------------------------------------------------------------------------- the hook
 
-# A session is told when upstream has moved past the active repo's rubric, or when the active repo has no rubric
-# yet. It is told nothing when the rubric is current, when upstream cannot be reached, and where no repo is active.
+# A session is told when upstream has moved past the active repo's rubric, when the rubric says to clone a skill
+# that is not cloned here, and when the active repo has no rubric yet. It is told nothing when the rubric is current
+# and its clones are here, and where no repo is active. When upstream cannot be reached it is not told of a move.
 hook_session() {
   HOOK_INPUT=$(cat 2>/dev/null) || HOOK_INPUT=
   # A compaction starts no new work, so it asks the network nothing.
@@ -871,6 +879,17 @@ hook_session() {
     say "$PLUGIN: the active repo, $(native "$A_ROOT"), has no rubric of the skills in $SOURCE yet. The $SKILL skill scores each of them against the active repo and clones the ones worth having into .claude/skills/."
     return 0
   fi
+  # What the rubric says to clone and this checkout does not hold: a skill scored a moment ago, or on another machine.
+  hs_wait=$(tr -d '\r' < "$A_ROOT/$RUBRIC_REL" | awk -F '|' '
+    NF >= 7 {
+      gsub(/ /, "", $2)
+      gsub(/ /, "", $4)
+      if ($4 == "clone" || $4 == "adopt") print $2
+    }' | while read -r hs_n; do
+    [ -e "$C_DIR/skills/$hs_n" ] || printf '%s\n' "$hs_n"
+  done | join_lines)
+  [ -z "$hs_wait" ] ||
+    say "$PLUGIN: the active repo's rubric says to clone $hs_wait, and .claude/skills/ does not hold that here yet. The $SKILL skill clones it: apply --now."
   hs_head=$(upstream_head)
   [ -n "$hs_head" ] || return 0
   [ "$hs_head" != "$hs_commit" ] || return 0
@@ -882,7 +901,7 @@ hook_session() {
 
 usage() {
   cat <<EOF
-usage: sh skillex.sh <status|signals|catalog|score|plan|apply> [--repo DIR] [--commit HASH] [--plan ID]
+usage: sh skillex.sh <status|signals|catalog|score|plan|apply> [--repo DIR] [--commit HASH] [--now] [--plan ID]
 
   status    where the active repo's rubric stands against upstream, as key=value lines
   signals   what the active repo tracks, for scoring a skill against it
@@ -890,7 +909,8 @@ usage: sh skillex.sh <status|signals|catalog|score|plan|apply> [--repo DIR] [--c
   score     write the rubric from lines of "name score verdict reason" on standard input.
             --commit HASH refuses when upstream is no longer at the commit the catalog named
   plan      the git clones and pulls apply would make, and the id that names them
-  apply     those and no others: it needs --plan ID
+  apply     make them. --now makes what the plan holds as it stands and lists it first.
+            --plan ID makes them only when the plan is still the one plan printed under that id
 
 The active repo is the git repo DIR is in, and DIR is the working directory when it is not given. The mode
 hook-session reads a hook's JSON on standard input. SKILLEX_SOURCE and SKILLEX_BRANCH name another upstream.
@@ -905,6 +925,7 @@ MODE=${1:-}
 START=
 WANT_PLAN=
 WANT_COMMIT=
+WANT_NOW=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo)
@@ -919,6 +940,7 @@ while [ $# -gt 0 ]; do
       WANT_COMMIT=${2:-}
       shift
       ;;
+    --now) WANT_NOW=1 ;;
     *)
       warn "skillex: $1 is not an option it knows."
       usage >&2
