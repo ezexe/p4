@@ -1,6 +1,6 @@
 {
   "name": "skillex",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Keeps the active repo's rubric of the skills in anthropics/skills at the newest commit, and git-clones the ones the repo finds useful into its .claude/skills/.",
   "author": {
     "name": "ezexe"

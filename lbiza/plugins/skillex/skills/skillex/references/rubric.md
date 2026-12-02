@@ -1,53 +1,55 @@
 # The rubric
 
-A row answers one question: would this skill be used in the active repo, which is the git repo being worked in?
-Each row is a score, a verdict and a reason.
-
-## The score: fit, from 0 to 10
-
-Score how much of the skill's purpose meets work the active repo does, on evidence from the repo itself: the
-files it tracks, its dependencies, its documentation, its CI, and what its `CLAUDE.md` and rules say people do in
-it.
-
-| Score | The evidence |
-|---|---|
-| 9-10 | The skill's subject is central to the repo: its main file types, its framework, or a task its documentation names as routine. |
-| 6-8 | The repo does this work regularly, though it is not its centre: it tracks a number of such files, or a workflow in it produces them. |
-| 3-5 | The work comes up now and then, or the fit is by analogy and not by evidence. |
-| 0-2 | Nothing in the repo touches the skill's subject. |
-
-A description that sounds useful in general is not evidence. A skill for spreadsheets scores low in a repo that
-holds none, however capable the skill is.
-
-Size plays no part, and neither does a license file. A skill that would be used is worth cloning whatever it
-holds, and one that would not be used is not.
+An entry answers one question: would this skill be used in the active repo, which is the git repo being worked
+in? It holds a verdict and a transcript. There is no number in it.
 
 ## The verdict: clone or skip
 
-`clone` needs a score of 6 or more and both checks below to pass. Anything else is `skip`.
+`clone` when the active repo does the work the skill is for, on evidence from the repo itself: the files it
+tracks, its dependencies, its documentation, its CI, what its `CLAUDE.md` and rules say people do in it, or the
+task in front of you. Work the repo will meet again is a reason to clone. A single stray file is not, and
+neither is a description that sounds useful in general: a skill for spreadsheets is a `skip` in a repo that holds
+none, however capable the skill is. Size and a license file play no part.
 
-1. **The active repo's `.claude/` does not have it already.** What the repo has is what its `.claude/` holds:
-   the skills in `.claude/skills/`, which `signals` lists, and the plugins that `.claude/settings.json` enables.
-   When one of those covers the same purpose, a clone adds nothing: skip, and name what covers it. A skill that
-   this session happens to list from somewhere else, such as the user's own account or machine, is not something
-   the repo has, and does not count.
-2. **Its name is free in `.claude/skills/`.** When a folder of that name is there and is not a clone skillex
-   made, skip and say so.
+Two things make it `skip` whatever the fit:
 
-One thing to say in the reason and not to skip for: a skill in `.claude/skills/` takes the place of a skill of
-the same name that Claude Code brings itself, so a clone of upstream's `claude-api`, for one, is used in place of
-the built-in one in this repo.
+1. **The active repo's `.claude/` has it already.** What the repo has is what its `.claude/` holds: the skills in
+   `.claude/skills/`, which `signals` lists, and the plugins that `.claude/settings.json` enables. When one of
+   those covers the same purpose, a clone adds nothing. A skill that this session happens to list from somewhere
+   else, such as the user's own account or machine, is not something the repo has, and does not count.
+2. **Its name is taken in `.claude/skills/`** by a folder that is not a clone skillex made.
 
-## The reason
+A skill in `.claude/skills/` takes the place of a skill of the same name that Claude Code brings itself, so a
+clone of upstream's `claude-api`, for one, is used in place of the built-in one in this repo. That is something
+to say in the transcript, and not a reason to skip.
 
-One line that names the evidence, so that a reader can check it: "tracks 40 .pdf fixtures and src/extract/
-parses them", not "useful for documents". For a skip caused by a check, name the check: "covered by the
-document-skills plugin that .claude/settings.json enables". The reason holds no `|`, which the table uses.
+## The transcript
 
-## When to score again
+The transcript is a compressed account of the assessment, written for the agent that assesses next. That agent
+was not here. It reads the transcript to answer one thing: at the level this skill was assessed at, does it need
+assessing again? So write what lets it tell, in a few sentences and in whatever shape fits:
 
-- A skill whose folder changed upstream is marked `stale` by the catalog, and `unscored` in the rubric until it
-  is scored. Read what changed in its description before carrying the old verdict over.
-- A skill that is new upstream is `new`.
-- When the active repo changes what it does, say a first spreadsheet pipeline lands, score the affected skills
-  again by giving `score` a line for each. Nothing detects this: it is noticed in the work.
+- what the repo was doing, or was asked to do, that bore on the skill;
+- what was read of the skill, and what was not: the description alone, or its body and scripts too;
+- what was seen in the repo, named so that it can be looked at again: paths, counts, a setting;
+- what was taken on trust and not checked;
+- what would change the verdict: the first file of a kind, a dependency arriving, a plugin being switched off,
+  a clone turning out not to run.
+
+Leave out what the next agent can read for itself in a second, such as the skill's description, and anything
+that only narrates the turn. A skip for a skill the repo has nothing to do with is one line. A clone, or a close
+call, earns more.
+
+Compressed does not mean cryptic: write whole sentences, and name things by their paths.
+
+## When to assess again
+
+- **Upstream changed the skill.** The catalog marks it `stale`, and the rubric marks it `unassessed` and keeps
+  its transcript under a line that says so. Read the transcript, read what changed, and assess from there.
+- **The skill is new upstream.** It is `new` in the catalog and `unassessed` in the rubric.
+- **The transcript says so.** When what it names as changing the verdict has come about, or what it took on
+  trust has turned out false, assess again though upstream did not move. Nothing detects this but a reader: it
+  is noticed in the work, which is why the catalog prints each transcript beside its skill.
+- **The level was low.** A transcript that says only the description was read is a thinner assessment than one
+  that read the skill's body. When the work at hand turns on that skill, assess it again at the level the work
+  needs.
