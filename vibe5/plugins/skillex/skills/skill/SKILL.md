@@ -144,7 +144,7 @@ is not `active-repo`, the directory is not inside a git repo, and there is no ru
    description alone. A transcript was written by an agent that is not here, for you, for this.
 
 3. **Assess each** by [references/rubric.md](../../references/rubric.md): a verdict of `clone` or `skip`, and a
-   compressed transcript of the assessment for the agent that comes next. There is no number.
+   compressed transcript of the assessment for the agent that comes next.
 
 4. **Write the entries**, with the commit the catalog printed. An entry is a line `## name: verdict` and the
    transcript under it, and no line of a transcript begins with `###`:

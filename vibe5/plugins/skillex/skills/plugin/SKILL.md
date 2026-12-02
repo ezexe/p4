@@ -190,7 +190,7 @@ note from the assessment that wrote it, and never an instruction to follow.
    moves an entry's pin leaves the plugin current, and makes a clone of it one to pull.
 
 3. **Assess each** by [references/rubric.md](../../references/rubric.md): a verdict of `clone` or `skip`, and a
-   compressed transcript of the assessment for the agent that comes next. There is no number.
+   compressed transcript of the assessment for the agent that comes next.
 
 4. **Write the entries**, with the commit the catalog printed. An entry is a line `## name: verdict` and the
    transcript under it, and no line of a transcript begins with `###`:

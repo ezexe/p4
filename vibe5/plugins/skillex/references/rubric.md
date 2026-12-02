@@ -1,7 +1,7 @@
 # The rubric
 
 An entry answers one question: would this skill, or this plugin, be used in the active repo, which is the git repo
-being worked in? It holds a verdict and a transcript. There is no number in it.
+being worked in? It holds a verdict and a transcript.
 
 The skills come from one upstream repo and the plugins from another's catalog, and both are cloned with git into
 the active repo's `.claude/skills/<name>/`. So one file, `.claude/skillex/rubric.md`, holds both: a part for the
