@@ -344,18 +344,22 @@ description() {
 
 # rubric_load: the skills' part of the active repo's rubric. It sets R_COMMIT, the commit the part was written at,
 # writes one line for each skill to $TMPD/rubric: name, verdict, tree, and when it was assessed (or - where the part
-# does not say), and writes each skill's transcript to $TMPD/tr/<name>. A rubric from before the parts, which held the
-# skills alone, is read as the skills' part, and a table of scores from before 0.4.0 is read too: a row's reason is
-# its transcript, its score is let go, and its verdicts adopt and unscored are read as clone and unassessed.
+# does not say), and writes each skill's transcript to $TMPD/tr/<name>.
 #
 # R_KEPT is who keeps the file, as kept_by says it: a rubric the active repo tracks came with the repo, and its
-# verdicts are whoever committed it's.
+# verdicts are whoever committed it's. R_FAULT is what makes the file no rubric this script recognises, as
+# rubric_fault says it, and then nothing of the file is read: R_COMMIT is empty, and so are the entries.
 rubric_load() {
   rubric_split
   R_KEPT=$(kept_by "$RUBRIC_REL")
   R_COMMIT=$(part_commit "$TMPD/part-skills")
   part_load skills "$TMPD/part-skills"
+  rubric_fault
+  [ -z "$R_FAULT" ] || R_COMMIT=
 }
+
+# fault_said: what a command says of a rubric's file that rubric_load found a fault in.
+fault_said() { say "$RUBRIC_REL is no rubric that skillex recognises: $R_FAULT. $RUBRIC_STAYS."; }
 
 # rubric_field NAME N: field N of NAME's line in $TMPD/rubric. Nothing when the rubric has no such skill.
 rubric_field() { awk -F "$TAB" -v n="$1" -v f="$2" '$1 == n { print $f; exit }' "$TMPD/rubric"; }
@@ -399,8 +403,7 @@ commit_claude() {
 # skill's folder, and $MIRROR follows those commits: one for each upstream commit that changed the folder.
 
 # is_clone NAME: .claude/skills/NAME is a repo of its own that this script cloned. The plugin skill's script marks a
-# plugin's clone with skillex.entry, and marked it with plugio.entry when it was the plugio plugin's, so a clone that
-# holds either is a plugin's and not a skill's.
+# plugin's clone with skillex.entry, so a clone that holds it is a plugin's and not a skill's.
 is_clone() {
   # A folder that is reached through a symbolic link is no clone of this script's, wherever the link leads.
   ! link_in "$A_ROOT" ".claude/skills/$1" || return 1
@@ -414,8 +417,7 @@ is_clone() {
 is_plugin_clone() {
   [ -e "$C_DIR/skills/$1/.git" ] || return 1
   is_top "$C_DIR/skills/$1" || return 1
-  [ "$(git -C "$C_DIR/skills/$1" config --get skillex.entry 2>/dev/null)" = "$1" ] ||
-    [ "$(git -C "$C_DIR/skills/$1" config --get plugio.entry 2>/dev/null)" = "$1" ]
+  [ "$(git -C "$C_DIR/skills/$1" config --get skillex.entry 2>/dev/null)" = "$1" ]
 }
 
 # clones: the name of each skill's clone, one to a line.
@@ -607,7 +609,10 @@ cmd_status() {
   say "upstream=${cs_head:-unreachable}"
   rubric_load
   say "rubric_commit=${R_COMMIT:-none}"
-  if [ -z "$R_COMMIT" ]; then
+  if [ -n "$R_FAULT" ]; then
+    say "rubric=unrecognised"
+    say "rubric_fault=$R_FAULT"
+  elif [ -z "$R_COMMIT" ]; then
     say "rubric=none"
   elif [ -z "$cs_head" ]; then
     say "rubric=unknown"
@@ -668,6 +673,7 @@ cmd_catalog() {
   say "commit=$U_COMMIT"
   say "rubric_commit=${R_COMMIT:-none}"
   say "rubric_file=$(kept_by_text "$R_KEPT")"
+  [ -z "$R_FAULT" ] || say "rubric_fault=$R_FAULT"
   say "skills=$(grep -c . "$TMPD/up")"
   while IFS="$TAB" read -r cc_n cc_tree cc_files cc_code <&3; do
     cc_verdict=$(rubric_field "$cc_n" 2)
@@ -736,6 +742,11 @@ cmd_assess() {
     exit 2
   fi
   rubric_load
+  # A file that is no rubric this script recognises is not written over: what it holds may be someone's work.
+  if [ -n "$R_FAULT" ]; then
+    warn "assess: $(fault_said) Nothing was changed."
+    exit 2
+  fi
   : > "$TMPD/new"
   as_now="$(date -u +%Y-%m-%d) at $(short "$U_COMMIT")"
   while IFS="$TAB" read -r as_n as_tree as_files as_code <&3; do
@@ -839,6 +850,10 @@ build_plan() {
 ready() {
   fetch_upstream || no_upstream
   rubric_load
+  if [ -n "$R_FAULT" ]; then
+    NOT_READY=$(fault_said)
+    return 1
+  fi
   if [ -z "$R_COMMIT" ]; then
     NOT_READY="The active repo's rubric has no part for the skills yet. Run catalog and signals, assess each skill, then plan again."
     return 1
@@ -962,6 +977,10 @@ hook_session() {
   [ "$A_STATE" = active-repo ] || return 0
   make_tmp || return 0
   rubric_load
+  if [ -n "$R_FAULT" ]; then
+    say "$PLUGIN: in the active repo, $(native "$A_ROOT"), $(fault_said) Until then the $SKILL skill reads nothing of it."
+    return 0
+  fi
   if [ -z "$R_COMMIT" ]; then
     say "$PLUGIN: the active repo, $(native "$A_ROOT"), has not assessed the skills in $SOURCE yet: its rubric, $RUBRIC_REL, has no part for them. The $SKILL skill assesses each of them against the active repo and clones the ones worth having into .claude/skills/."
     return 0

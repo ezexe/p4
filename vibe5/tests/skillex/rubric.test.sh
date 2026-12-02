@@ -198,56 +198,31 @@ has "$(part "$F" Plugins)" "### beta
 
 - Verdict: clone" "the plugins' part after the skills' was written again"
 
-CASE=legacy
-# A rubric that skillex 0.4.0 wrote holds the skills alone, under "## name". The plugin skill writes first here: the
-# skills' entries are kept, under "### name", and the skill skill reads them as before.
-L="$WORK/legacy"
+# A file that is not laid out in parts is no rubric to either script: both say what they found, and neither writes
+# its part into it.
+CASE=no-parts
+L="$WORK/no-parts"
 newrepo "$L"
 mkdir -p "$L/.claude/skillex"
-cat > "$L/.claude/skillex/rubric.md" <<EOF
-# Skill rubric
-
-Each skill of the upstream repo, assessed against the active repo.
-
-- Source: $SUP
-- Branch: main
-- Commit: $(git -C "$SUP" rev-parse HEAD)
-- Written: 2026-12-02
-
-## alpha
-
-- Verdict: clone
-- Tree: $(git -C "$SUP" rev-parse HEAD:skills/alpha)
-- Assessed: 2026-12-02 at 1234567
-
-Wanted, as 0.4.0 wrote it.
-
-## shared
-
-- Verdict: skip
-- Tree: $(git -C "$SUP" rev-parse HEAD:skills/shared)
-- Assessed: 2026-12-02 at 1234567
-
-Not wanted.
-EOF
-before=$(sk catalog --repo "$L")
-is "$(key "$(sk status --repo "$L")" rubric)" current "the skills' part, read from 0.4.0's rubric"
-printf '## beta: skip\nNot wanted.\n' | pl assess --repo "$L" >/dev/null
 LF=$(RUBRIC_OF "$L")
-is "$(grep '^## ' "$LF" | tr '\n' ' ')" "## Skills ## Plugins " "0.4.0's rubric, written in parts"
-is "$(grep -c '^## alpha$' "$LF" | tr -d ' ')" 0 "0.4.0's headings"
-has "$(part "$LF" Skills)" "### alpha
-
-- Verdict: clone
-- Tree: $(git -C "$SUP" rev-parse HEAD:skills/alpha)
-- Assessed: 2026-12-02 at 1234567
-
-Wanted, as 0.4.0 wrote it." "the skills' entries, kept"
-is "$(sk catalog --repo "$L")" "$before" "the skill skill's catalog, the same after the plugin skill wrote the file"
-is "$(key "$(sk status --repo "$L")" rubric)" current "the skills' part, read as before"
+printf '# Rubric\n\n## Notes\n\nSome notes.\n' > "$LF"
+was=$(cat "$LF")
+FOUND="line 3 is the heading \"## Notes\", and a rubric has no part but ## Skills and ## Plugins"
+is "$(key "$(sk status --repo "$L")" rubric)" unrecognised "the skills' script, of a file with no parts"
+is "$(key "$(pl status --repo "$L")" rubric)" unrecognised "the plugins' script, of a file with no parts"
+is "$(key "$(sk status --repo "$L")" rubric_fault)" "$FOUND" "what the skills' script found"
+is "$(key "$(pl status --repo "$L")" rubric_fault)" "$FOUND" "what the plugins' script found"
+out=$(printf '## beta: skip\nNot wanted.\n' | pl assess --repo "$L" 2>&1)
+is "$?" 2 "the exit of the plugins' assess, for a file with no parts"
+has "$out" ".claude/skillex/rubric.md is no rubric that skillex recognises: $FOUND." "the plugins' assess, for a file with no parts"
+out=$(printf '## alpha: clone\nWanted.\n' | sk assess --repo "$L" 2>&1)
+is "$?" 2 "the exit of the skills' assess, for a file with no parts"
+has "$(hook "$L" "$SKILLS_SH")" "is no rubric that skillex recognises: $FOUND." "the skills' hook, for a file with no parts"
+has "$(hook "$L" "$PLUGINS_SH")" "is no rubric that skillex recognises: $FOUND." "the plugins' hook, for a file with no parts"
+is "$(cat "$LF")" "$was" "the file with no parts, after both scripts refused"
 
 CASE=one-file-only
-# A file that holds a part the scripts do not know of, or none, is read as what it holds.
+# A file that holds one part alone is read as what it holds.
 O="$WORK/only"
 newrepo "$O"
 mkdir -p "$O/.claude/skillex"

@@ -167,9 +167,9 @@ is "$(hook "$P" compact)" "" "session hook after a compaction"
 check test ! -e "$P/.claude"
 
 CASE=assess-refusals
-out=$(printf '## alpha: adopt\nA transcript.\n' | sx assess --repo "$P" 2>&1)
+out=$(printf '## alpha: maybe\nA transcript.\n' | sx assess --repo "$P" 2>&1)
 is "$?" 2 "exit for a verdict that is neither"
-has "$out" "the verdict is clone or skip, not adopt" "refusal"
+has "$out" "the verdict is clone or skip, not maybe" "refusal"
 out=$(printf '## alpha\nA transcript.\n' | sx assess --repo "$P" 2>&1)
 is "$?" 2 "exit for an entry with no verdict"
 out=$(printf '## delta: clone\nA transcript.\n' | sx assess --repo "$P" 2>&1)
@@ -178,7 +178,7 @@ has "$out" "upstream has no skill named delta" "refusal"
 out=$(printf '## alpha: clone\n\n## beta: skip\nA transcript.\n' | sx assess --repo "$P" 2>&1)
 is "$?" 2 "exit for an entry with no transcript"
 has "$out" "the entry for alpha has no transcript under it" "refusal"
-out=$(printf 'alpha 8 clone a line of the old kind\n' | sx assess --repo "$P" 2>&1)
+out=$(printf 'alpha clone a line that is no entry\n' | sx assess --repo "$P" 2>&1)
 is "$?" 2 "exit for text before any entry"
 out=$(printf '## alpha: clone\nOne.\n## alpha: skip\nTwo.\n' | sx assess --repo "$P" 2>&1)
 is "$?" 2 "exit for a skill with two entries"
@@ -231,7 +231,6 @@ has "$rb" "### gamma
 
 It is new upstream and has not been assessed." "rubric"
 hasnt "$rb" "| alpha |" "rubric"
-hasnt "$rb" "Score" "rubric"
 st=$(sx status --repo "$P")
 is "$(key "$st" rubric)" current "rubric"
 is "$(key "$st" unassessed)" gamma "unassessed"
@@ -435,93 +434,62 @@ pl=$(sx plan --repo "$P")
 has "$pl" "gamma is cloned and is no longer upstream" "plan"
 check test -f "$P/.claude/skills/gamma/SKILL.md"
 
-CASE=rubric-of-scores
-rm -rf "$K"
-cat > "$P/.claude/skillex/rubric.md" <<EOF
-# Skill rubric
-
-- Source: $UP
-- Branch: main
-- Commit: $(git -C "$UP" rev-parse HEAD)
-- Written: 2026-12-02
-
-| Skill | Score | Verdict | Tree | Reason |
-|---|---|---|---|---|
-| alpha | 9 | adopt | $(git -C "$UP" rev-parse HEAD:skills/alpha) | Wanted, as 0.1.0 wrote it |
-| beta | 1 | skip | $(git -C "$UP" rev-parse HEAD:skills/beta) | Not wanted |
-| delta | - | unscored | $(git -C "$UP" rev-parse HEAD:skills/delta) | it is new upstream and not scored yet |
-EOF
-is "$(key "$(sx status --repo "$P")" unassessed)" delta "unassessed, read from a rubric of scores"
-has "$(hook "$P")" "says to clone the skill alpha" "session hook, from a rubric of scores"
-has "$(sx plan --repo "$P")" "[clone:alpha]" "plan from a rubric of scores that says adopt"
-has "$(sx catalog --repo "$P")" "  | Wanted, as 0.1.0 wrote it" "a reason read as a transcript"
-sx assess --repo "$P" < /dev/null >/dev/null
-rb=$(cat "$P/.claude/skillex/rubric.md")
-has "$rb" "### alpha
-
-- Verdict: clone
-- Tree: $(git -C "$UP" rev-parse HEAD:skills/alpha)
-
-Wanted, as 0.1.0 wrote it" "a rubric of scores, written again"
-hasnt "$rb" "| 9 |" "a rubric of scores, written again"
-has "$(sx plan --repo "$P")" "[clone:alpha]" "plan after the rubric was written again"
-
-# skillex 0.4.0 wrote a rubric of the skills alone, with each skill's entry under "## name" and no parts.
-CASE=rubric-of-0.4.0
-cat > "$P/.claude/skillex/rubric.md" <<EOF
-# Skill rubric
-
-Each skill of the upstream repo, assessed against the active repo.
-
-- Source: $UP
-- Branch: main
-- Commit: $(git -C "$UP" rev-parse HEAD)
-- Written: 2026-12-02
-
-## alpha
-
-- Verdict: clone
-- Tree: $(git -C "$UP" rev-parse HEAD:skills/alpha)
-- Assessed: 2026-12-02 at 1234567
-
-Wanted, as 0.4.0 wrote it.
-
-## beta
-
-- Verdict: skip
-- Tree: $(git -C "$UP" rev-parse HEAD:skills/beta)
-- Assessed: 2026-12-02 at 1234567
-
-Not wanted.
-
-## delta
-
-- Verdict: unassessed
-- Tree: $(git -C "$UP" rev-parse HEAD:skills/delta)
-
-It is new upstream and has not been assessed.
-EOF
-st=$(sx status --repo "$P")
-is "$(key "$st" rubric)" current "rubric, read from 0.4.0's"
-is "$(key "$st" unassessed)" delta "unassessed, read from 0.4.0's rubric"
-has "$(sx catalog --repo "$P")" "  transcript, the text of the rubric file and not of the skill, assessed 2026-12-02 at 1234567:
-  | Wanted, as 0.4.0 wrote it." "a transcript read from 0.4.0's rubric"
-sx assess --repo "$P" < /dev/null >/dev/null
-rb=$(cat "$P/.claude/skillex/rubric.md")
-is "$(head -n 1 "$P/.claude/skillex/rubric.md")" "# Rubric" "0.4.0's rubric, written again"
-hasnt "$rb" "Skill rubric" "0.4.0's rubric, written again"
-is "$(grep -c '^## alpha$' "$P/.claude/skillex/rubric.md")" 0 "0.4.0's headings, written again"
-has "$rb" "## Skills
-
-- Source: $UP" "0.4.0's rubric, written again"
-has "$rb" "### alpha
-
-- Verdict: clone
-- Tree: $(git -C "$UP" rev-parse HEAD:skills/alpha)
-- Assessed: 2026-12-02 at 1234567
-
-Wanted, as 0.4.0 wrote it." "0.4.0's rubric, written again"
-is "$(grep -c 'Each skill of the upstream repo' "$P/.claude/skillex/rubric.md")" 0 "0.4.0's paragraph, let go"
+# A file at the rubric's place that is not laid out as a rubric is none this script recognises. Nothing of it is read,
+# every command says what was found, and assess does not write over it.
+CASE=unrecognised-rubric
+X="$WORK/unrecognised"
+XF="$X/.claude/skillex/rubric.md"
+newrepo "$X"
+mkdir -p "$X/.claude/skillex"
+STAYS="The file stays as it is: move it away or remove it, and assess writes a rubric."
+# unrecognised FAULT NOTE: the file in $XF is no rubric, each command says FAULT of it, and it stays as it is.
+unrecognised() {
+  un_was=$(cat "$XF")
+  un_said=".claude/skillex/rubric.md is no rubric that skillex recognises: $1. $STAYS"
+  un_out=$(sx status --repo "$X")
+  is "$(key "$un_out" rubric)" unrecognised "rubric, $2"
+  is "$(key "$un_out" rubric_fault)" "$1" "rubric_fault, $2"
+  is "$(key "$un_out" rubric_commit)" none "rubric_commit, $2"
+  is "$(key "$un_out" unassessed)" "" "unassessed, $2"
+  un_out=$(sx catalog --repo "$X")
+  is "$(key "$un_out" rubric_fault)" "$1" "catalog's rubric_fault, $2"
+  hasnt "$un_out" "transcript" "catalog, $2"
+  hasnt "$un_out" "rubric=current" "catalog, $2"
+  has "$(sx plan --repo "$X")" "There is no plan: $un_said" "plan, $2"
+  un_out=$(sx apply --repo "$X" --now 2>&1)
+  is "$?" 2 "apply's exit, $2"
+  has "$un_out" "apply: $un_said Nothing was changed." "apply, $2"
+  un_out=$(printf '## alpha: clone\nWanted.\n' | sx assess --repo "$X" 2>&1)
+  is "$?" 2 "assess's exit, $2"
+  has "$un_out" "assess: $un_said Nothing was changed." "assess, $2"
+  un_out=$(hook "$X")
+  has "$un_out" "skillex: in the active repo, $(nat "$X"), $un_said Until then the /skillex:skill skill reads nothing of it." "session hook, $2"
+  hasnt "$un_out" "says to clone" "session hook, $2"
+  is "$(cat "$XF")" "$un_was" "the file, $2"
+}
+# A file whose heading is neither part's.
+printf '# Rubric\n\n## Notes\n\nSome notes.\n' > "$XF"
+unrecognised "line 3 is the heading \"## Notes\", and a rubric has no part but ## Skills and ## Plugins" "for a file with a heading that is neither part's"
+# A file of text with no heading at all.
+printf 'Some notes.\n' > "$XF"
+unrecognised "it has no ## Skills or ## Plugins part" "for a file with no part"
+# A part that holds text where the lines "- Key: value" stand.
+printf '# Rubric\n\n## Skills\n\n- Source: x\n- Branch: main\n- Commit: %s\n\nSome notes.\n' "$(git -C "$UP" rev-parse HEAD)" > "$XF"
+unrecognised "its part for the skills has the line \"Some notes.\" before its first entry, where only lines \"- Key: value\" stand" "for a part that holds text before its entries"
+# An entry whose verdict is none the script writes.
+printf '# Rubric\n\n## Skills\n\n- Source: x\n- Branch: main\n- Commit: %s\n\n### alpha\n\n- Verdict: maybe\n\nWanted.\n' "$(git -C "$UP" rev-parse HEAD)" > "$XF"
+unrecognised "the entry for alpha in its part for the skills has the verdict \"maybe\", which is not clone, skip or unassessed" "for an entry with a verdict of another word"
+# An entry that stands twice.
+printf '# Rubric\n\n## Skills\n\n- Commit: %s\n\n### alpha\n\n- Verdict: clone\n\nWanted.\n\n### alpha\n\n- Verdict: skip\n\nNot wanted.\n' "$(git -C "$UP" rev-parse HEAD)" > "$XF"
+unrecognised "its part for the skills has the heading \"### alpha\", which stands twice" "for an entry that stands twice"
+# The other part is the other script's, and this one reads its own beside it.
+printf '# Rubric\n\n## Plugins\n\n- Commit: %s\n\n### alpha\n\n- Verdict: maybe\n\nWanted.\n' "$(git -C "$UP" rev-parse HEAD)" > "$XF"
+is "$(key "$(sx status --repo "$X")" rubric)" none "rubric, where the other part alone holds a verdict of another word"
+# An empty file is no rubric yet, and assess writes one.
+: > "$XF"
+is "$(key "$(sx status --repo "$X")" rubric)" none "rubric, for an empty file"
+printf '## alpha: clone\nWanted.\n' | sx assess --repo "$X" >/dev/null
+is "$(key "$(sx status --repo "$X")" rubric)" current "rubric, written where an empty file was"
 
 CASE=own-repo
 Q="$WORK/own"
@@ -685,7 +653,7 @@ commit "$E" "a kept copy under .claude/, marked"
 refused "$E" "the active repo tracks files in it, so it came with the repo and was not made on this machine" "for a tracked folder under .claude/"
 git -C "$E" rm -rq --cached .claude/c.git
 echo "/.claude/c.git/" >> "$E/.git/info/exclude"
-commit "$E" "the kept copy, no longer tracked"
+commit "$E" "the kept copy, tracked by no repo"
 refused "$E" "its config sets protocol.ext.allow, which git clone does not write to a kept copy" "for a config that names a command"
 rm "$E/.claude/c.git/skillex-kept"
 refused "$E" "it lacks the file skillex-kept that skillex writes into a copy it makes" "for a folder with no mark"
