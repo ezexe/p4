@@ -1,29 +1,33 @@
 #!/bin/sh
 # The claude-directory skill's one script, for sh and git alone.
 #
-# A project is the root of a git repository. Its project-scope Claude Code files live in a .claude/ directory that
-# is a git repository of its own, apart from the project's. This script names the state a directory is in (status),
-# lists every change that would bring it to that state (plan), makes those changes and no others (apply), and
-# answers the plugin's hooks (hook-session, hook-subagent, hook-pretooluse).
+# The active repo is the main git repository being worked on in the active directory. Where Claude Code says
+# "project", this script reads the active repo. Its Claude Code files live in a .claude/ directory that is a git
+# repository of its own, apart from the active repo's. This script names the state a directory is in (status), lists
+# every change that would bring it to that state (plan), makes those changes and no others (apply), and answers the
+# plugin's hooks (hook-session, hook-subagent, hook-pretooluse).
 #
 # status, plan and the hook modes change nothing and exit 0. apply exits 0 when every action ran, 1 when one
 # failed, and 2 when it refused to start.
+#
+# The word project is kept only where it is Claude Code's own: CLAUDE_PROJECT_DIR, --scope project, memory: project
+# and ~/.claude/projects/.
 
 set -u
 
 PLUGIN="temportal"
 SKILL="/$PLUGIN:claude-directory"
-# Where a project keeps what ~/.claude would otherwise hold for it: Claude Code's own auto memory and its plan
+# Where the active repo keeps what ~/.claude would otherwise hold for it: Claude Code's own auto memory and its plan
 # files, each sent there by a setting.
 MEMORY_REL=".claude/memory"
 PLANS_REL=".claude/plans"
 RULE_REL=".claude/rules/claude-directory.md"
 BASE_DIRS="skills agents workflows output-styles commands agent-memory"
 # Paths under .claude/ that hold running state or a built environment, which no repository versions. The first nine
-# were read from one project's .git/info/exclude, under a line that says claude-code-runtime. No documentation lists
-# them, so the list may be short of some.
+# were read from one repository's .git/info/exclude, under a line that says claude-code-runtime. No documentation
+# lists them, so the list may be short of some.
 RUNTIME_PATHS="worktrees/ scheduled_tasks.lock scheduled_tasks.json routines/.state/ checkpoints/ mailbox/ agent-registry.json first-run assistant-daemon-state.json .venv/ __pycache__/"
-MSG_FIRST="The project's .claude directory is its own repository"
+MSG_FIRST="The active repo's .claude directory is its own repository"
 MSG_MORE="The quickstart brings .claude up to date"
 TAB=$(printf '\t')
 NL='
@@ -131,60 +135,78 @@ json_get() {
 
 # ------------------------------------------------------------------------------------------- what a directory is
 
-# resolve START: which project START belongs to. It sets P_STATE to project, or to the reason there is none, and
-# for a project P_MAIN (its root: the main checkout), P_ROOT (the checkout START is in) and P_WORKTREE.
+# worktree_main TOP: W_MAIN is the root of the main checkout when TOP is the root of a linked worktree, and empty
+# when TOP is a main checkout. A linked worktree keeps its repository data in the main checkout. In a main checkout
+# git names the same directory twice, and no more needs asking.
+worktree_main() {
+  W_MAIN=
+  wm_dirs=$(git -C "$1" rev-parse --git-common-dir --git-dir 2>/dev/null) || return 0
+  wm_common=${wm_dirs%%"$NL"*}
+  wm_gitdir=${wm_dirs#*"$NL"}
+  [ "$wm_common" != "$wm_gitdir" ] || return 0
+  is_abs "$wm_common" || wm_common="$1/$wm_common"
+  is_abs "$wm_gitdir" || wm_gitdir="$1/$wm_gitdir"
+  wm_common=${wm_common%/}
+  [ "$(canon "$wm_common")" != "$(canon "$wm_gitdir")" ] || return 0
+  case "$wm_common" in
+    */.git) W_MAIN=$(git -C "${wm_common%/.git}" rev-parse --show-toplevel 2>/dev/null) || W_MAIN= ;;
+  esac
+  return 0
+}
+
+# resolve START: the active repo, which is the main git repository being worked on in START. It sets A_STATE to
+# active-repo, or to the reason there is none, and for an active repo A_ROOT (its root: the main checkout), A_HERE
+# (the checkout START is in) and A_WORKTREE.
 resolve() {
-  P_STATE=not-a-repository
-  P_REASON=
-  P_ROOT=
-  P_MAIN=
-  P_WORKTREE=no
+  A_STATE=not-a-repository
+  A_REASON=
+  A_HERE=
+  A_ROOT=
+  A_WORKTREE=no
   if ! command -v git >/dev/null 2>&1; then
-    P_REASON="git is not installed"
+    A_REASON="git is not installed"
     return 0
   fi
   if [ ! -d "$1" ]; then
-    P_REASON="$1 is not a directory"
+    A_REASON="$1 is not a directory"
     return 0
   fi
   r_top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || r_top=
   if [ -z "$r_top" ]; then
-    P_REASON="no git repository holds $(native "$1")"
+    A_REASON="no git repository holds $(native "$1")"
     return 0
   fi
-  # A start inside .claude/ is inside that directory's own repository. The project is the repository around it.
+  # A start under .claude/ may be inside a repository that .claude/ holds: .claude's own, or a clone under
+  # .claude/skills/. Neither is the main repository being worked on, which is the one around .claude/. A linked
+  # worktree under .claude/worktrees/ is a checkout of the active repo itself, and the step after this reads it.
   r_turn=0
-  while [ "${r_top##*/}" = ".claude" ] && [ -n "${r_top%/*}" ] && [ "$r_turn" -lt 4 ]; do
-    r_up=$(git -C "${r_top%/*}" rev-parse --show-toplevel 2>/dev/null) || r_up=
+  while [ "$r_turn" -lt 4 ]; do
+    case "$r_top" in
+      */.claude) r_out=${r_top%/.claude} ;;
+      */.claude/*)
+        worktree_main "$r_top"
+        [ -z "$W_MAIN" ] || break
+        r_out=${r_top%%/.claude/*}
+        ;;
+      *) break ;;
+    esac
+    [ -n "$r_out" ] || break
+    r_up=$(git -C "$r_out" rev-parse --show-toplevel 2>/dev/null) || r_up=
     [ -n "$r_up" ] || break
     r_top=$r_up
     r_turn=$((r_turn + 1))
   done
-  P_ROOT=$r_top
-  P_MAIN=$r_top
-  # A linked worktree keeps its repository data in the main checkout, and the project is that checkout. In a main
-  # checkout git names the same directory twice, and no more needs asking.
-  r_dirs=$(git -C "$r_top" rev-parse --git-common-dir --git-dir 2>/dev/null) || r_dirs=
-  r_common=${r_dirs%%"$NL"*}
-  r_gitdir=${r_dirs#*"$NL"}
-  if [ -n "$r_dirs" ] && [ "$r_common" != "$r_gitdir" ]; then
-    is_abs "$r_common" || r_common="$r_top/$r_common"
-    is_abs "$r_gitdir" || r_gitdir="$r_top/$r_gitdir"
-    r_common=${r_common%/}
-    r_main=
-    if [ "$(canon "$r_common")" != "$(canon "$r_gitdir")" ]; then
-      case "$r_common" in
-        */.git) r_main=$(git -C "${r_common%/.git}" rev-parse --show-toplevel 2>/dev/null) || r_main= ;;
-      esac
-    fi
-    if [ -n "$r_main" ]; then
-      P_MAIN=$r_main
-      P_WORKTREE=yes
-    fi
+  A_HERE=$r_top
+  A_ROOT=$r_top
+  # In a worktree, the active repo's root is the main checkout.
+  worktree_main "$r_top"
+  if [ -n "$W_MAIN" ]; then
+    A_ROOT=$W_MAIN
+    A_WORKTREE=yes
   fi
-  # The home directory and Claude Code's own directory are not projects, whatever repository they hold. The three
-  # paths are folded in one step, each behind a mark so that an empty one keeps its line.
-  r_cmain=$(canon "$P_MAIN")
+  # The home directory and Claude Code's own directory are not active repos, whatever repository they hold. The
+  # three paths are folded in one step, each behind a mark so that an empty one keeps its line.
+  r_cmain=$(canon "$A_ROOT")
   r_home=$(canon "${HOME:-/nonexistent}")
   r_glob=$(canon "${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}")
   r_shown=$r_glob
@@ -199,40 +221,42 @@ resolve() {
     r_glob=${r_glob#x}
   fi
   if [ -n "$r_home" ] && [ "$r_cmain" = "$r_home" ]; then
-    P_STATE=home-directory
-    P_REASON="the repository's root is the home directory"
+    A_STATE=home-directory
+    A_REASON="the repository's root is the home directory"
     return 0
   fi
   if [ -n "$r_glob" ]; then
     case "$r_cmain/" in
       "${r_glob%/}"/*)
-        P_STATE=global-config-dir
-        P_REASON="the repository lies in Claude Code's own directory, $(native "$r_shown")"
+        A_STATE=global-config-dir
+        A_REASON="the repository lies in Claude Code's own directory, $(native "$r_shown")"
         return 0
         ;;
     esac
   fi
-  if [ "${P_MAIN##*/}" = ".claude" ]; then
-    P_REASON="this .claude repository has no repository around it"
-    return 0
-  fi
-  P_STATE=project
+  case "$A_ROOT" in
+    */.claude | */.claude/*)
+      A_REASON="this repository under .claude has no repository around it"
+      return 0
+      ;;
+  esac
+  A_STATE=active-repo
 }
 
-# inspect: what the project's .claude is, for the project resolve found.
+# inspect: what the active repo's .claude is, for the active repo resolve found.
 inspect() {
-  C_DIR="$P_MAIN/.claude"
+  C_DIR="$A_ROOT/.claude"
   C_KIND=missing
   C_COMMITS=0
   C_TRACKED=0
   C_GITLINK=no
   C_HISTORY=0
-  i_ls=$(git -C "$P_MAIN" ls-files -s -- .claude 2>/dev/null) || i_ls=
+  i_ls=$(git -C "$A_ROOT" ls-files -s -- .claude 2>/dev/null) || i_ls=
   if [ -n "$i_ls" ]; then
     case "$i_ls" in 160000*) C_GITLINK=yes ;; esac
     C_TRACKED=$(printf '%s\n' "$i_ls" | grep -vc '^160000 ')
     if [ "$C_TRACKED" -gt 0 ]; then
-      C_HISTORY=$(git -C "$P_MAIN" rev-list --count HEAD -- .claude 2>/dev/null) || C_HISTORY=0
+      C_HISTORY=$(git -C "$A_ROOT" rev-list --count HEAD -- .claude 2>/dev/null) || C_HISTORY=0
     fi
   fi
   if [ -L "$C_DIR" ]; then
@@ -252,25 +276,25 @@ inspect() {
       fi
     fi
   fi
-  if [ "$C_GITLINK" = yes ] && [ -f "$P_MAIN/.gitmodules" ] &&
-    git config -f "$P_MAIN/.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null |
+  if [ "$C_GITLINK" = yes ] && [ -f "$A_ROOT/.gitmodules" ] &&
+    git config -f "$A_ROOT/.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null |
     grep -q '[[:space:]]\.claude$'; then
     C_KIND=submodule
   fi
 }
 
-# survey START: the state of START's project, as STATE and REASON.
+# survey START: the state of START's active repo, as STATE and REASON.
 survey() {
   resolve "$1"
-  STATE=$P_STATE
-  REASON=$P_REASON
-  [ "$P_STATE" = project ] || return 0
+  STATE=$A_STATE
+  REASON=$A_REASON
+  [ "$A_STATE" = active-repo ] || return 0
   inspect
   case "$C_KIND" in
     symlink) STATE=unsupported REASON=".claude is a symbolic link" ;;
-    submodule) STATE=unsupported REASON=".claude is a registered submodule of the project" ;;
+    submodule) STATE=unsupported REASON=".claude is a registered submodule of the active repo" ;;
     file) STATE=unsupported REASON=".claude is a file, not a directory" ;;
-    missing) STATE=init-required REASON="the project has no .claude/ directory" ;;
+    missing) STATE=init-required REASON="the active repo has no .claude/ directory" ;;
     plain) STATE=init-required REASON=".claude/ is a plain folder, not a repository of its own" ;;
     repository)
       if [ "$C_COMMITS" -gt 0 ]; then
@@ -282,13 +306,13 @@ survey() {
   esac
 }
 
-project_exclude_file() {
-  pe_dir=$(git_abs "$P_MAIN" --git-common-dir) || return 1
+repo_exclude_file() {
+  pe_dir=$(git_abs "$A_ROOT" --git-common-dir) || return 1
   printf '%s/info/exclude\n' "${pe_dir%/}"
 }
 
-project_excludes_claude() {
-  pc_file=$(project_exclude_file) || return 1
+repo_excludes_claude() {
+  pc_file=$(repo_exclude_file) || return 1
   [ -f "$pc_file" ] && grep -Eq '^/?\.claude/?[[:space:]]*$' "$pc_file"
 }
 
@@ -308,24 +332,55 @@ runtime_wanted() {
   nested_repos
 }
 
-# runtime_missing: the lines of runtime_wanted that file lacks. With no repository yet, all of them.
+# runtime_missing: the lines of runtime_wanted that file lacks. With no repository yet, all of them. A line the file
+# holds with a slash before it counts as held: that is how a plugin that clones into .claude/, such as skillex,
+# writes the line for its clone.
 runtime_missing() {
   rm_file=
   if [ "$C_KIND" = repository ]; then rm_file=$(claude_exclude_file) || rm_file=; fi
   runtime_wanted | while IFS= read -r rm_p; do
-    if [ -n "$rm_file" ] && [ -f "$rm_file" ] && grep -Fxq -- "$rm_p" "$rm_file"; then continue; fi
+    if [ -n "$rm_file" ] && [ -f "$rm_file" ] && grep -Fxq -e "$rm_p" -e "/$rm_p" "$rm_file"; then continue; fi
     say "$rm_p"
   done
 }
 
-# base_missing: the base files the project lacks, as paths from its root.
+# base_missing: the base files the active repo lacks, as paths from its root.
 base_missing() {
-  [ -f "$P_MAIN/$RULE_REL" ] || say "$RULE_REL"
+  [ -f "$A_ROOT/$RULE_REL" ] || say "$RULE_REL"
   [ -f "$C_DIR/settings.json" ] || say ".claude/settings.json"
-  if [ ! -e "$C_DIR/CLAUDE.md" ] && [ ! -e "$P_MAIN/CLAUDE.md" ]; then say ".claude/CLAUDE.md"; fi
+  if [ ! -e "$C_DIR/CLAUDE.md" ] && [ ! -e "$A_ROOT/CLAUDE.md" ]; then say ".claude/CLAUDE.md"; fi
   for bm_d in $BASE_DIRS; do
     [ -d "$C_DIR/$bm_d" ] || say ".claude/$bm_d/.gitkeep"
   done
+}
+
+# same_text A B: the two files hold the same text, whatever their line endings are.
+same_text() {
+  cmp -s "$1" "$2" && return 0
+  [ "$(tr -d '\r' < "$1" | git hash-object --stdin 2>/dev/null)" = "$(tr -d '\r' < "$2" | git hash-object --stdin 2>/dev/null)" ]
+}
+
+# rule_state: the rule file against the plugin's text for it, which is the file's whole content. It prints missing,
+# current, or stale when the file holds another text and .claude's repository holds that text in a commit, so that
+# rewriting the file loses nothing. It prints changed when the file differs and no commit holds what it has now.
+rule_state() {
+  rs_file="$A_ROOT/$RULE_REL"
+  if [ ! -f "$rs_file" ]; then
+    say missing
+    return 0
+  fi
+  if [ ! -f "$ASSETS/rule.md.tmpl" ] || same_text "$rs_file" "$ASSETS/rule.md.tmpl"; then
+    say current
+    return 0
+  fi
+  rs_rel=${RULE_REL#.claude/}
+  if [ "$C_KIND" = repository ] &&
+    git -C "$C_DIR" ls-files --error-unmatch -- "$rs_rel" >/dev/null 2>&1 &&
+    git -C "$C_DIR" diff --quiet HEAD -- "$rs_rel" 2>/dev/null; then
+    say stale
+  else
+    say changed
+  fi
 }
 
 # below PATH BASE: PATH as seen from BASE, which holds it. The two may differ in letter case where that is ignored.
@@ -335,14 +390,14 @@ below() {
   printf '%s\n' "$be_rel"
 }
 
-# memory_target: the directory the project's auto memory lives in, in this shell's form.
-memory_target() { posix "$P_MAIN/$MEMORY_REL"; }
+# memory_target: the directory the active repo's auto memory lives in, in this shell's form.
+memory_target() { posix "$A_ROOT/$MEMORY_REL"; }
 
 # memory_setting: where .claude/settings.local.json sends auto memory. M_STATE is nofile, unset, set when the value
-# is the project's own memory folder, or elsewhere. For elsewhere, M_DIR is the directory the value names.
+# is the active repo's own memory folder, or elsewhere. For elsewhere, M_DIR is the directory the value names.
 memory_setting() {
   M_FILE="$C_DIR/settings.local.json"
-  M_WANT="$(native "$P_MAIN")/$MEMORY_REL"
+  M_WANT="$(native "$A_ROOT")/$MEMORY_REL"
   M_VALUE=
   M_DIR=
   M_STATE=nofile
@@ -374,10 +429,10 @@ memory_setting() {
 
 has_files() { [ -d "$1" ] && [ -n "$(find "$1" -type f 2>/dev/null | head -n 1)" ]; }
 
-# memory_old: the directory the setting named until now, when it holds memory the project's own folder can take in.
+# memory_old: the directory the setting named until now, when it holds memory the active repo's folder can take in.
 # What exists is material to migrate: MO_KIND is inside for a directory under .claude/, whose files are moved, and
 # outside for one anywhere else, whose files are copied. It is repository for a directory that is a git repository
-# of its own, which stays where it is. A directory around the project's folder or within it is not taken in.
+# of its own, which stays where it is. A directory around the active repo's folder or within it is not taken in.
 memory_old() {
   MO_DIR=
   MO_KIND=
@@ -413,10 +468,10 @@ uncovered() {
   done
 }
 
-# memory_default: Claude Code's own directory for this project's auto memory under ~/.claude, when it holds memory
-# the project's folder has not taken in. memory_old runs first, so a directory it takes in is not named twice.
+# memory_default: Claude Code's own directory for the active repo's auto memory under ~/.claude, when it holds memory
+# the active repo's folder has not taken in. memory_old runs first, so a directory it takes in is not named twice.
 memory_default() {
-  md_key=$(native "$P_MAIN" | sed 's/[^A-Za-z0-9]/-/g')
+  md_key=$(native "$A_ROOT" | sed 's/[^A-Za-z0-9]/-/g')
   md_dir="$(global_dir)/projects/$md_key/memory"
   md_to=$(memory_target)
   [ -d "$md_dir" ] || return 0
@@ -426,7 +481,7 @@ memory_default() {
   say "$md_dir"
 }
 
-# agents_user_memory: "name<TAB>file" for each of the project's subagents whose frontmatter says memory: user.
+# agents_user_memory: "name<TAB>file" for each of the active repo's subagents whose frontmatter says memory: user.
 agents_user_memory() {
   [ -d "$C_DIR/agents" ] || return 0
   find "$C_DIR/agents" -type f -name '*.md' 2>/dev/null | sort | while IFS= read -r au_f; do
@@ -473,8 +528,8 @@ END {
 }'
 
 gitignore_hits() {
-  [ -f "$P_MAIN/.gitignore" ] || return 0
-  awk -v mode=list "$GITIGNORE_AWK" "$P_MAIN/.gitignore"
+  [ -f "$A_ROOT/.gitignore" ] || return 0
+  awk -v mode=list "$GITIGNORE_AWK" "$A_ROOT/.gitignore"
 }
 
 # IMPORT_AWK: the @imports of a CLAUDE.md, outside code. mode=list prints each relative path once it is stripped of
@@ -515,19 +570,19 @@ BEGIN { if (mode == "rewrite") while ((getline l < okfile) > 0) ok[l] = 1 }
 
 # import_paths KIND: the relative @import paths of the root CLAUDE.md that name a file (KIND found) or none (lost).
 import_paths() {
-  awk -v mode=list "$IMPORT_AWK" "$P_MAIN/CLAUDE.md" 2>/dev/null | sort -u | while IFS= read -r ip_p; do
-    if [ -e "$P_MAIN/$ip_p" ]; then ip_kind=found; else ip_kind=lost; fi
+  awk -v mode=list "$IMPORT_AWK" "$A_ROOT/CLAUDE.md" 2>/dev/null | sort -u | while IFS= read -r ip_p; do
+    if [ -e "$A_ROOT/$ip_p" ]; then ip_kind=found; else ip_kind=lost; fi
     [ "$ip_kind" = "$1" ] && say "$ip_p"
   done
   return 0
 }
 
-# global_candidates: files under ~/.claude's shared folders that name this project's path.
+# global_candidates: files under ~/.claude's shared folders that name the active repo's path.
 global_candidates() {
   gc_root=$(global_dir)
-  gc_a=$(native "$P_MAIN")
+  gc_a=$(native "$A_ROOT")
   gc_b=$(printf '%s' "$gc_a" | tr '/' '\\')
-  gc_c=$(posix "$P_MAIN")
+  gc_c=$(posix "$A_ROOT")
   for gc_d in skills agents rules commands output-styles workflows; do
     [ -d "$gc_root/$gc_d" ] || continue
     grep -rlF -e "$gc_a" -e "$gc_b" -e "$gc_c" "$gc_root/$gc_d" 2>/dev/null
@@ -578,44 +633,53 @@ build_plan() {
     b_writes=yes
   fi
   if [ "$C_TRACKED" -gt 0 ]; then
-    emit A req untrack "stop tracking the $C_TRACKED file(s) under .claude/ in the project's repository: staged, not committed. Another clone that pulls that commit loses its copies of them"
+    emit A req untrack "stop tracking the $C_TRACKED file(s) under .claude/ in the active repo: staged, not committed. Another clone that pulls that commit loses its copies of them"
   fi
   if [ "$C_GITLINK" = yes ]; then
-    emit A req gitlink "take the .claude entry that has no .gitmodules mapping out of the project's index: staged, not committed"
+    emit A req gitlink "take the .claude entry that has no .gitmodules mapping out of the active repo's index: staged, not committed"
   fi
-  if ! project_excludes_claude; then
-    emit A req exclude "add the line .claude/ to the project's .git/info/exclude, so the project's repository leaves .claude/ alone"
+  if ! repo_excludes_claude; then
+    emit A req exclude "add the line .claude/ to the active repo's .git/info/exclude, so the active repo leaves .claude/ alone"
   fi
   b_rt=$(runtime_missing | join_lines)
   if [ -n "$b_rt" ]; then
-    emit A req runtime-exclude "add to .claude/.git/info/exclude what no repository versions: $b_rt"
+    emit A req runtime-exclude "add to .claude/.git/info/exclude what .claude's repository does not version: $b_rt"
   fi
 
-  if [ -f "$P_MAIN/CLAUDE.md" ] && [ ! -L "$P_MAIN/CLAUDE.md" ]; then
+  if [ -f "$A_ROOT/CLAUDE.md" ] && [ ! -L "$A_ROOT/CLAUDE.md" ]; then
     if [ -e "$C_DIR/CLAUDE.md" ]; then
-      emit D - claude-md "both CLAUDE.md and .claude/CLAUDE.md exist, and Claude Code loads both. Merging them is a reader's call"
+      emit D - claude-md "both CLAUDE.md and .claude/CLAUDE.md exist, and Claude Code loads both. apply leaves both as they are"
     else
       b_found=$(import_paths found | count_lines)
       b_note=
-      git -C "$P_MAIN" ls-files --error-unmatch -- CLAUDE.md >/dev/null 2>&1 &&
-        b_note=". The project's repository tracks it, so its removal there is staged, not committed"
+      git -C "$A_ROOT" ls-files --error-unmatch -- CLAUDE.md >/dev/null 2>&1 &&
+        b_note=". The active repo tracks it, so its removal there is staged, not committed"
       emit A opt claude-md "move CLAUDE.md to .claude/CLAUDE.md, with ../ put before its $b_found relative @import(s)$b_note"
       b_lost=$(import_paths lost | sed -n '1,8p' | join_lines)
       [ -z "$b_lost" ] ||
-        emit D - imports "these @ references in CLAUDE.md name no file from the project's root and stay as written: $b_lost"
+        emit D - imports "these @ references in CLAUDE.md name no file from the active repo's root and stay as written: $b_lost"
       b_writes=yes
     fi
-  elif [ -L "$P_MAIN/CLAUDE.md" ]; then
+  elif [ -L "$A_ROOT/CLAUDE.md" ]; then
     emit S - claude-md "CLAUDE.md is a symbolic link and stays at the root"
   fi
 
   b_base=$(base_missing | join_lines)
   if [ -n "$b_base" ]; then
-    emit A opt base "create the base files the project lacks: $b_base"
+    emit A opt base "create the base files the active repo lacks: $b_base"
     b_writes=yes
   fi
+  case "$(rule_state)" in
+    stale)
+      emit A opt rule "rewrite $RULE_REL with the plugin's current text. The text it holds now stays in .claude's history"
+      b_writes=yes
+      ;;
+    changed)
+      emit D - rule "$RULE_REL differs from the plugin's current text, and no commit in .claude's repository holds what it has now, so apply leaves it. Once a commit holds it, apply rewrites the file"
+      ;;
+  esac
   if [ -f "$C_DIR/settings.json" ] && ! grep -q '"plansDirectory"' "$C_DIR/settings.json"; then
-    emit D - settings "the existing .claude/settings.json sets no plansDirectory, so plan files go to ~/.claude/plans. The project-scoped value is \"plansDirectory\": \"$PLANS_REL\""
+    emit D - settings "the existing .claude/settings.json sets no plansDirectory, so plan files go to ~/.claude/plans. The value that keeps them in the active repo is \"plansDirectory\": \"$PLANS_REL\""
   fi
 
   memory_old
@@ -628,7 +692,7 @@ build_plan() {
       if [ "$MO_KIND" = repository ]; then
         # Memory versioned apart cannot be moved file by file, and a setting pointed away from it would leave it
         # out of sight. So both stay.
-        emit D - memory "auto memory is kept in $M_VALUE, which is a git repository of its own. apply leaves it, and the setting that names it, as they are. Bringing it into $MEMORY_REL/ is a reader's call"
+        emit D - memory "auto memory is kept in $M_VALUE, which is a git repository of its own. apply leaves it, and the setting that names it, as they are"
       else
         b_text="point autoMemoryDirectory in .claude/settings.local.json at $M_WANT instead of $M_VALUE"
         case "$MO_KIND" in
@@ -649,12 +713,12 @@ build_plan() {
   b_src=$(memory_default)
   if [ -n "$b_src" ]; then
     b_n=$(uncovered "$b_src" "$(memory_target)" | count_lines)
-    emit A opt global-memory "copy this project's $b_n memory file(s) from $(native "$b_src") into $MEMORY_REL/. The originals stay"
+    emit A opt global-memory "copy the active repo's $b_n memory file(s) from $(native "$b_src") into $MEMORY_REL/. The originals stay"
     b_writes=yes
   fi
   b_agents=$(agents_user_memory | cut -f 1 | join_lines)
   if [ -n "$b_agents" ]; then
-    emit A opt agent-memory "switch the project's subagent(s) $b_agents from memory: user to memory: project, and copy what ~/.claude/agent-memory holds for them into .claude/agent-memory/. The originals stay"
+    emit A opt agent-memory "switch the active repo's subagent(s) $b_agents from memory: user to memory: project, and copy what ~/.claude/agent-memory holds for them into .claude/agent-memory/. The originals stay"
     b_writes=yes
   fi
 
@@ -679,33 +743,39 @@ build_plan() {
 
   b_cand=$(global_candidates)
   [ -z "$b_cand" ] ||
-    emit D - global-files "these files under ~/.claude name this project's path and may belong in .claude/ instead: $(printf '%s\n' "$b_cand" | while IFS= read -r b_d; do native "$b_d"; done | join_lines)"
-  b_nested=$(git -C "$P_MAIN" ls-files 2>/dev/null | grep -E '(^|/)[^/]+/\.claude/' | sed 's|/\.claude/.*|/.claude/|' | sort -u | head -n 8 | join_lines)
+    emit D - global-files "these files under ~/.claude name the active repo's path and may belong in .claude/ instead: $(printf '%s\n' "$b_cand" | while IFS= read -r b_d; do native "$b_d"; done | join_lines)"
+  b_nested=$(git -C "$A_ROOT" ls-files 2>/dev/null | grep -E '(^|/)[^/]+/\.claude/' | sed 's|/\.claude/.*|/.claude/|' | sort -u | head -n 8 | join_lines)
   [ -z "$b_nested" ] ||
-    emit D - nested "the project also tracks .claude/ folders below its root, which Claude Code loads for work in those folders: $b_nested"
+    emit D - nested "the active repo also tracks .claude/ folders below its root, which Claude Code loads for work in those folders: $b_nested"
   b_repos=$(nested_repos | join_lines)
   [ -z "$b_repos" ] ||
-    emit S - repositories ".claude/ holds repositories of their own, which its repository leaves alone: $b_repos"
+    emit S - repositories ".claude/ holds repositories of their own, which its repository leaves alone: $b_repos. A change inside one is committed in that one"
   for b_f in .mcp.json .worktreeinclude CLAUDE.local.md AGENTS.md; do
-    [ ! -e "$P_MAIN/$b_f" ] || emit S - "$b_f" "$b_f stays at the project's root, where it is read"
+    [ ! -e "$A_ROOT/$b_f" ] || emit S - "$b_f" "$b_f stays at the active repo's root, where it is read"
   done
 
   PLAN_ID=$({
-    printf '%s\n' "$P_MAIN"
+    printf '%s\n' "$A_ROOT"
     grep "^A$TAB" "$PLAN_FILE"
   } | git hash-object --stdin | cut -c 1-12)
   PLAN_ACTIONS=$(grep -c "^A$TAB" "$PLAN_FILE")
 }
 
+# show_plan [now]: the plan as a reader sees it. With now, it is the plan apply --now is about to make, so it says
+# so and names no id.
 show_plan() {
-  say "project: $(native "$P_MAIN")"
+  say "active repo: $(native "$A_ROOT")"
   say "state: $STATE ($REASON)"
-  [ "$P_WORKTREE" = no ] || say "this checkout: $(native "$P_ROOT"), a worktree of the project"
+  [ "$A_WORKTREE" = no ] || say "this checkout: $(native "$A_HERE"), a worktree of the active repo"
   say ""
   if [ "$PLAN_ACTIONS" -eq 0 ]; then
-    say "apply would do nothing: the project is set up."
+    say "apply would do nothing: the active repo is set up."
   else
-    say "apply would do this, in order:"
+    if [ "${1:-}" = now ]; then
+      say "apply --now makes these changes, in order:"
+    else
+      say "apply would do this, in order:"
+    fi
     awk -F "$TAB" '$1 == "A" { printf "  %-16s %s%s\n", $3, $4, ($2 == "opt" ? " [optional]" : "") }' "$PLAN_FILE"
   fi
   if grep -q "^D$TAB" "$PLAN_FILE"; then
@@ -718,10 +788,10 @@ show_plan() {
     say "stays where it is:"
     awk -F "$TAB" '$1 == "S" { printf "  - %s\n", $4 }' "$PLAN_FILE"
   fi
-  if [ "$PLAN_ACTIONS" -gt 0 ]; then
+  if [ "$PLAN_ACTIONS" -gt 0 ] && [ "${1:-}" != now ]; then
     say ""
     say "plan: $PLAN_ID"
-    say "apply runs with --plan $PLAN_ID, and --skip id,id leaves optional actions out."
+    say "apply --now makes this plan as it stands. apply --plan $PLAN_ID makes it only while it is still this one, and --skip id,id leaves optional actions out."
   fi
 }
 
@@ -734,7 +804,7 @@ fail() {
 
 do_history() {
   H_BRANCH="temportal-claude-split-$$"
-  git -C "$P_MAIN" subtree split --prefix=.claude -b "$H_BRANCH" >/dev/null 2>&1 || {
+  git -C "$A_ROOT" subtree split --prefix=.claude -b "$H_BRANCH" >/dev/null 2>&1 || {
     H_BRANCH=
     fail "git subtree split did not finish. With --skip history the repository starts without that history"
   }
@@ -744,27 +814,27 @@ do_init() {
   mkdir -p "$C_DIR" || { fail "could not create $C_DIR"; return 1; }
   git -C "$C_DIR" init -q >/dev/null 2>&1 || { fail "git init failed in $C_DIR"; return 1; }
   if [ -n "${H_BRANCH:-}" ]; then
-    git -C "$C_DIR" fetch -q "$(native "$P_MAIN")" "$H_BRANCH" >/dev/null 2>&1 &&
+    git -C "$C_DIR" fetch -q "$(native "$A_ROOT")" "$H_BRANCH" >/dev/null 2>&1 &&
       git -C "$C_DIR" reset -q FETCH_HEAD >/dev/null 2>&1 ||
       { fail "the history could not be brought into the new repository"; return 1; }
-    git -C "$P_MAIN" branch -q -D "$H_BRANCH" >/dev/null 2>&1
+    git -C "$A_ROOT" branch -q -D "$H_BRANCH" >/dev/null 2>&1
     H_BRANCH=
   fi
   C_KIND=repository
 }
 
 do_untrack() {
-  git -C "$P_MAIN" rm -r -q --cached -- .claude >/dev/null 2>&1 || { fail "git rm --cached failed"; return 1; }
-  PROJECT_CHANGES="$PROJECT_CHANGES${PROJECT_CHANGES:+; }the removal of .claude/ files is staged"
+  git -C "$A_ROOT" rm -r -q --cached -- .claude >/dev/null 2>&1 || { fail "git rm --cached failed"; return 1; }
+  REPO_CHANGES="$REPO_CHANGES${REPO_CHANGES:+; }the removal of .claude/ files is staged"
 }
 
 do_gitlink() {
-  git -C "$P_MAIN" rm -q --cached -- .claude >/dev/null 2>&1 || { fail "git rm --cached failed"; return 1; }
-  PROJECT_CHANGES="$PROJECT_CHANGES${PROJECT_CHANGES:+; }the removal of the .claude entry is staged"
+  git -C "$A_ROOT" rm -q --cached -- .claude >/dev/null 2>&1 || { fail "git rm --cached failed"; return 1; }
+  REPO_CHANGES="$REPO_CHANGES${REPO_CHANGES:+; }the removal of the .claude entry is staged"
 }
 
 do_exclude() {
-  de_file=$(project_exclude_file) || { fail "the project's exclude file could not be found"; return 1; }
+  de_file=$(repo_exclude_file) || { fail "the active repo's exclude file could not be found"; return 1; }
   add_line "$de_file" "# $PLUGIN: .claude/ is a git repository of its own" &&
     add_line "$de_file" ".claude/" || { fail "could not write $de_file"; return 1; }
 }
@@ -779,34 +849,41 @@ do_runtime_exclude() {
 
 do_claude_md() {
   import_paths found > "$TMPD/imports" || { fail "the imports could not be read"; return 1; }
-  awk -v mode=rewrite -v okfile="$TMPD/imports" "$IMPORT_AWK" "$P_MAIN/CLAUDE.md" > "$C_DIR/CLAUDE.md.tmp" &&
+  awk -v mode=rewrite -v okfile="$TMPD/imports" "$IMPORT_AWK" "$A_ROOT/CLAUDE.md" > "$C_DIR/CLAUDE.md.tmp" &&
     mv -f "$C_DIR/CLAUDE.md.tmp" "$C_DIR/CLAUDE.md" || { fail "could not write .claude/CLAUDE.md"; return 1; }
-  if git -C "$P_MAIN" ls-files --error-unmatch -- CLAUDE.md >/dev/null 2>&1; then
-    git -C "$P_MAIN" rm -q --cached -- CLAUDE.md >/dev/null 2>&1 || { fail "git rm --cached CLAUDE.md failed"; return 1; }
-    PROJECT_CHANGES="$PROJECT_CHANGES${PROJECT_CHANGES:+; }the removal of CLAUDE.md is staged"
+  if git -C "$A_ROOT" ls-files --error-unmatch -- CLAUDE.md >/dev/null 2>&1; then
+    git -C "$A_ROOT" rm -q --cached -- CLAUDE.md >/dev/null 2>&1 || { fail "git rm --cached CLAUDE.md failed"; return 1; }
+    REPO_CHANGES="$REPO_CHANGES${REPO_CHANGES:+; }the removal of CLAUDE.md is staged"
   fi
-  rm -f "$P_MAIN/CLAUDE.md" || { fail "could not remove the root CLAUDE.md"; return 1; }
+  rm -f "$A_ROOT/CLAUDE.md" || { fail "could not remove the root CLAUDE.md"; return 1; }
   touched CLAUDE.md
 }
 
 do_base() {
   base_missing | while IFS= read -r db_rel; do
-    db_file="$P_MAIN/$db_rel"
+    db_file="$A_ROOT/$db_rel"
     touched "${db_rel#.claude/}"
     mkdir -p "$(dirname -- "$db_file")" || exit 1
     case "$db_rel" in
       "$RULE_REL") cp "$ASSETS/rule.md.tmpl" "$db_file" || exit 1 ;;
       .claude/settings.json) cp "$ASSETS/settings.json.tmpl" "$db_file" || exit 1 ;;
       .claude/CLAUDE.md)
-        db_name=$(basename -- "$P_MAIN" | sed 's/[&|\\]/\\&/g')
+        db_name=$(basename -- "$A_ROOT" | sed 's/[&|\\]/\\&/g')
         {
-          [ ! -f "$P_MAIN/AGENTS.md" ] || printf '@../AGENTS.md\n\n'
+          [ ! -f "$A_ROOT/AGENTS.md" ] || printf '@../AGENTS.md\n\n'
           sed "s|{{NAME}}|$db_name|g" "$ASSETS/CLAUDE.md.tmpl"
         } > "$db_file" || exit 1
         ;;
       */.gitkeep) : > "$db_file" || exit 1 ;;
     esac
   done || { fail "a base file could not be written"; return 1; }
+}
+
+# do_rule: the rule file takes the plugin's current text. The plan lists this only when a commit in .claude's
+# repository holds the text the file has now.
+do_rule() {
+  cp "$ASSETS/rule.md.tmpl" "$A_ROOT/$RULE_REL" || { fail "could not write $RULE_REL"; return 1; }
+  touched "${RULE_REL#.claude/}"
 }
 
 do_local_settings() {
@@ -913,9 +990,9 @@ do_agent_memory() {
 }
 
 do_gitignore() {
-  awk -v mode=write "$GITIGNORE_AWK" "$P_MAIN/.gitignore" > "$TMPD/gitignore" &&
-    cat "$TMPD/gitignore" > "$P_MAIN/.gitignore" || { fail "could not rewrite .gitignore"; return 1; }
-  PROJECT_CHANGES="$PROJECT_CHANGES${PROJECT_CHANGES:+; }.gitignore is changed"
+  awk -v mode=write "$GITIGNORE_AWK" "$A_ROOT/.gitignore" > "$TMPD/gitignore" &&
+    cat "$TMPD/gitignore" > "$A_ROOT/.gitignore" || { fail "could not rewrite .gitignore"; return 1; }
+  REPO_CHANGES="$REPO_CHANGES${REPO_CHANGES:+; }.gitignore is changed"
 }
 
 do_pre_push() {
@@ -960,6 +1037,7 @@ run_action() {
     runtime-exclude) do_runtime_exclude ;;
     claude-md) do_claude_md ;;
     base) do_base ;;
+    rule) do_rule ;;
     local-settings) do_local_settings ;;
     global-memory) do_global_memory ;;
     agent-memory) do_agent_memory ;;
@@ -976,7 +1054,7 @@ make_tmp() {
   TMPD=$(mktemp -d "${TMPDIR:-/tmp}/temportal.XXXXXX" 2>/dev/null) || return 1
   PLAN_FILE="$TMPD/plan"
   : > "$TMPD/touched"
-  trap 'rm -rf "$TMPD"; [ -z "${H_BRANCH:-}" ] || git -C "$P_MAIN" branch -q -D "$H_BRANCH" >/dev/null 2>&1' EXIT
+  trap 'rm -rf "$TMPD"; [ -z "${H_BRANCH:-}" ] || git -C "$A_ROOT" branch -q -D "$H_BRANCH" >/dev/null 2>&1' EXIT
   trap 'exit 1' HUP INT TERM
 }
 
@@ -990,11 +1068,12 @@ cmd_status() {
   say "state=$STATE"
   say "reason=$REASON"
   case "$STATE" in init-required | set-up | unsupported) ;; *) return 0 ;; esac
-  say "project=$(native "$P_MAIN")"
-  [ "$P_WORKTREE" = no ] || say "worktree=$(native "$P_ROOT")"
+  say "active_repo=$(native "$A_ROOT")"
+  [ "$A_WORKTREE" = no ] || say "worktree=$(native "$A_HERE")"
   say "claude_dir=$C_KIND"
   say "claude_commits=$C_COMMITS"
   [ "$STATE" != unsupported ] || return 0
+  say "claude_repos=$(nested_repos | join_lines)"
   make_tmp || return 0
   build_plan
   say "plan_actions=$PLAN_ACTIONS"
@@ -1008,7 +1087,7 @@ cmd_plan() {
     init-required | set-up) ;;
     *)
       say "state: $STATE ($REASON)"
-      say "There is no plan: this is not a project the quickstart sets up."
+      say "There is no plan: there is no active repo here for the quickstart to set up."
       return 0
       ;;
   esac
@@ -1031,15 +1110,17 @@ cmd_apply() {
   if [ "$C_KIND" = repository ] && [ "$C_COMMITS" -gt 0 ]; then FRESH=no; fi
   build_plan
   if [ "$PLAN_ACTIONS" -eq 0 ]; then
-    say "Nothing to do: the project at $(native "$P_MAIN") is set up."
+    say "Nothing to do: the active repo at $(native "$A_ROOT") is set up."
     return 0
   fi
-  if [ -z "$WANT_PLAN" ]; then
-    warn "apply: it needs --plan <id>, the id that plan printed. Nothing was changed."
-    exit 2
-  fi
-  if [ "$WANT_PLAN" != "$PLAN_ID" ]; then
-    warn "apply: the plan is now $PLAN_ID, not $WANT_PLAN, so something changed since it was listed. Run plan again. Nothing was changed."
+  # --plan holds apply to the plan a reader saw. --now takes the plan as it stands, which this run then prints.
+  if [ -n "$WANT_PLAN" ]; then
+    if [ "$WANT_PLAN" != "$PLAN_ID" ]; then
+      warn "apply: the plan is now $PLAN_ID, not $WANT_PLAN, so something changed since it was listed. Run plan again. Nothing was changed."
+      exit 2
+    fi
+  elif [ "$NOW" != yes ]; then
+    warn "apply: it needs --now, which makes the plan as it stands, or --plan <id> with the id that plan printed. Nothing was changed."
     exit 2
   fi
   for ca_id in $(printf '%s' "$SKIP" | tr ',' ' '); do
@@ -1056,7 +1137,11 @@ cmd_apply() {
         ;;
     esac
   done
-  PROJECT_CHANGES=
+  if [ -z "$WANT_PLAN" ]; then
+    show_plan now
+    say ""
+  fi
+  REPO_CHANGES=
   H_BRANCH=
   FAIL=
   while IFS="$TAB" read -r ca_kind ca_need ca_id ca_text <&3; do
@@ -1076,12 +1161,12 @@ cmd_apply() {
     fi
   done 3< "$PLAN_FILE"
   say ""
-  say "project: $(native "$P_MAIN")"
+  say "active repo: $(native "$A_ROOT")"
   say ".claude: its own repository, $(git -C "$C_DIR" rev-list --count HEAD 2>/dev/null || echo 0) commit(s)"
-  if [ -n "$PROJECT_CHANGES" ]; then
-    say "In the project's repository, left uncommitted for a reader to commit: $PROJECT_CHANGES."
+  if [ -n "$REPO_CHANGES" ]; then
+    say "In the active repo, left uncommitted for a reader to commit: $REPO_CHANGES."
   else
-    say "The project's repository is as it was: nothing in it was staged or changed."
+    say "The active repo's own files and index are as they were: nothing in them was staged or changed."
   fi
 }
 
@@ -1089,7 +1174,7 @@ cmd_apply() {
 
 routing_text() {
   cat <<EOF
-Where this project's Claude Code files belong: instructions in .claude/CLAUDE.md or a topic file in .claude/rules/; permissions, hooks and environment variables in .claude/settings.json; skills, subagents, workflows and output styles in the folder of that name under .claude/; personal overrides in .claude/settings.local.json; memory in $MEMORY_REL/ and plans in $PLANS_REL/. The .claude/ directory is a git repository of its own, so those changes are committed there and not in the project's repository. An MCP server the codebase needs is declared in .mcp.json at the project's root, which belongs to the project's repository. ~/.claude holds only what the user wants in every project.
+Where the active repo's Claude Code files belong: instructions in .claude/CLAUDE.md or a topic file in .claude/rules/; permissions, hooks and environment variables in .claude/settings.json; skills, subagents, workflows and output styles in the folder of that name under .claude/; personal overrides in .claude/settings.local.json; memory in $MEMORY_REL/ and plans in $PLANS_REL/. The .claude/ directory is a git repository of its own, so those changes are committed there and not in the active repo. A folder under .claude/ that is a git repository of its own, such as a skill or a plugin cloned into .claude/skills/, takes its own commits. An MCP server the codebase needs is declared in .mcp.json at the active repo's root, which the active repo tracks. ~/.claude holds only what the user wants in every repo. Where Claude Code says project, read the active repo.
 EOF
 }
 
@@ -1105,41 +1190,57 @@ hook_start() {
   printf '%s\n' "$hk_dir"
 }
 
-# project_facts: what a session in this project is told when it starts, as statements of fact.
-project_facts() {
-  pf_root=$(native "$P_MAIN")
+# started_below: the folder the session started in, as a path from the root of the checkout it works in, when that
+# is not the root itself. A start inside .claude/ is below the root too, though git names another repository there.
+started_below() {
+  [ -n "${CLAUDE_PROJECT_DIR:-}" ] || return 0
+  sb_out=$(git -C "$CLAUDE_PROJECT_DIR" rev-parse --show-toplevel --show-prefix 2>/dev/null) || return 0
+  sb_top=${sb_out%%"$NL"*}
+  sb_prefix=
+  case "$sb_out" in *"$NL"*) sb_prefix=${sb_out#*"$NL"} ;; esac
+  sb_prefix=${sb_prefix%/}
+  [ -n "$sb_top" ] || return 0
+  if [ "$(fold "$sb_top")" = "$(fold "$A_HERE")" ]; then
+    [ -z "$sb_prefix" ] || say "$sb_prefix"
+  elif inside "$sb_top" "$A_HERE"; then
+    say "$(below "$sb_top" "$A_HERE")${sb_prefix:+/$sb_prefix}"
+  fi
+}
+
+# repo_facts: what a session in the active repo is told when it starts, as statements of fact.
+repo_facts() {
+  pf_root=$(native "$A_ROOT")
+  pf_is="$PLUGIN: the active repo, the main git repository being worked on here, is $pf_root."
   case "$STATE" in
     init-required)
-      say "$PLUGIN: this session's project is $pf_root, a git repository. Its Claude Code files have no repository of their own yet: $REASON. The quickstart of the $SKILL skill sets that up and migrates what already exists."
+      say "$pf_is Its Claude Code files have no repository of their own yet: $REASON. The quickstart of the $SKILL skill sets that up and migrates what already exists: apply --now."
       ;;
     unsupported)
-      say "$PLUGIN: this session's project is $pf_root, a git repository. $REASON, which the quickstart of the $SKILL skill leaves as it is."
+      say "$pf_is $REASON, which the quickstart of the $SKILL skill leaves as it is."
       ;;
     set-up)
-      say "$PLUGIN: this session's project is $pf_root, a git repository, and its .claude/ directory is a git repository of its own that holds the project's Claude Code files."
+      say "$pf_is Its .claude/ directory is a git repository of its own that holds its Claude Code files."
       memory_setting
       case "$M_STATE" in
         set) ;;
         elsewhere)
-          say "Auto memory is kept in $M_VALUE, not in the project's $MEMORY_REL/. The quickstart of the $SKILL skill lists that in its plan."
+          say "Auto memory is kept in $M_VALUE, not in the active repo's $MEMORY_REL/. The quickstart of the $SKILL skill lists that in its plan."
           ;;
         *)
-          say "Auto memory is not kept in the project: autoMemoryDirectory in .claude/settings.local.json is not set, so it goes under ~/.claude. The quickstart of the $SKILL skill lists that in its plan."
+          say "Auto memory is not kept in the active repo: autoMemoryDirectory in .claude/settings.local.json is not set, so it goes under ~/.claude. The quickstart of the $SKILL skill sets it: apply --now."
           ;;
       esac
+      if [ "$(rule_state)" = stale ]; then
+        say "Its rule file, $RULE_REL, holds another text than the plugin's current one. The quickstart of the $SKILL skill rewrites it: apply --now."
+      fi
       ;;
   esac
-  if [ "$P_WORKTREE" = yes ]; then
-    say "This checkout, $(native "$P_ROOT"), is a worktree of that project. It has no .claude/ of its own, so the project's rules and settings files are not in it."
+  if [ "$A_WORKTREE" = yes ]; then
+    say "This checkout, $(native "$A_HERE"), is a worktree of the active repo. It has no .claude/ of its own, so the active repo's rules and settings files are not in it."
   fi
-  pf_prefix=
-  if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
-    pf_prefix=$(git -C "$CLAUDE_PROJECT_DIR" rev-parse --show-prefix 2>/dev/null) || pf_prefix=
-  fi
-  case "$pf_prefix" in
-    "" | .claude/*) ;;
-    *) say "The session started in ${pf_prefix%/}/, below the project's root. Claude Code reads .claude/settings.json and its hooks only from the directory a session starts in, so the project's are not loaded in this session." ;;
-  esac
+  pf_below=$(started_below)
+  [ -z "$pf_below" ] ||
+    say "The session started in $pf_below/, below the active repo's root. Claude Code reads .claude/settings.json and its hooks only from the directory a session starts in, so the active repo's are not loaded in this session."
 }
 
 hook_session() {
@@ -1148,27 +1249,27 @@ hook_session() {
   survey "$hs_dir"
   case "$STATE" in
     not-a-repository)
-      say "$PLUGIN: $(native "$hs_dir") is not inside a git repository, so it is not a project: there is no project scope here for Claude Code files to belong to."
+      say "$PLUGIN: $(native "$hs_dir") is not inside a git repository, so there is no active repo here, and no .claude/ of one for Claude Code files to belong to."
       return 0
       ;;
     home-directory | global-config-dir)
-      say "$PLUGIN: $(native "$hs_dir") is not a project, because $REASON."
+      say "$PLUGIN: $(native "$hs_dir") is not an active repo, because $REASON."
       return 0
       ;;
   esac
-  project_facts
-  if [ ! -f "$P_ROOT/$RULE_REL" ]; then routing_text; fi
+  repo_facts
+  if [ ! -f "$A_HERE/$RULE_REL" ]; then routing_text; fi
 }
 
-# A subagent is told which project it works in and where that project's files belong, and no more: many of them
-# start in one session, so this mode asks git as little as it can.
+# A subagent is told which repo is the active one and where its Claude Code files belong, and no more: many of
+# them start in one session, so this mode asks git as little as it can.
 hook_subagent() {
   HOOK_INPUT=$(cat 2>/dev/null) || HOOK_INPUT=
   resolve "$(hook_start)"
-  [ "$P_STATE" = project ] || return 0
+  [ "$A_STATE" = active-repo ] || return 0
   hb_text=$({
-    say "$PLUGIN: this session's project is $(native "$P_MAIN"), a git repository."
-    [ "$P_WORKTREE" = no ] || say "This checkout, $(native "$P_ROOT"), is a worktree of that project."
+    say "$PLUGIN: the active repo, the main git repository being worked on here, is $(native "$A_ROOT")."
+    [ "$A_WORKTREE" = no ] || say "This checkout, $(native "$A_HERE"), is a worktree of the active repo."
     routing_text
   } | json_string)
   printf '{"hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":%s}}\n' "$hb_text"
@@ -1194,11 +1295,11 @@ hook_pretooluse() {
     cat > /dev/null 2>&1
   ) || HOOK_INPUT=
   hp_tool=$(json_get tool_name)
-  # Whether there is a project is all this mode needs to know of it.
+  # Whether there is an active repo is all this mode needs to know of it.
   resolve "$(hook_start)"
-  [ "$P_STATE" = project ] || return 0
-  hp_root=$(native "$P_MAIN")
-  hp_tail="This session's project is $hp_root. Set P4_TEMPORTAL_GLOBAL_WRITES=ask to be asked about such a call instead of having it refused."
+  [ "$A_STATE" = active-repo ] || return 0
+  hp_root=$(native "$A_ROOT")
+  hp_tail="The active repo is $hp_root. Set P4_TEMPORTAL_GLOBAL_WRITES=ask to be asked about such a call instead of having it refused."
   case "$hp_tool" in
     Edit | Write | NotebookEdit)
       hp_path=$(json_get file_path)
@@ -1217,20 +1318,20 @@ hook_pretooluse() {
       [ -n "$hp_rel" ] || return 0
       case "$hp_rel" in
         skills/synced/*)
-          decide "$PLUGIN: ~/.claude/$hp_rel is a copy of a skill synced from the user's claude.ai account. A change to it belongs in that account, and a skill for this project belongs in .claude/skills/. $hp_tail"
+          decide "$PLUGIN: ~/.claude/$hp_rel is a copy of a skill synced from the user's claude.ai account. A change to it belongs in that account, and a skill for the active repo belongs in .claude/skills/. $hp_tail"
           ;;
         plugins/cache/* | plugins/marketplaces/* | plugins/synced/*)
           decide "$PLUGIN: ~/.claude/$hp_rel is an installed copy of a plugin, replaced when the plugin updates. A change to it belongs in the plugin's own source repository. $hp_tail"
           ;;
         CLAUDE.md)
-          decide "$PLUGIN: ~/.claude/CLAUDE.md is global scope and reaches every project on this machine. This project's instructions belong in .claude/CLAUDE.md or a topic file in .claude/rules/, in the project's .claude repository. A preference the user wants in every project is theirs to add. $hp_tail"
+          decide "$PLUGIN: ~/.claude/CLAUDE.md is global scope and reaches every repo on this machine. The active repo's instructions belong in .claude/CLAUDE.md or a topic file in .claude/rules/, in its .claude repository. A preference the user wants in every repo is theirs to add. $hp_tail"
           ;;
         settings.json)
-          decide "$PLUGIN: ~/.claude/settings.json is global scope and reaches every project on this machine. This project's settings belong in .claude/settings.json, and personal ones for this project in .claude/settings.local.json. A setting the user wants in every project is theirs to add. $hp_tail"
+          decide "$PLUGIN: ~/.claude/settings.json is global scope and reaches every repo on this machine. The active repo's settings belong in .claude/settings.json, and personal ones for it in .claude/settings.local.json. A setting the user wants in every repo is theirs to add. $hp_tail"
           ;;
-        # agent-memory/ is not here: a subagent the user keeps for every project writes what it learns there.
+        # agent-memory/ is not here: a subagent the user keeps for every repo writes what it learns there.
         skills/* | agents/* | rules/* | commands/* | output-styles/* | workflows/*)
-          decide "$PLUGIN: ~/.claude/$hp_rel is global scope and reaches every project on this machine. The project-scoped place for it is .claude/$hp_rel, in the project's .claude repository. A file the user wants in every project is theirs to add. $hp_tail"
+          decide "$PLUGIN: ~/.claude/$hp_rel is global scope and reaches every repo on this machine. The active repo's place for it is .claude/$hp_rel, in its .claude repository. A file the user wants in every repo is theirs to add. $hp_tail"
           ;;
       esac
       ;;
@@ -1239,10 +1340,10 @@ hook_pretooluse() {
       case "$hp_cmd" in *claude*) ;; *) return 0 ;; esac
       if printf '%s' "$hp_cmd" | grep -Eq '(^|[^[:alnum:]_.-])claude(\.exe)?[[:space:]]+mcp[[:space:]]+add'; then
         scope_is "$hp_cmd" 'project' ||
-          decide "$PLUGIN: claude mcp add stores the server in ~/.claude.json unless it is given --scope project, which writes .mcp.json at the project's root. A server whose credentials must stay private is a case for the default scope, and adding that one is the user's to do. $hp_tail"
+          decide "$PLUGIN: claude mcp add stores the server in ~/.claude.json unless it is given --scope project, which writes .mcp.json at the active repo's root. A server whose credentials must stay private is a case for the default scope, and adding that one is the user's to do. $hp_tail"
       elif printf '%s' "$hp_cmd" | grep -Eq '(^|[^[:alnum:]_.-])claude(\.exe)?[[:space:]]+plugin[[:space:]]+(install|i|marketplace[[:space:]]+add)[[:space:]]'; then
         scope_is "$hp_cmd" '(project|local)' ||
-          decide "$PLUGIN: this command writes to ~/.claude/settings.json unless it is given --scope project, which writes .claude/settings.json, or --scope local, which writes .claude/settings.local.json. A plugin the user wants in every project is theirs to install. $hp_tail"
+          decide "$PLUGIN: this command writes to ~/.claude/settings.json unless it is given --scope project, which writes the active repo's .claude/settings.json, or --scope local, which writes its .claude/settings.local.json. A plugin the user wants in every repo is theirs to install. $hp_tail"
       fi
       ;;
   esac
@@ -1253,14 +1354,15 @@ hook_pretooluse() {
 
 usage() {
   cat <<EOF
-usage: sh quickstart.sh <status|plan|apply> [--project DIR] [--plan ID] [--skip id,id]
+usage: sh quickstart.sh <status|plan|apply> [--repo DIR] [--now] [--plan ID] [--skip id,id]
 
-  status   the state of DIR's project, as key=value lines
+  status   the state of the active repo, as key=value lines
   plan     every change apply would make, and the id that names them
-  apply    those changes and no others: it needs --plan ID, and --skip leaves optional actions out
+  apply    those changes and no others. --now makes the plan as it stands. --plan ID makes it only while it is
+           still the plan that was listed. --skip leaves optional actions out
 
-DIR is the working directory when it is not given. The hook modes hook-session, hook-subagent and
-hook-pretooluse read a hook's JSON on standard input.
+The active repo is the main git repository being worked on in DIR, and DIR is the working directory when it is not
+given. The hook modes hook-session, hook-subagent and hook-pretooluse read a hook's JSON on standard input.
 EOF
 }
 
@@ -1269,12 +1371,14 @@ MODE=${1:-}
 START=
 WANT_PLAN=
 SKIP=
+NOW=no
 while [ $# -gt 0 ]; do
   case "$1" in
-    --project)
+    --repo)
       START=${2:-}
       shift
       ;;
+    --now) NOW=yes ;;
     --plan)
       WANT_PLAN=${2:-}
       shift

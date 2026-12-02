@@ -1,5 +1,5 @@
 {
-  "description": "Tells each session and subagent which project it is in and where that project's Claude Code files belong, and stops a write to ~/.claude that has a project-scoped place.",
+  "description": "Tells each session and subagent which repo is the active one and where its Claude Code files belong, and stops a write to ~/.claude that has a place in the active repo's .claude/.",
   "hooks": {
     "SessionStart": [
       {
