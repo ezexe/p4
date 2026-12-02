@@ -11,7 +11,7 @@
 
 set -u
 
-PLUGIN="p4-temportal"
+PLUGIN="temportal"
 SKILL="/$PLUGIN:claude-directory"
 # Where a project keeps what ~/.claude would otherwise hold for it: Claude Code's own auto memory and its plan
 # files, each sent there by a setting.
@@ -733,7 +733,7 @@ fail() {
 }
 
 do_history() {
-  H_BRANCH="p4-temportal-claude-split-$$"
+  H_BRANCH="temportal-claude-split-$$"
   git -C "$P_MAIN" subtree split --prefix=.claude -b "$H_BRANCH" >/dev/null 2>&1 || {
     H_BRANCH=
     fail "git subtree split did not finish. With --skip history the repository starts without that history"
@@ -973,7 +973,7 @@ run_action() {
 # --------------------------------------------------------------------------------------------------- the commands
 
 make_tmp() {
-  TMPD=$(mktemp -d "${TMPDIR:-/tmp}/p4-temportal.XXXXXX" 2>/dev/null) || return 1
+  TMPD=$(mktemp -d "${TMPDIR:-/tmp}/temportal.XXXXXX" 2>/dev/null) || return 1
   PLAN_FILE="$TMPD/plan"
   : > "$TMPD/touched"
   trap 'rm -rf "$TMPD"; [ -z "${H_BRANCH:-}" ] || git -C "$P_MAIN" branch -q -D "$H_BRANCH" >/dev/null 2>&1' EXIT

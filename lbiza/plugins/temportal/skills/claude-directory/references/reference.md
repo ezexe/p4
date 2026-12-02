@@ -182,7 +182,7 @@ Tested in scratch repositories:
 - After the removal of tracked `.claude/` files is committed and another clone pulls it, that clone's copies of
   those files are deleted.
 
-`lbiza/tests/p4-temportal/quickstart.test.sh` in the plugin's repository holds these and the script's other
+`lbiza/tests/temportal/quickstart.test.sh` in the plugin's repository holds these and the script's other
 behaviours as checks, for `sh` and `dash`.
 
 ## Not yet tested in a live session

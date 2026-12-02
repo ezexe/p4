@@ -9,7 +9,7 @@
 set -u
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-SCRIPT="$HERE/../../plugins/p4-temportal/skills/claude-directory/scripts/quickstart.sh"
+SCRIPT="$HERE/../../plugins/temportal/skills/claude-directory/scripts/quickstart.sh"
 SH=${1:-sh}
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/quickstart-test.XXXXXX") || exit 2
@@ -236,7 +236,7 @@ status=$(git -C "$P" status --porcelain)
 has "$status" "D  .claude/settings.json" "the project's status"
 has "$status" "D  .claude/skills/x/SKILL.md" "the project's status"
 hasnt "$status" "??" "the project's status"
-is "$(git -C "$P" branch --list 'p4-temportal-*')" "" "the temporary branch is gone"
+is "$(git -C "$P" branch --list 'temportal-*')" "" "the temporary branch is gone"
 is "$(git -C "$P/.claude" status --porcelain)" "" ".claude's status"
 has "$(cat "$P/.claude/settings.json")" '{"a":2}' "the existing settings.json is kept"
 has "$(qs plan --project "$P")" "sets no plansDirectory" "plan after apply"
@@ -565,14 +565,14 @@ is "$(pre "not json")" "" "input that is not JSON"
 CASE=hook-session
 ses() { printf '{"session_id":"s","cwd":"%s","hook_event_name":"SessionStart","source":"%s"}' "$(nat "$1")" "${2:-startup}" | qs hook-session; }
 out=$(ses "$WORK/fresh")
-has "$out" "p4-temportal: this session's project is $(nat "$WORK/fresh"), a git repository, and its .claude/ directory is a git repository of its own" "a project that is set up"
+has "$out" "temportal: this session's project is $(nat "$WORK/fresh"), a git repository, and its .claude/ directory is a git repository of its own" "a project that is set up"
 hasnt "$out" "Where this project's Claude Code files belong" "a project that is set up"
 hasnt "$out" "Auto memory is not kept" "a project that is set up"
 is "$(printf '%s\n' "$out" | grep -c .)" 1 "lines for a project that is set up"
 is "$(ses "$WORK/fresh" compact)" "$out" "the same facts after a compaction"
 out=$(ses "$WORK/tracked-refuse")
 has "$out" "have no repository of their own yet: .claude/ is a plain folder" "a project that needs the init"
-has "$out" "/p4-temportal:claude-directory" "a project that needs the init"
+has "$out" "/temportal:claude-directory" "a project that needs the init"
 has "$out" "Where this project's Claude Code files belong" "a project that needs the init"
 out=$(ses "$WORK/norepo")
 has "$out" "is not inside a git repository, so it is not a project" "a directory outside any repository"

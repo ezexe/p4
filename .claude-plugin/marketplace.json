@@ -8,8 +8,8 @@
   },
   "plugins": [
     {
-      "name": "p4-temportal",
-      "source": "./lbiza/plugins/p4-temportal"
+      "name": "temportal",
+      "source": "./lbiza/plugins/temportal"
     }
   ]
 }

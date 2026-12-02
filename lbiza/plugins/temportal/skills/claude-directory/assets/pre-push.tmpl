@@ -1,5 +1,5 @@
 #!/bin/sh
-# Put here by p4-temportal's claude-directory quickstart. This repository versions a project's local Claude Code
+# Put here by temportal's claude-directory quickstart. This repository versions a project's local Claude Code
 # settings and its memory, and either can hold a credential. A push whose commits add or remove a credential-like
 # value is refused, and the commits are named without the value being printed. `git push --no-verify` pushes anyway.
 
@@ -21,7 +21,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   )
   if [ -n "$hits" ]; then
     found=1
-    echo "p4-temportal: these commits of $local_ref hold credential-like values:" >&2
+    echo "temportal: these commits of $local_ref hold credential-like values:" >&2
     printf '%s\n' "$hits" | sort -u >&2
   fi
 done

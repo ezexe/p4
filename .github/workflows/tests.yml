@@ -38,9 +38,9 @@ jobs:
           claude --version
       - name: Validate the catalog
         run: claude plugin validate . --strict
-      - name: Validate p4-temportal
+      - name: Validate temportal
         if: ${{ !cancelled() }}
-        run: claude plugin validate lbiza/plugins/p4-temportal --strict
+        run: claude plugin validate lbiza/plugins/temportal --strict
 
   # The quickstart is one sh script that needs git alone. Its test builds every repository it reads or writes in a
   # temporary directory, with a home directory of its own, and the runner's sh is dash.
@@ -50,4 +50,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Test the claude-directory quickstart
-        run: sh lbiza/tests/p4-temportal/quickstart.test.sh
+        run: sh lbiza/tests/temportal/quickstart.test.sh
