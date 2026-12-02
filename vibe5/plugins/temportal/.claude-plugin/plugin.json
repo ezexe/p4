@@ -1,6 +1,6 @@
 {
   "name": "temportal",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Makes a project's .claude/ a git repository of its own, committed as checkpoints, and keeps a running rubric of what of Claude Code's reference pages and of the project's recurring turns is cloned into it.",
   "author": {
     "name": "ezexe"
