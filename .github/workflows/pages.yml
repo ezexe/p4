@@ -1,13 +1,13 @@
 name: pages
 
-# The pages at https://ezexe.github.io/p4/: the files under .pages/, published as they are, so .pages/index.html is the
-# site's first page. Needs Settings → Pages → Source: GitHub Actions.
+# The pages at https://ezexe.github.io/p4/: the files under .github/pages/, published as they are, so
+# .github/pages/index.html is the site's first page. Needs Settings → Pages → Source: GitHub Actions.
 
 on:
   push:
     branches: [main]
     paths:
-      - ".pages/**"
+      - ".github/pages/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: .pages
+          path: .github/pages
   deploy:
     needs: build
     runs-on: ubuntu-latest
