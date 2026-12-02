@@ -269,41 +269,46 @@ cache_refused() {
 }
 
 # rubric_split: the rubric's two parts, each as the lines under its heading, in $TMPD/part-skills and
-# $TMPD/part-plugins. A part the file does not hold is empty. A file with neither heading is a rubric from before the
-# parts, which skillex 0.4.0 and earlier wrote and which held the skills alone. It is read as the skills' part: its
-# entries' headings, "## name", are read as "### name", and of what stands before its first entry the lines
-# "- Key: value" and the rows of a table are kept. The rest said what the file was, which the title says now.
+# $TMPD/part-plugins. A part the file does not hold is empty.
+#
+# A file that is not laid out as the head of this file says is no rubric this script recognises, and none of it is
+# read: what was found is written to $TMPD/rubric-fault, a line for each fault, and rubric_fault gives the first. Such
+# a file holds text and neither heading, or a heading "## ..." that is neither part's.
 rubric_split() {
   : > "$TMPD/part-skills"
   : > "$TMPD/part-plugins"
+  : > "$TMPD/rubric-fault"
   [ -f "$A_ROOT/$RUBRIC_REL" ] || return 0
-  tr -d '\r' < "$A_ROOT/$RUBRIC_REL" | awk -v skills="$TMPD/part-skills" -v plugins="$TMPD/part-plugins" '
-    { line[NR] = $0 }
-    /^## (Skills|Plugins)[ \t]*$/ { parts = 1 }
-    END {
-      if (parts) {
-        out = ""
-        for (i = 1; i <= NR; i++) {
-          l = line[i]
-          if (l ~ /^## /) {
-            out = ""
-            if (l ~ /^## Skills[ \t]*$/) out = skills
-            else if (l ~ /^## Plugins[ \t]*$/) out = plugins
-            continue
-          }
-          if (out != "") print l > out
-        }
-      } else {
-        for (i = 1; i <= NR; i++) {
-          l = line[i]
-          if (l ~ /^## /) {
-            body = 1
-            print "#" l > skills
-          } else if (body || l ~ /^- [A-Za-z][A-Za-z ]*: / || l ~ /^\|/) print l > skills
-        }
-      }
-    }'
+  tr -d '\r' < "$A_ROOT/$RUBRIC_REL" | awk -v skills="$TMPD/part-skills" -v plugins="$TMPD/part-plugins" \
+    -v fault="$TMPD/rubric-fault" '
+    /^## / {
+      out = ""
+      if ($0 ~ /^## Skills[ \t]*$/) out = skills
+      else if ($0 ~ /^## Plugins[ \t]*$/) out = plugins
+      else print "line " NR " is the heading \"" substr($0, 1, 60) "\", and a rubric has no part but ## Skills and ## Plugins" > fault
+      if (out != "") parts = 1
+      next
+    }
+    /[^ \t]/ { text = 1 }
+    out != "" { print > out }
+    END { if (text && !parts) print "it has no ## Skills or ## Plugins part" > fault }'
 }
+
+# rubric_fault: what rubric_split and part_load found that makes the file no rubric this script recognises, in
+# R_FAULT, or nothing there when they found none. With a fault, nothing of the file stays read: the parts, the
+# entries and the transcripts are emptied, so that no command acts on half of a file it does not know.
+rubric_fault() {
+  R_FAULT=$(sed -n 1p "$TMPD/rubric-fault" 2>/dev/null)
+  [ -n "$R_FAULT" ] || return 0
+  : > "$TMPD/part-skills"
+  : > "$TMPD/part-plugins"
+  : > "$TMPD/rubric"
+  rm -rf "$TMPD/tr"
+  mkdir -p "$TMPD/tr"
+}
+
+# What a command says of a file that rubric_fault names a fault in, after the fault.
+RUBRIC_STAYS="The file stays as it is: move it away or remove it, and assess writes a rubric"
 
 # has_text FILE: FILE holds a line that is not blank.
 has_text() { [ -f "$1" ] && grep -q '[^[:space:]]' "$1"; }
@@ -335,24 +340,26 @@ part_commit() {
 # give is -, and a verdict it does not give is unassessed. An entry's lines "- Key: value" stand under its heading,
 # and its transcript stands below them, after a blank line.
 #
-# A row of a table of scores is read too, as skillex wrote it before 0.4.0, and plugio 0.1.0 after it: its reason is
-# its transcript, its score is let go, and its verdicts adopt and unscored are read as clone and unassessed.
+# What the part holds that is none of this is a fault, written as a line to $TMPD/rubric-fault for rubric_fault: a
+# line before the first entry that is no "- Key: value", an entry's heading that is no name or that stands twice, and
+# a verdict that is not clone, skip or unassessed.
 part_load() {
   : > "$TMPD/rubric"
   rm -rf "$TMPD/tr"
   mkdir -p "$TMPD/tr" || return 1
   [ -f "$2" ] || return 0
-  awk -v kind="$1" -v dir="$TMPD/tr" '
+  awk -v kind="$1" -v dir="$TMPD/tr" -v fault="$TMPD/rubric-fault" '
     function good(n) { return n ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ }
     function dash(t) { return t == "" ? "-" : t }
-    function verdict(v) {
-      if (v == "adopt") return "clone"
-      if (v == "unscored" || v == "") return "unassessed"
+    function verdict(n, v) {
+      if (v == "") return "unassessed"
+      if (v != "clone" && v != "skip" && v != "unassessed")
+        print "the entry for " n " in its part for the " kind " has the verdict \"" substr(v, 1, 40) "\", which is not clone, skip or unassessed" >> fault
       return v
     }
     function out(n, v, scope, key, when) {
-      if (kind == "skills") printf "%s\t%s\t%s\t%s\n", n, verdict(v), dash(key), dash(when)
-      else printf "%s\t%s\t%s\t%s\t%s\n", n, dash(scope), verdict(v), dash(key), dash(when)
+      if (kind == "skills") printf "%s\t%s\t%s\t%s\n", n, verdict(n, v), dash(key), dash(when)
+      else printf "%s\t%s\t%s\t%s\t%s\n", n, dash(scope), verdict(n, v), dash(key), dash(when)
     }
     function flush() {
       if (name == "") return
@@ -366,7 +373,10 @@ part_load() {
       n = $0
       sub(/^### +/, "", n)
       sub(/[ \t]+$/, "", n)
-      if (!good(n) || (n in seen)) next
+      if (!good(n) || (n in seen)) {
+        print "its part for the " kind " has the heading \"" substr($0, 1, 60) "\", which " (good(n) ? "stands twice" : "names no entry") >> fault
+        next
+      }
       seen[n] = 1
       name = n
       split("", f)
@@ -376,29 +386,11 @@ part_load() {
       printf "" > (dir "/" name)
       next
     }
-    name == "" && !entries && /^\|/ {
-      c = split($0, t, "|")
-      for (i = 2; i < c; i++) gsub(/^[ \t]+|[ \t]+$/, "", t[i])
-      if (kind == "skills") {
-        # | Skill | Score | Verdict | Tree | Reason |
-        if (c < 7 || t[2] == "Skill" || !good(t[2]) || (t[2] in seen)) next
-        r = t[6]
-        for (i = 7; i < c; i++) r = r "|" t[i]
-        out(t[2], t[4], "", t[5], "")
-      } else {
-        # | Plugin | Scope | Score | Verdict | Key | Reason |
-        if (c < 8 || t[2] == "Plugin" || !good(t[2]) || (t[2] in seen)) next
-        r = t[7]
-        for (i = 8; i < c; i++) r = r "|" t[i]
-        out(t[2], t[5], t[3], t[6], "")
-      }
-      seen[t[2]] = 1
-      gsub(/^[ \t]+|[ \t]+$/, "", r)
-      print r > (dir "/" t[2])
-      close(dir "/" t[2])
+    name == "" {
+      if (!entries && /[^ \t]/ && $0 !~ /^- [A-Za-z][A-Za-z ]*:( |$)/)
+        print "its part for the " kind " has the line \"" substr($0, 1, 60) "\" before its first entry, where only lines \"- Key: value\" stand" >> fault
       next
     }
-    name == "" { next }
     /^[ \t]*$/ {
       if (at == 1) at = 2
       else if (at == 3) blanks++

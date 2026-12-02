@@ -441,9 +441,9 @@ is "$(key "$(px status --repo "$P")" far_searched)" never "far_searched after a 
 check test ! -e "$P/.claude"
 
 CASE=assess-refusals
-out=$(printf '## alpha: adopt\nA transcript.\n' | px assess --repo "$P" 2>&1)
+out=$(printf '## alpha: maybe\nA transcript.\n' | px assess --repo "$P" 2>&1)
 is "$?" 2 "exit for a verdict that is neither"
-has "$out" "the verdict is clone or skip, not adopt" "refusal"
+has "$out" "the verdict is clone or skip, not maybe" "refusal"
 out=$(printf '## omega: clone\nA transcript.\n' | px assess --repo "$P" 2>&1)
 is "$?" 2 "exit for a plugin upstream lacks"
 has "$out" "upstream has no plugin named omega" "refusal"
@@ -452,8 +452,8 @@ is "$?" 2 "exit for a name the renames map alone holds"
 out=$(printf '## alpha: clone\n\n## beta: skip\nA transcript.\n' | px assess --repo "$P" 2>&1)
 is "$?" 2 "exit for an entry with no transcript"
 has "$out" "the entry for alpha has no transcript under it" "refusal"
-out=$(printf 'alpha 7 clone a line of the old kind\n' | px assess --repo "$P" 2>&1)
-is "$?" 2 "exit for a line of score's kind"
+out=$(printf 'alpha clone a line that is no entry\n' | px assess --repo "$P" 2>&1)
+is "$?" 2 "exit for text before any entry"
 has "$out" "line 1: text stands before the first line" "refusal"
 out=$(printf '## alpha: clone\nOne.\n### beta\n' | px assess --repo "$P" 2>&1)
 is "$?" 2 "exit for a transcript line that begins with ###"
@@ -483,7 +483,6 @@ has "$rb" "## Plugins
 
 ### alpha" "rubric"
 hasnt "$rb" "Far searched" "rubric"
-hasnt "$rb" "Score" "rubric"
 has "$rb" "### alpha
 
 - Verdict: skip
@@ -614,7 +613,7 @@ out=$(px assess --repo "$P" < /dev/null)
 is "$(key "$out" commit)" "$C2" "assess's commit"
 is "$(key "$out" unassessed)" "" "unassessed after pins moved"
 is "$(key "$out" clone)" "alpha gamma" "clone after pins moved"
-is "$(key "$out" far_searched)" "$C1" "the last search, which was at an earlier commit"
+is "$(key "$out" far_searched)" "$C1" "the last search, which was at another commit"
 rb=$(cat "$P/.claude/skillex/rubric.md")
 has "$rb" "- Commit: $C2" "rubric"
 has "$rb" "### gamma
@@ -895,9 +894,9 @@ refused "$E" "the active repo tracks files in it, so it came with the repo and w
 # The same folder, tracked by no repo: its config holds what git clone does not write.
 git -C "$E" rm -rq --cached .claude/c.git
 echo "/.claude/c.git/" >> "$E/.git/info/exclude"
-commit "$E" "the kept copy, no longer tracked"
+commit "$E" "the kept copy, tracked by no repo"
 refused "$E" "its config sets protocol.ext.allow, which git clone does not write to a kept copy" "for a config that names a command"
-# A folder with no file that marks it, which is how a kept copy of skillex 0.5.0 and earlier is found.
+# A folder with no file that marks it.
 rm "$E/.claude/c.git/skillex-kept"
 refused "$E" "it lacks the file skillex-kept that skillex writes into a copy it makes" "for a folder with no mark"
 # A path that leaves the active repo by .., a folder of the active repo outside .claude/, and a folder in another
@@ -984,16 +983,16 @@ echo '{ "hooks": {} }' > "$FAR/gh/accent-org/accent-plugin.git/hooks.json"
 commit "$FAR/gh/accent-org/accent-plugin.git" "nested 1"
 N1=$(git -C "$FAR/gh/accent-org/accent-plugin.git" rev-parse HEAD)
 
-# legacy is pinned to a commit that is not a branch's head, in a repo that is asked as old hosts are.
-far_repo "$FAR/legacy"
-mkdir -p "$FAR/legacy/.claude-plugin"
+# idless is pinned to a commit that is not a branch's head, on a host that gives no commit by its id.
+far_repo "$FAR/idless"
+mkdir -p "$FAR/idless/.claude-plugin"
 # Its own manifest gives the plugin another name than the catalog's entry does.
-printf '{ "name": "legacy-plugin" }\n' > "$FAR/legacy/.claude-plugin/plugin.json"
-echo "legacy 1" > "$FAR/legacy/file.txt"
-commit "$FAR/legacy" "legacy 1"
-L1=$(git -C "$FAR/legacy" rev-parse HEAD)
-echo "legacy 2" > "$FAR/legacy/file.txt"
-commit "$FAR/legacy" "legacy 2"
+printf '{ "name": "idless-plugin" }\n' > "$FAR/idless/.claude-plugin/plugin.json"
+echo "idless 1" > "$FAR/idless/file.txt"
+commit "$FAR/idless" "idless 1"
+L1=$(git -C "$FAR/idless" rev-parse HEAD)
+echo "idless 2" > "$FAR/idless/file.txt"
+commit "$FAR/idless" "idless 2"
 
 UP2="$WORK/upstream2"
 CATALOG2="$UP2/.claude-plugin/marketplace.json"
@@ -1018,7 +1017,7 @@ cat > "$WORK/catalog2.json" <<'EOF'
     { "author": { "name": "inner \"author\"", "url": "https://example.invalid/a\/b" }, "lspServers": { "x": { "command": "x-ls", "args": ["--stdio", "{\"a\": [1, 2]}"], "env": {}, "n": -1.5e3, "on": true, "off": null } }, "skills": ["./a", "./b"], "keywords": [], "strict": false, "tags": [], "name": "nested", "description": "Café é line\none \\ two.", "version": "2.0.0", "category": "development", "userConfig": { "k": { "description": "an escape \q that JSON lacks" } }, "hooks": "./hooks.json", "source": { "source": "github", "repo": "accent-org/accent-plugin", "sha": "@N1@" } },
     { "name": "loose", "description": "Follows a branch.", "source": { "source": "url", "url": "@FAR@/gamma" } },
     { "name": "lost", "description": "Is pinned to a commit its repo lacks.", "source": { "source": "url", "url": "@FAR@/gamma", "sha": "9999999999999999999999999999999999999999" } },
-    { "name": "legacy", "description": "Lives on a host that gives no commit by its id.", "source": { "source": "url", "url": "@FURL@/legacy", "sha": "@L1@" } },
+    { "name": "idless", "description": "Lives on a host that gives no commit by its id.", "source": { "source": "url", "url": "@FURL@/idless", "sha": "@L1@" } },
     { "name": "xtool", "description": "Works with xtool.", "category": "development", "source": { "source": "command", "command": "xtool plugin path" } }
   ]
 }
@@ -1209,7 +1208,7 @@ has "$pl" "[clone:loose] git clone $NFAR/gamma into .claude/skills/loose/, with 
 hasnt "$pl" ":xtool]" "a command source in a plan"
 has "$pl" "  - The rubric says clone for xtool, but its source is a command, and a plugin that a command supplies is never cloned." "a command source"
 has "$pl" "  - The catalog pins no commit for loose, so its clone follows a branch of $NFAR/gamma, and nothing here can say when it is behind." "an entry that names no commit"
-hasnt "$pl" "legacy" "a far entry that has no row, in a plan"
+hasnt "$pl" "idless" "a far entry that has no row, in a plan"
 : > "$STUB_LOG"
 out=$(apply2 "$T")
 is "$?" 1 "apply's exit with a commit that is nowhere among the clones"
@@ -1370,25 +1369,25 @@ fi
 CASE=host-without-ids
 assess2 "$T" "lost skip Its commit is nowhere
 xtool skip Its source is a command
-legacy clone Wanted" >/dev/null
+idless clone Wanted" >/dev/null
 git config --global protocol.version 0
 : > "$STUB_LOG"
 out=$(apply2 "$T")
 is "$?" 0 "apply's exit on a host that gives no commit by its id"
 git config --global --unset protocol.version
-has "$out" "done     clone:legacy" "apply"
-has "$out" "         the clone's own manifest names the plugin legacy-plugin, so legacy-plugin@skills-dir was disabled too" "a clone whose manifest gives another name than its entry"
-is "$(calls)" "absent plugin disable legacy@skills-dir --scope local
-absent plugin disable legacy-plugin@skills-dir --scope local" "the calls for a clone whose manifest gives another name: both ids"
-has "$(local_settings "$T")" '"legacy@skills-dir": false' "the settings, under the entry's name"
-has "$(local_settings "$T")" '"legacy-plugin@skills-dir": false' "the settings, under the manifest's name"
-is "$(key "$(p2 status --repo "$T")" disabled)" "alpha delta gamma legacy loose nested plain" "disabled"
+has "$out" "done     clone:idless" "apply"
+has "$out" "         the clone's own manifest names the plugin idless-plugin, so idless-plugin@skills-dir was disabled too" "a clone whose manifest gives another name than its entry"
+is "$(calls)" "absent plugin disable idless@skills-dir --scope local
+absent plugin disable idless-plugin@skills-dir --scope local" "the calls for a clone whose manifest gives another name: both ids"
+has "$(local_settings "$T")" '"idless@skills-dir": false' "the settings, under the entry's name"
+has "$(local_settings "$T")" '"idless-plugin@skills-dir": false' "the settings, under the manifest's name"
+is "$(key "$(p2 status --repo "$T")" disabled)" "alpha delta gamma idless loose nested plain" "disabled"
 is "$(hook2 "$T")" "" "session hook with a current rubric and every clone here"
-is "$(cfg legacy remote.origin.url)" "$FURL/legacy" "origin"
-is "$(at "$K/legacy" 'HEAD^{tree}')" "$(at "$FAR/legacy" "$L1^{tree}")" "the tree, which is the pinned commit's and not the branch's"
-is "$(cat "$K/legacy/file.txt")" "legacy 1" "a file at the pinned commit"
-is "$(cfg legacy skillex.pin)" "$L1" "skillex.pin"
-is "$(how legacy far)" yes "the clone"
+is "$(cfg idless remote.origin.url)" "$FURL/idless" "origin"
+is "$(at "$K/idless" 'HEAD^{tree}')" "$(at "$FAR/idless" "$L1^{tree}")" "the tree, which is the pinned commit's and not the branch's"
+is "$(cat "$K/idless/file.txt")" "idless 1" "a file at the pinned commit"
+is "$(cfg idless skillex.pin)" "$L1" "skillex.pin"
+is "$(how idless far)" yes "the clone"
 
 CASE=enable-and-disable
 AH=$(at "$K/alpha" HEAD)
@@ -1417,8 +1416,8 @@ is "$(calls)" "present plugin enable alpha@skills-dir --scope local" "the call t
 is "$(ran_in)" "$(nat "$T")" "the directory the claude command ran in"
 has "$(local_settings "$T")" '"alpha@skills-dir": true' "the settings after enabling"
 has "$(local_settings "$T")" '"gamma@skills-dir": false' "the settings of another clone"
-is "$(said "$out" disabled)" "delta gamma legacy loose nested plain" "disabled, as apply says it"
-is "$(key "$(p2 status --repo "$T")" disabled)" "delta gamma legacy loose nested plain" "disabled after enabling"
+is "$(said "$out" disabled)" "delta gamma idless loose nested plain" "disabled, as apply says it"
+is "$(key "$(p2 status --repo "$T")" disabled)" "delta gamma idless loose nested plain" "disabled after enabling"
 is "$(at "$K/alpha" HEAD)" "$AH" "the clone's commit after enabling"
 is "$(git -C "$K/alpha" status --porcelain)" "" "the clone's status after enabling"
 is "$(how alpha)" yes "the clone after enabling"
@@ -1431,7 +1430,7 @@ has "$out" "done     disable:gamma" "apply"
 is "$(calls)" "present plugin disable alpha@skills-dir --scope local
 present plugin disable gamma@skills-dir --scope local" "the calls that disable"
 has "$(local_settings "$T")" '"alpha@skills-dir": false' "the settings after disabling"
-is "$(key "$(p2 status --repo "$T")" disabled)" "alpha delta gamma legacy loose nested plain" "disabled after disabling"
+is "$(key "$(p2 status --repo "$T")" disabled)" "alpha delta gamma idless loose nested plain" "disabled after disabling"
 is "$(at "$K/alpha" HEAD)" "$AH" "the clone's commit after disabling"
 is "$(files "$K/alpha")" "./.claude-plugin/plugin.json ./run.sh ./skills/alpha/SKILL.md " "the clone's files after disabling"
 # apply --now enables as well, in the same run that lists it: an agent enables a clone it has read without a plan
@@ -1443,24 +1442,24 @@ has "$out" "  1. [enable:alpha] claude plugin enable alpha@skills-dir --scope lo
 has "$out" "done     enable:alpha" "apply --now with --enable"
 is "$(calls)" "present plugin enable alpha@skills-dir --scope local" "the call that enables, from apply --now"
 has "$(local_settings "$T")" '"alpha@skills-dir": true' "the settings after apply --now with --enable"
-is "$(key "$(p2 status --repo "$T")" disabled)" "delta gamma legacy loose nested plain" "disabled after apply --now with --enable"
+is "$(key "$(p2 status --repo "$T")" disabled)" "delta gamma idless loose nested plain" "disabled after apply --now with --enable"
 p2 apply --repo "$T" --now --disable alpha >/dev/null 2>&1
 # A clone whose manifest gives another name is enabled under that name, and the entry's name with it.
-pl=$(p2 plan --repo "$T" --enable legacy)
-has "$pl" "[enable:legacy] claude plugin enable legacy-plugin@skills-dir --scope local" "enabling a clone whose manifest gives another name"
+pl=$(p2 plan --repo "$T" --enable idless)
+has "$pl" "[enable:idless] claude plugin enable idless-plugin@skills-dir --scope local" "enabling a clone whose manifest gives another name"
 : > "$STUB_LOG"
-out=$(p2 apply --repo "$T" --plan "$(plan_id "$pl")" --enable legacy 2>&1)
+out=$(p2 apply --repo "$T" --plan "$(plan_id "$pl")" --enable idless 2>&1)
 is "$?" 0 "apply's exit"
-is "$(calls)" "absent plugin enable legacy-plugin@skills-dir --scope local
-present plugin enable legacy@skills-dir --scope local" "the calls that enable both ids"
-has "$(local_settings "$T")" '"legacy-plugin@skills-dir": true' "the settings after enabling both ids"
-has "$(local_settings "$T")" '"legacy@skills-dir": true' "the settings after enabling both ids"
-hasnt "$(local_settings "$T")" 'legacy@skills-dir": false' "the settings after enabling both ids"
+is "$(calls)" "absent plugin enable idless-plugin@skills-dir --scope local
+present plugin enable idless@skills-dir --scope local" "the calls that enable both ids"
+has "$(local_settings "$T")" '"idless-plugin@skills-dir": true' "the settings after enabling both ids"
+has "$(local_settings "$T")" '"idless@skills-dir": true' "the settings after enabling both ids"
+hasnt "$(local_settings "$T")" 'idless@skills-dir": false' "the settings after enabling both ids"
 is "$(key "$(p2 status --repo "$T")" disabled)" "alpha delta gamma loose nested plain" "disabled"
-out=$(p2 apply --repo "$T" --now --disable legacy 2>&1)
-has "$(local_settings "$T")" '"legacy-plugin@skills-dir": false' "the settings after disabling under the manifest's name"
-has "$(local_settings "$T")" '"legacy@skills-dir": true' "the entry's name, which disabling leaves as it was"
-is "$(key "$(p2 status --repo "$T")" disabled)" "alpha delta gamma legacy loose nested plain" "disabled, read under the manifest's name"
+out=$(p2 apply --repo "$T" --now --disable idless 2>&1)
+has "$(local_settings "$T")" '"idless-plugin@skills-dir": false' "the settings after disabling under the manifest's name"
+has "$(local_settings "$T")" '"idless@skills-dir": true' "the entry's name, which disabling leaves as it was"
+is "$(key "$(p2 status --repo "$T")" disabled)" "alpha delta gamma idless loose nested plain" "disabled, read under the manifest's name"
 # The claude command fails, or is missing.
 out=$(STUB_FAIL=always p2 apply --repo "$T" --now --disable nested --disable plain 2>&1)
 is "$?" 1 "apply's exit where disabling fails"
@@ -1469,7 +1468,7 @@ has "$out" "FAILED   disable:plain: " "the action after one that failed"
 out=$(SKILLEX_CLAUDE="$WORK/bin/no-such-claude" p2 apply --repo "$T" --now --disable nested 2>&1)
 is "$?" 1 "apply's exit where the claude command is missing"
 has "$out" "FAILED   disable:nested: it needs the claude command, which was not found as $WORK/bin/no-such-claude" "apply"
-is "$(key "$(p2 status --repo "$T")" disabled)" "alpha delta gamma legacy loose nested plain" "disabled, which a failure left as it was"
+is "$(key "$(p2 status --repo "$T")" disabled)" "alpha delta gamma idless loose nested plain" "disabled, which a failure left as it was"
 
 CASE=pins-move-clones
 printf 'line one\nline two\nline three\nline four\nline five\nline six\nline 7\n' > "$FAR/gamma/README.md"
@@ -1717,78 +1716,64 @@ has "$out" "done     clone:alpha" "apply"
 hasnt "$out" "settings.local.json" "apply, where .claude does not track the settings"
 is "$(git -C "$G2/.claude" status --porcelain)" "?? settings.local.json" ".claude's status, where it does not track the settings"
 
-# ----------------------------------------------------------------------------------- what the plugio plugin left
+# ------------------------------------------------------------------------------- a file that is no rubric
 
-# Before its skill became this one, the plugio plugin kept the plugins' rubric in .claude/plugio/rubric.md, as a
-# table of scores, and marked its clones with its own name. Any run in the active repo takes the clones over, and the
-# first assess the rubric.
-CASE=from-plugio
-PK="$G2/.claude/skills/alpha"
-PKEY=$(awk '/^### alpha$/ { on = 1 } on && /^- Key: / { print substr($0, 8); exit }' "$G2/.claude/skillex/rubric.md")
-git -C "$PK" config --rename-section skillex plugio
-git -C "$PK" update-ref refs/plugio/upstream "$(git -C "$PK" rev-parse refs/skillex/upstream)"
-git -C "$PK" update-ref -d refs/skillex/upstream
-GIT_AUTHOR_NAME=plugio GIT_AUTHOR_EMAIL=plugio@localhost GIT_COMMITTER_NAME=plugio GIT_COMMITTER_EMAIL=plugio@localhost \
-  git -C "$PK" commit -q --allow-empty -m "a commit plugio made"
-mkdir -p "$G2/.claude/plugio"
-cat > "$G2/.claude/plugio/rubric.md" <<EOF
-# Plugin rubric
-
-The plugins of the upstream catalog, scored against the active repo.
-
-- Source: $UP2
-- Branch: main
-- Commit: $(git -C "$UP2" rev-parse HEAD)
-- Written: 2026-12-02
-- Far searched: $(git -C "$UP2" rev-parse HEAD) words
-
-| Plugin | Scope | Score | Verdict | Key | Reason |
-|---|---|---|---|---|---|
-| alpha | near | 9 | clone | $PKEY | Wanted, as plugio wrote it |
-EOF
-git -C "$G2/.claude" rm -q skillex/rubric.md
-git -C "$G2/.claude" add plugio/rubric.md
-git -C "$G2/.claude" commit -qm "plugio's rubric"
-refute git -C "$PK" config --get skillex.entry
-st=$(p2 status --repo "$G2")
-is "$(git -C "$PK" config --get skillex.entry)" alpha "the mark of plugio's clone, renamed"
-is "$(git -C "$PK" config --get skillex.path)" plugins/alpha "the path of plugio's clone, renamed"
-refute git -C "$PK" config --get plugio.entry
-check git -C "$PK" rev-parse -q --verify refs/skillex/upstream
-refute git -C "$PK" rev-parse -q --verify refs/plugio/upstream
-is "$(key "$st" cloned)" alpha "cloned, of plugio's clone"
-is "$(key "$st" edited)" "" "edited, where plugio's commits count as the script's"
-is "$(key "$st" rubric)" current "rubric, read from plugio's"
-is "$(key "$st" near_clone)" alpha "near_clone, read from plugio's rubric"
-is "$(key "$st" far_searched)" "$(git -C "$UP2" rev-parse HEAD)" "far_searched, read from plugio's rubric"
-has "$(entry "$(p2 catalog --repo "$G2")" alpha)" "  rubric=current (clone)
-  cloned=yes" "plugio's clone in the catalog"
-has "$(entry "$(p2 catalog --repo "$G2")" alpha)" "  | Wanted, as plugio wrote it" "a reason read as a transcript"
-has "$(p2 plan --repo "$G2")" "apply would do nothing" "plan, with plugio's clone in place"
-out=$(p2 assess --repo "$G2" < /dev/null)
-has "$out" "committed in .claude's repo" "assess"
-refute test -e "$G2/.claude/plugio"
-rb=$(cat "$G2/.claude/skillex/rubric.md")
-has "$rb" "- Far searched: $(git -C "$UP2" rev-parse HEAD) words" "plugio's last search, carried"
-has "$rb" "### alpha
-
-- Verdict: clone
-- Scope: near
-- Key: $PKEY
-
-Wanted, as plugio wrote it" "plugio's rubric, written again"
-is "$(git -C "$G2/.claude" show --name-status --format= HEAD | LC_ALL=C sort)" "$(printf 'A\tskillex/rubric.md\nD\tplugio/rubric.md')" "the commit that takes plugio's rubric over"
-is "$(git -C "$G2/.claude" status --porcelain)" "?? settings.local.json" ".claude's status after the rubric was taken over"
-# plugio's file, gone by hand while .claude's repo still tracks it: the next assess commits its going.
-mkdir -p "$G2/.claude/plugio"
-printf '%s\n' "| alpha | near | 9 | clone | $PKEY | Wanted |" >"$G2/.claude/plugio/rubric.md"
-git -C "$G2/.claude" add plugio/rubric.md
-git -C "$G2/.claude" commit -qm "plugio's rubric, back"
-rm -r "$G2/.claude/plugio"
-out=$(p2 assess --repo "$G2" < /dev/null)
-has "$out" "committed in .claude's repo" "assess, after plugio's file went by hand"
-is "$(git -C "$G2/.claude" show --name-status --format= HEAD)" "$(printf 'D\tplugio/rubric.md')" "the commit of a going that came before the run"
-is "$(git -C "$G2/.claude" status --porcelain)" "?? settings.local.json" ".claude's status after that commit"
+# A file at the rubric's place that is not laid out as a rubric is none this script recognises. Nothing of it is read,
+# every command says what was found, and assess does not write over it.
+CASE=unrecognised-rubric
+X="$WORK/unrecognised"
+XF="$X/.claude/skillex/rubric.md"
+newrepo "$X"
+mkdir -p "$X/.claude/skillex"
+STAYS="The file stays as it is: move it away or remove it, and assess writes a rubric."
+# unrecognised FAULT NOTE: the file in $XF is no rubric, each command says FAULT of it, and it stays as it is.
+unrecognised() {
+  un_was=$(cat "$XF")
+  un_said=".claude/skillex/rubric.md is no rubric that skillex recognises: $1. $STAYS"
+  un_out=$(p2 status --repo "$X")
+  is "$(key "$un_out" rubric)" unrecognised "rubric, $2"
+  is "$(key "$un_out" rubric_fault)" "$1" "rubric_fault, $2"
+  is "$(key "$un_out" rubric_commit)" none "rubric_commit, $2"
+  is "$(key "$un_out" unassessed)" "" "unassessed, $2"
+  un_out=$(p2 catalog --repo "$X")
+  is "$(key "$un_out" rubric_fault)" "$1" "catalog's rubric_fault, $2"
+  hasnt "$un_out" "transcript" "catalog, $2"
+  hasnt "$un_out" "rubric=current" "catalog, $2"
+  has "$(p2 plan --repo "$X")" "There is no plan: $un_said" "plan, $2"
+  un_out=$(p2 apply --repo "$X" --now 2>&1)
+  is "$?" 2 "apply's exit, $2"
+  has "$un_out" "apply: $un_said Nothing was changed." "apply, $2"
+  un_out=$(printf '## alpha: clone\nWanted.\n' | p2 assess --repo "$X" 2>&1)
+  is "$?" 2 "assess's exit, $2"
+  has "$un_out" "assess: $un_said Nothing was changed." "assess, $2"
+  un_out=$(hook2 "$X")
+  has "$un_out" "skillex: in the active repo, $(nat "$X"), $un_said Until then the /skillex:plugin skill reads nothing of it." "session hook, $2"
+  hasnt "$un_out" "says to clone" "session hook, $2"
+  is "$(cat "$XF")" "$un_was" "the file, $2"
+}
+# A file whose heading is neither part's.
+printf '# Rubric\n\n## Notes\n\nSome notes.\n' > "$XF"
+unrecognised "line 3 is the heading \"## Notes\", and a rubric has no part but ## Skills and ## Plugins" "for a file with a heading that is neither part's"
+# A file of text with no heading at all.
+printf 'Some notes.\n' > "$XF"
+unrecognised "it has no ## Skills or ## Plugins part" "for a file with no part"
+# A part that holds text where the lines "- Key: value" stand.
+printf '# Rubric\n\n## Plugins\n\n- Source: x\n- Branch: main\n- Commit: %s\n\nSome notes.\n' "$(git -C "$UP2" rev-parse HEAD)" > "$XF"
+unrecognised "its part for the plugins has the line \"Some notes.\" before its first entry, where only lines \"- Key: value\" stand" "for a part that holds text before its entries"
+# An entry whose verdict is none the script writes.
+printf '# Rubric\n\n## Plugins\n\n- Source: x\n- Branch: main\n- Commit: %s\n\n### alpha\n\n- Verdict: maybe\n\nWanted.\n' "$(git -C "$UP2" rev-parse HEAD)" > "$XF"
+unrecognised "the entry for alpha in its part for the plugins has the verdict \"maybe\", which is not clone, skip or unassessed" "for an entry with a verdict of another word"
+# An entry that stands twice.
+printf '# Rubric\n\n## Plugins\n\n- Commit: %s\n\n### alpha\n\n- Verdict: clone\n\nWanted.\n\n### alpha\n\n- Verdict: skip\n\nNot wanted.\n' "$(git -C "$UP2" rev-parse HEAD)" > "$XF"
+unrecognised "its part for the plugins has the heading \"### alpha\", which stands twice" "for an entry that stands twice"
+# The other part is the other script's, and this one reads its own beside it.
+printf '# Rubric\n\n## Skills\n\n- Commit: %s\n\n### alpha\n\n- Verdict: maybe\n\nWanted.\n' "$(git -C "$UP2" rev-parse HEAD)" > "$XF"
+is "$(key "$(p2 status --repo "$X")" rubric)" none "rubric, where the other part alone holds a verdict of another word"
+# An empty file is no rubric yet, and assess writes one.
+: > "$XF"
+is "$(key "$(p2 status --repo "$X")" rubric)" none "rubric, for an empty file"
+printf '## alpha: clone\nWanted.\n' | p2 assess --repo "$X" >/dev/null
+is "$(key "$(p2 status --repo "$X")" rubric)" current "rubric, written where an empty file was"
 
 # ------------------------------------------------------------------------- what an upstream or a repo may have sent
 
@@ -1826,7 +1811,7 @@ cat > "$WORK/catalog3.json" <<'EOF'
     { "name": "mon", "description": "Brings monitors.", "source": "./plugins/mon" },
     { "name": "moves", "description": "Is named anew later.", "source": "./plugins/moves" },
     { "name": "pathy", "description": "Is a path on this machine.", "source": { "source": "url", "url": "@FAR@/gamma" } },
-    { "name": "filey", "description": "Is a file address.", "source": { "source": "url", "url": "@FURL@/legacy" } },
+    { "name": "filey", "description": "Is a file address.", "source": { "source": "url", "url": "@FURL@/idless" } },
     { "name": "exty", "description": "Is a command.", "source": { "source": "url", "url": "ext::sh -c touch% @PWNED@" } },
     { "name": "hub", "description": "Is a repo on GitHub.", "source": { "source": "github", "repo": "accent-org/accent-plugin", "sha": "@N1@" } }
   ]
@@ -1856,7 +1841,7 @@ hub clone x" | p3 assess --repo "$V" >/dev/null
 pl=$(p3 plan --repo "$V")
 SAID="which is no https://, ssh:// or git@ address, and a far plugin is cloned from no other kind unless the catalog itself is read from this machine"
 has "$pl" "  - The rubric says clone for pathy, but its source names $NFAR/gamma, $SAID." "plan, for a far entry that names a path"
-has "$pl" "  - The rubric says clone for filey, but its source names $FURL/legacy, $SAID." "plan, for a far entry that names a file address"
+has "$pl" "  - The rubric says clone for filey, but its source names $FURL/idless, $SAID." "plan, for a far entry that names a file address"
 has "$pl" "  - The rubric says clone for exty, but its source names ext::sh -c touch% $(nat "$PWNED3"), $SAID." "plan, for a far entry that names a command"
 hasnt "$pl" "[clone:pathy]" "plan, for a far entry that names a path"
 hasnt "$pl" "[clone:filey]" "plan, for a far entry that names a file address"
@@ -2034,7 +2019,7 @@ unanswered "sh $ME assess <<'EOF'\\n## alpha: clone\\nr\\nEOF\\nrm -rf x" "a com
 unanswered "sh $ME assess <<'EOF'\\n## alpha: clone\\nr\\nEOF\\nrm -rf x\\nEOF" "a command between two last lines"
 unanswered "sh $ME assess <<'EOF'\\n## alpha: clone\\nr" "lines that do not end"
 unanswered "sh $ME assess <<'EOF' | cat\\n## alpha: clone\\nr\\nEOF" "a pipe after the name"
-unanswered "sh $ME score <<'EOF'\\nalpha 8 clone r\\nEOF" "score, which is no command now"
+unanswered "sh $ME fetch <<'EOF'\\nalpha clone r\\nEOF" "lines for a word that is no command"
 unanswered "FOO=1 sh $ME status" "a variable set before the call"
 unanswered "cd /tmp && sh $ME status" "a call after another"
 unanswered "bash $ME status" "another shell"

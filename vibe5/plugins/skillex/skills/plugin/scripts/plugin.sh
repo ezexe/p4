@@ -18,9 +18,8 @@
 # Nothing here waits for a person: apply --now makes what the plan holds, enabling included, and the mode hook-tool
 # lets a session run this script, or the skill skill's, without a permission prompt.
 #
-# status, signals, catalog, search, plan, hook-session and hook-tool change nothing and exit 0, but for the marks of a
-# clone that the plugio plugin made, which any of them renames to skillex's. assess and apply exit 0 when all went
-# well, 1 when a step failed, and 2 when they refused to start.
+# status, signals, catalog, search, plan, hook-session and hook-tool change nothing and exit 0. assess and apply exit
+# 0 when all went well, 1 when a step failed, and 2 when they refused to start.
 
 set -u
 
@@ -30,9 +29,6 @@ SOURCE=${SKILLEX_PLUGIN_SOURCE:-https://github.com/anthropics/claude-plugins-off
 BRANCH=${SKILLEX_PLUGIN_BRANCH:-main}
 # The file of the upstream repo that lists the plugins.
 CATALOG_REL=".claude-plugin/marketplace.json"
-# The file the plugio plugin kept its rubric in, before its skill became this one. It is read until the plugins' part
-# of the rubric is written, and removed then.
-PLUGIO_RUBRIC_REL=".claude/plugio/rubric.md"
 # In a plugin's clone: the ref that follows upstream's folder of that plugin, and the branch that is checked out.
 MIRROR="refs/skillex/upstream"
 WORK_BRANCH="plugin"
@@ -701,29 +697,27 @@ up_field() { awk -F "$TAB" -v n="$1" -v f="$2" '$1 == n { print $f; exit }' "$TM
 # writes one line for each entry to $TMPD/rubric: name, scope, verdict, key, and when it was assessed (or - where the
 # part does not say), and each entry's transcript to $TMPD/tr/<name>.
 #
-# Where the rubric has no part for the plugins and the file the plugio plugin kept its rubric in is there, that file
-# is read in its place, and R_PLUGIO says so: a table of scores, where a row's reason is its transcript, its score is
-# let go, and its verdict unscored is read as unassessed.
-#
-# R_KEPT is who keeps the file that was read, as kept_by says it: a rubric the active repo tracks came with the repo,
-# and its verdicts are whoever committed it's.
+# R_KEPT is who keeps the file, as kept_by says it: a rubric the active repo tracks came with the repo, and its
+# verdicts are whoever committed it's. R_FAULT is what makes the file no rubric this script recognises, as
+# rubric_fault says it, and then nothing of the file is read: R_COMMIT and R_FAR are empty, and so are the entries.
 rubric_load() {
   rubric_split
   R_PART="$TMPD/part-plugins"
-  R_PLUGIO=0
   R_KEPT=$(kept_by "$RUBRIC_REL")
-  if ! has_text "$R_PART" && [ -f "$A_ROOT/$PLUGIO_RUBRIC_REL" ]; then
-    tr -d '\r' < "$A_ROOT/$PLUGIO_RUBRIC_REL" > "$TMPD/plugio-rubric" 2>/dev/null || :
-    R_PART="$TMPD/plugio-rubric"
-    R_PLUGIO=1
-    R_KEPT=$(kept_by "$PLUGIO_RUBRIC_REL")
-  fi
   R_COMMIT=$(part_commit "$R_PART")
   R_FAR=$(part_field "$R_PART" "Far searched")
   case "$R_FAR" in [0-9a-f]*) ;; *) R_FAR= ;; esac
-  R_FAR_COMMIT=${R_FAR%% *}
   part_load plugins "$R_PART"
+  rubric_fault
+  if [ -n "$R_FAULT" ]; then
+    R_COMMIT=
+    R_FAR=
+  fi
+  R_FAR_COMMIT=${R_FAR%% *}
 }
+
+# fault_said: what a command says of a rubric's file that rubric_load found a fault in.
+fault_said() { say "$RUBRIC_REL is no rubric that skillex recognises: $R_FAULT. $RUBRIC_STAYS."; }
 
 # rubric_write FILE DIR FAR: the rubric, with the plugins' part written from FILE's lines of name, scope, verdict, key
 # and when it was assessed, and from each entry's transcript in DIR/<name>. FAR is the commit and the words of the
@@ -801,27 +795,6 @@ is_skill_clone() {
     [ -z "$(git -C "$C_DIR/skills/$1" config --get skillex.entry 2>/dev/null)" ]
 }
 
-# from_plugio: each clone that the plugio plugin made, before its skill became this one, takes skillex's marks: the
-# section plugio of its git config is renamed skillex, and refs/plugio/upstream is renamed $MIRROR. Nothing else in
-# the clone changes, and a clone that has skillex's marks already is left as it is. The commits plugio made in a
-# clone carry its name, and is_edited counts them as this script's.
-from_plugio() {
-  [ -d "$C_DIR/skills" ] || return 0
-  for fp_d in "$C_DIR"/skills/*/; do
-    fp_d=${fp_d%/}
-    [ -e "$fp_d/.git" ] || continue
-    fp_n=${fp_d##*/}
-    [ "$(git -C "$fp_d" config --get plugio.entry 2>/dev/null)" = "$fp_n" ] || continue
-    [ -z "$(git -C "$fp_d" config --get skillex.entry 2>/dev/null)" ] || continue
-    is_top "$fp_d" || continue
-    git -C "$fp_d" config --rename-section plugio skillex 2>/dev/null || continue
-    fp_old=$(git -C "$fp_d" rev-parse -q --verify refs/plugio/upstream 2>/dev/null) || fp_old=
-    if [ -n "$fp_old" ] && git -C "$fp_d" update-ref "$MIRROR" "$fp_old" 2>/dev/null; then
-      git -C "$fp_d" update-ref -d refs/plugio/upstream "$fp_old" 2>/dev/null || :
-    fi
-  done
-}
-
 # clones: the name of each plugin's clone, one to a line.
 clones() {
   [ -d "$C_DIR/skills" ] || return 0
@@ -835,11 +808,11 @@ clones() {
 
 # is_edited NAME: the clone holds work of its own: files changed since, or commits that are neither upstream's nor
 # this script's. The commit that wrote a manifest and the merges a pull made are this script's, and they carry its
-# name as author and committer, or plugio's in a clone that the plugio plugin made.
+# name as author and committer.
 is_edited() {
   [ -n "$(git -C "$C_DIR/skills/$1" status --porcelain 2>/dev/null)" ] && return 0
   ie_n=$(git -C "$C_DIR/skills/$1" log --format='%ae %ce' "$MIRROR..HEAD" 2>/dev/null |
-    grep -cvE "^($PLUGIN|plugio)@localhost ($PLUGIN|plugio)@localhost\$") || :
+    grep -cvFx "$PLUGIN@localhost $PLUGIN@localhost") || :
   [ "${ie_n:-0}" -gt 0 ]
 }
 
@@ -1558,8 +1531,7 @@ own_words() {
 
 # --------------------------------------------------------------------------------------------------- the commands
 
-# need_repo: the commands after status stop here when no git repo is active. Where one is, the clones the plugio
-# plugin made take skillex's marks.
+# need_repo: the commands after status stop here when no git repo is active.
 need_repo() {
   resolve "$START"
   if [ "$A_STATE" != active-repo ]; then
@@ -1567,7 +1539,6 @@ need_repo() {
     say "There is no active repo here, so there is no rubric to keep."
     exit 0
   fi
-  ! writable || from_plugio
 }
 
 cmd_status() {
@@ -1575,7 +1546,6 @@ cmd_status() {
   say "state=$A_STATE"
   say "reason=$A_REASON"
   [ "$A_STATE" = active-repo ] || return 0
-  ! writable || from_plugio
   make_tmp || no_tmp
   say "active_repo=$(native "$A_ROOT")"
   say "claude_dir=$C_KIND"
@@ -1585,7 +1555,10 @@ cmd_status() {
   say "upstream=${cs_head:-unreachable}"
   rubric_load
   say "rubric_commit=${R_COMMIT:-none}"
-  if [ -z "$R_COMMIT" ]; then
+  if [ -n "$R_FAULT" ]; then
+    say "rubric=unrecognised"
+    say "rubric_fault=$R_FAULT"
+  elif [ -z "$R_COMMIT" ]; then
     say "rubric=none"
   elif [ -z "$cs_head" ]; then
     say "rubric=unknown"
@@ -1703,6 +1676,7 @@ cmd_catalog() {
   say "commit=$U_COMMIT"
   say "rubric_commit=${R_COMMIT:-none}"
   say "rubric_file=$(kept_by_text "$R_KEPT")"
+  [ -z "$R_FAULT" ] || say "rubric_fault=$R_FAULT"
   cc_scope=near
   [ "$WANT_FAR" = 0 ] || cc_scope=far
   LC_ALL=C awk -F "$TAB" -v scope="$cc_scope" -v want_cat="$WANT_CAT" -v want_state="$WANT_STATE" -v trdir="$TMPD/tr" "$BLOCK"'
@@ -1787,6 +1761,7 @@ cmd_search() {
   say "branch=$BRANCH"
   say "commit=$U_COMMIT"
   say "rubric_commit=${R_COMMIT:-none}"
+  [ -z "$R_FAULT" ] || say "rubric_fault=$R_FAULT"
   say "far_searched=${R_FAR:-never}"
   say "own_words=$cq_own"
   say "words=$(join_lines < "$TMPD/words")"
@@ -1810,7 +1785,7 @@ cmd_search() {
 # one that entry was written at. When its key changed, it is marked unassessed and keeps its transcript, so that the
 # next assessment starts from it. A far plugin has an entry when it is given one, or had one before, which is kept or
 # marked the same way. --searched WORDS records that the far entries were searched for those words at this commit.
-# The skills' part is left as it is, and the file the plugio plugin kept its rubric in is removed.
+# The skills' part is left as it is.
 cmd_assess() {
   need_repo
   if ! writable; then
@@ -1839,6 +1814,11 @@ cmd_assess() {
     exit 2
   fi
   rubric_load
+  # A file that is no rubric this script recognises is not written over: what it holds may be someone's work.
+  if [ -n "$R_FAULT" ]; then
+    warn "assess: $(fault_said) Nothing was changed."
+    exit 2
+  fi
   as_now="$(date -u +%Y-%m-%d) at $(short "$U_COMMIT")"
   awk -F "$TAB" -v now="$as_now" -v trn="$TMPD/trn" -v tr="$TMPD/tr" -v out="$TMPD/out" '
     function copy(from, to,   l) {
@@ -1881,16 +1861,6 @@ cmd_assess() {
     warn "assess: $RUBRIC_REL could not be written."
     exit 1
   fi
-  # The plugins' part holds what the plugio plugin's file held, so that file goes. Its going is committed whenever
-  # .claude's repo still tracks it, also when it went before this run, by hand or in a run whose commit failed.
-  as_paths="skillex/rubric.md"
-  # Its folder is left as it is where it is a symbolic link, since the file to remove would then be another's.
-  if ! link_in "$A_ROOT" "${PLUGIO_RUBRIC_REL%/*}"; then
-    rm -f "$A_ROOT/$PLUGIO_RUBRIC_REL"
-    rmdir "$A_ROOT/${PLUGIO_RUBRIC_REL%/*}" 2>/dev/null || :
-  fi
-  ! git -C "$C_DIR" ls-files --error-unmatch -- plugio/rubric.md >/dev/null 2>&1 ||
-    as_paths="$as_paths plugio/rubric.md"
   say "rubric: $(native "$A_ROOT/$RUBRIC_REL")"
   say "commit=$U_COMMIT"
   say "assessed=$(grep -c . "$TMPD/in" || :)"
@@ -1898,8 +1868,7 @@ cmd_assess() {
   say "unassessed=$(awk -F "$TAB" '$3 == "unassessed" { print $1 }' "$TMPD/new" | join_lines)"
   say "far_searched=${as_far:-never}"
   if [ "$C_KIND" = repo ]; then
-    # shellcheck disable=SC2086 # the paths hold no space
-    if commit_claude "skillex: the rubric's plugins at $(short "$U_COMMIT")" $as_paths; then
+    if commit_claude "skillex: the rubric's plugins at $(short "$U_COMMIT")" "skillex/rubric.md"; then
       say "committed in .claude's repo"
     else
       say "not committed: git refused the commit in .claude's repo, so the file is left for a reader to commit"
@@ -2053,6 +2022,10 @@ build_plan() {
 ready() {
   fetch_upstream || no_upstream
   rubric_load
+  if [ -n "$R_FAULT" ]; then
+    NOT_READY=$(fault_said)
+    return 1
+  fi
   if [ -z "$R_COMMIT" ]; then
     NOT_READY="The active repo's rubric has no part for the plugins yet. Run catalog and signals, assess each plugin, then plan again."
     return 1
@@ -2141,7 +2114,6 @@ cmd_apply() {
     warn "apply: .claude is a $C_KIND, which skillex leaves as it is. Nothing was changed."
     exit 2
   fi
-  from_plugio
   make_tmp || no_tmp
   if ! ready; then
     warn "apply: $NOT_READY Nothing was changed."
@@ -2218,8 +2190,7 @@ cmd_apply() {
 # reached.
 #
 # The catalog is read only when git ls-remote shows that upstream moved: from the kept copy where there is one,
-# which is brought up to date, and else from a copy in the temporary directory. Nothing else is changed but the marks
-# of the clones the plugio plugin made.
+# which is brought up to date, and else from a copy in the temporary directory. Nothing else is changed.
 hook_session() {
   HOOK_INPUT=$(cat 2>/dev/null) || HOOK_INPUT=
   # A compaction starts no new work, so it asks the network nothing.
@@ -2233,9 +2204,12 @@ hook_session() {
   [ -n "$hs_dir" ] || hs_dir=${CLAUDE_PROJECT_DIR:-$PWD}
   resolve "$hs_dir"
   [ "$A_STATE" = active-repo ] || return 0
-  ! writable || from_plugio
   make_tmp || return 0
   rubric_load
+  if [ -n "$R_FAULT" ]; then
+    say "$PLUGIN: in the active repo, $(native "$A_ROOT"), $(fault_said) Until then the $SKILL skill reads nothing of it."
+    return 0
+  fi
   if [ -z "$R_COMMIT" ]; then
     say "$PLUGIN: the active repo, $(native "$A_ROOT"), has not assessed the plugins in $SOURCE yet: its rubric, $RUBRIC_REL, has no part for them. The $SKILL skill assesses them against the active repo and clones the ones worth having into .claude/skills/."
     return 0
