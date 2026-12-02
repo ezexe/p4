@@ -1,3 +1,3 @@
 <div align="center">
-<img width="480" height="270" alt="HappySeason2GIFbyRickandMorty" src="https://github.com/user-attachments/assets/4addb8cf-d699-46fb-97ce-4e7b997ad7f7" />
+<img width="200" height="356" alt="DogSmileGIFbyMOODMAN" src="https://github.com/user-attachments/assets/9dee82df-a120-474b-9e06-35d8c9c61eb4" />
 </div>
