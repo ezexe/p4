@@ -1,7 +1,8 @@
 #!/bin/sh
-# Put here by temportal's claude-directory quickstart. This repository versions the active repo's local Claude Code
-# settings and its memory, and either can hold a credential. A push whose commits add or remove a credential-like
-# value is refused, and the commits are named without the value being printed. `git push --no-verify` pushes anyway.
+# Put here by the temportal plugin, which makes a project's .claude/ a git repository of its own and never pushes it.
+# This repository holds the project's Claude Code settings, its local ones too, and its memory, and any of them can
+# hold a credential. A push whose commits add or remove a credential-like value is refused, and the commits are named
+# without the value being printed. `git push --no-verify` pushes anyway.
 
 tokens='(sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
 named='"[A-Za-z0-9_]*(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY)[A-Za-z0-9_]*"[[:space:]]*:[[:space:]]*"[^"$]{8,}"'

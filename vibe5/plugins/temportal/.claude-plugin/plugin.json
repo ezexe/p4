@@ -1,12 +1,15 @@
 {
   "name": "temportal",
-  "version": "0.4.0",
-  "description": "Temporal ~/.claude directory portal.",
+  "version": "0.5.0",
+  "description": "Makes a project's .claude/ a git repository of its own, committed as checkpoints, and keeps a running rubric of what of Claude Code's reference pages and of the project's recurring turns is cloned into it.",
   "author": {
     "name": "ezexe"
   },
   "homepage": "https://github.com/ezexe/p4/tree/main/vibe5/plugins/temportal",
   "repository": "https://github.com/ezexe/p4",
   "license": "MIT",
+  "network": {
+    "hosts": ["code.claude.com"]
+  },
   "types": "./types/index.d.ts"
 }

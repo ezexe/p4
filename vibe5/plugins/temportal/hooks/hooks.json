@@ -1,84 +1,62 @@
 {
-  "description": "Tells each session and subagent which repo is the active one and where its Claude Code files belong, and stops a write to ~/.claude that has a place in the active repo's .claude/.",
+  "description": "Makes a project's .claude/ a git repository of its own, committed at the end of each turn and session, and keeps .claude/temportal/rubric.md, a running rubric of what of Claude Code's reference pages, and of the calls and requests that recur across the project's sessions, is cloned into .claude/. Each hook sits where a turn can be seen repeating itself: the session's start, the prompt, each batch of tool calls, and the turn's end.",
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-session",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" session-start",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" docs",
+            "async": true,
+            "timeout": 300
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" prompt",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" batch",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" stop",
             "timeout": 30
           }
         ]
       }
     ],
-    "SubagentStart": [
+    "SessionEnd": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-subagent",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Edit|Write",
-        "hooks": [
-          {
-            "type": "command",
-            "if": "Edit(~/.claude/**)",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
-            "timeout": 30
-          },
-          {
-            "type": "command",
-            "if": "Write(~/.claude/**)",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
-            "timeout": 30
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "if": "Bash(claude mcp add*)",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
-            "timeout": 30
-          },
-          {
-            "type": "command",
-            "if": "Bash(claude plugin install *)",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
-            "timeout": 30
-          },
-          {
-            "type": "command",
-            "if": "Bash(claude plugin marketplace add *)",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
-            "timeout": 30
-          },
-          {
-            "type": "command",
-            "if": "PowerShell(claude mcp add*)",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
-            "timeout": 30
-          },
-          {
-            "type": "command",
-            "if": "PowerShell(claude plugin install *)",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
-            "timeout": 30
-          },
-          {
-            "type": "command",
-            "if": "PowerShell(claude plugin marketplace add *)",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/claude-directory/scripts/quickstart.sh\" hook-pretooluse",
-            "timeout": 30
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" session-end"
           }
         ]
       }

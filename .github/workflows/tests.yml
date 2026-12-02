@@ -40,8 +40,8 @@ jobs:
       # every repository it reads, writes or clones from in a temporary directory, with a home directory of its own,
       # and the skillex plugin's tests run a stub in place of claude. So these ask the network nothing and need no
       # Claude Code, and they run before it is installed.
-      - name: Test the claude-directory quickstart
-        run: sh vibe5/tests/temportal/quickstart.test.sh
+      - name: Test temportal's script
+        run: sh vibe5/tests/temportal/temportal.test.sh
       - name: Test the skillex skill skill's script
         if: ${{ !cancelled() }}
         run: sh vibe5/tests/skillex/skill.test.sh
@@ -79,7 +79,7 @@ jobs:
       fail-fast: false
       matrix:
         test:
-          - vibe5/tests/temportal/quickstart.test.sh
+          - vibe5/tests/temportal/temportal.test.sh
           - vibe5/tests/skillex/skill.test.sh
           - vibe5/tests/skillex/plugin.test.sh
           - vibe5/tests/skillex/rubric.test.sh
