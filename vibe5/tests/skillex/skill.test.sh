@@ -1,15 +1,15 @@
 #!/bin/sh
-# Tests of the skillex script, for sh and git alone.
+# Tests of the skillex plugin's skill skill: its script, skill.sh, for sh and git alone.
 #
 # Every case builds its repos in a temporary directory, the upstream one among them, and runs with a home
 # directory of its own. So no test reads the network, the real ~/.claude or the real git settings.
 #
-# usage: sh skillex.test.sh [shell]    the shell that runs the script under test, which is sh when not given
+# usage: sh skill.test.sh [shell]    the shell that runs the script under test, which is sh when not given
 
 set -u
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-SCRIPT="$HERE/../../plugins/skillex/skills/skillex/scripts/skillex.sh"
+SCRIPT="$HERE/../../plugins/skillex/skills/skill/scripts/skill.sh"
 SH=${1:-sh}
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/skillex-test.XXXXXX") || exit 2
@@ -20,7 +20,7 @@ cd "$WORK" || exit 2
 HOME="$WORK/home"
 export HOME
 mkdir -p "$HOME/.claude"
-unset CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR SKILLEX_CACHE SKILLEX_BRANCH 2>/dev/null || :
+unset CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR SKILLEX_SKILL_CACHE SKILLEX_SKILL_BRANCH SKILLEX_SKILL_SOURCE SKILLEX_PLUGIN_CACHE SKILLEX_PLUGIN_BRANCH SKILLEX_PLUGIN_SOURCE 2>/dev/null || :
 GIT_CONFIG_NOSYSTEM=1
 GIT_CEILING_DIRECTORIES="$WORK"
 export GIT_CONFIG_NOSYSTEM GIT_CEILING_DIRECTORIES
@@ -117,8 +117,8 @@ git -C "$UP" init -q
 git -C "$UP" config core.autocrlf false
 commit "$UP" "upstream c1"
 C1=$(git -C "$UP" rev-parse HEAD)
-SKILLEX_SOURCE="$UP"
-export SKILLEX_SOURCE
+SKILLEX_SKILL_SOURCE="$UP"
+export SKILLEX_SKILL_SOURCE
 
 # ------------------------------------------------------------------------------------------------------- cases
 
@@ -159,10 +159,10 @@ has "$cat" "description=Does the gamma thing." "a quoted description"
 has "$cat" "rubric=new" "catalog"
 has "$cat" "cloned=no" "catalog"
 hasnt "$cat" "not-a-skill" "catalog"
-has "$(sx plan --repo "$P")" "There is no plan: The active repo has no rubric yet" "plan"
+has "$(sx plan --repo "$P")" "There is no plan: The active repo's rubric has no part for the skills yet" "plan"
 out=$(sx apply --repo "$P" 2>&1)
 is "$?" 2 "apply's exit with no rubric"
-has "$(hook "$P")" "has no rubric of the skills in" "session hook with no rubric"
+has "$(hook "$P")" "has not assessed the skills in" "session hook with no rubric"
 is "$(hook "$P" compact)" "" "session hook after a compaction"
 check test ! -e "$P/.claude"
 
@@ -182,6 +182,9 @@ out=$(printf 'alpha 8 clone a line of the old kind\n' | sx assess --repo "$P" 2>
 is "$?" 2 "exit for text before any entry"
 out=$(printf '## alpha: clone\nOne.\n## alpha: skip\nTwo.\n' | sx assess --repo "$P" 2>&1)
 is "$?" 2 "exit for a skill with two entries"
+out=$(printf '## alpha: clone\nOne.\n### A heading of its own\n' | sx assess --repo "$P" 2>&1)
+is "$?" 2 "exit for a transcript line that begins with ###"
+has "$out" "line 3: a line of a transcript does not begin with ###" "refusal"
 out=$(printf '## alpha: clone\nA transcript.\n' | sx assess --repo "$P" --commit 0000000000000000000000000000000000000000 2>&1)
 is "$?" 2 "exit for a commit upstream is not at"
 has "$out" "Run catalog again" "refusal"
@@ -201,8 +204,15 @@ is "$(key "$out" clone)" alpha "clone"
 is "$(key "$out" unassessed)" gamma "unassessed"
 has "$out" "not committed: .claude is not a repo of its own" "assess"
 rb=$(cat "$P/.claude/skillex/rubric.md")
-has "$rb" "- Commit: $C1" "rubric"
-has "$rb" "## alpha
+is "$(head -n 1 "$P/.claude/skillex/rubric.md")" "# Rubric" "the rubric's title"
+is "$(grep -c '^## ' "$P/.claude/skillex/rubric.md")" 1 "the rubric's parts, with no plugin assessed"
+check grep -Fxq "## Skills" "$P/.claude/skillex/rubric.md"
+has "$rb" "## Skills
+
+- Source: $UP
+- Branch: main
+- Commit: $C1" "rubric"
+has "$rb" "### alpha
 
 - Verdict: clone
 - Tree: $(git -C "$UP" rev-parse HEAD:skills/alpha)
@@ -212,9 +222,9 @@ The repo tracks data.alpha, which is what alpha is for. Read the description onl
 
 Assess again if data.alpha goes, | or if the clone does not run.
 
-## beta
+### beta
 " "rubric"
-has "$rb" "## gamma
+has "$rb" "### gamma
 
 - Verdict: unassessed
 - Tree: $(git -C "$UP" rev-parse HEAD:skills/gamma)
@@ -225,7 +235,7 @@ hasnt "$rb" "Score" "rubric"
 st=$(sx status --repo "$P")
 is "$(key "$st" rubric)" current "rubric"
 is "$(key "$st" unassessed)" gamma "unassessed"
-has "$(hook "$P")" "the active repo's rubric says to clone alpha, and .claude/skills/ does not hold that here yet" "session hook with a clone that waits"
+has "$(hook "$P")" "the active repo's rubric says to clone the skill alpha, and .claude/skills/ does not hold it here yet" "session hook with a clone that waits"
 cat=$(sx catalog --repo "$P")
 has "$cat" "rubric=current (clone)" "catalog"
 has "$cat" "  transcript, assessed $(date -u +%Y-%m-%d) at $(up7):
@@ -292,7 +302,7 @@ is "$(key "$st" upstream)" "$C2" "upstream"
 is "$(key "$st" rubric)" behind "rubric"
 hk=$(hook "$P")
 has "$hk" "moved to $(up7) on main" "session hook"
-has "$hk" "Cloned here: alpha." "session hook"
+has "$hk" "Skills cloned here: alpha." "session hook"
 has "$(sx plan --repo "$P")" "There is no plan: The rubric is at" "plan"
 out=$(sx apply --repo "$P" 2>&1)
 is "$?" 2 "apply's exit with a rubric that is behind"
@@ -304,7 +314,7 @@ out=$(sx assess --repo "$P" < /dev/null)
 is "$(key "$out" assessed)" 0 "assessed"
 is "$(key "$out" unassessed)" "alpha delta gamma" "unassessed after upstream moved"
 rb=$(cat "$P/.claude/skillex/rubric.md")
-has "$rb" "## alpha
+has "$rb" "### alpha
 
 - Verdict: unassessed
 - Tree: $(git -C "$UP" rev-parse HEAD:skills/alpha)
@@ -313,10 +323,10 @@ has "$rb" "## alpha
 It changed upstream since the assessment below, which said clone at tree $(git -C "$UP" rev-parse "$C1:skills/alpha" | cut -c1-7). Assess it again.
 
 The repo tracks data.alpha, which is what alpha is for. Read the description only." "an entry upstream moved past keeps its transcript"
-has "$rb" "## beta
+has "$rb" "### beta
 
 - Verdict: skip" "an entry that carried over"
-has "$rb" "## delta
+has "$rb" "### delta
 
 - Verdict: unassessed" "rubric"
 has "$(sx catalog --repo "$P")" "  | It changed upstream since the assessment below, which said clone" "the catalog for an entry upstream moved past"
@@ -419,7 +429,7 @@ has "$(sx plan --repo "$P")" "The rubric says skip for gamma, which is cloned" "
 git -C "$UP" rm -rq skills/gamma
 commit "$UP" "upstream c5"
 out=$(sx assess --repo "$P" < /dev/null)
-hasnt "$(cat "$P/.claude/skillex/rubric.md")" "## gamma" "rubric"
+hasnt "$(cat "$P/.claude/skillex/rubric.md")" "### gamma" "rubric"
 pl=$(sx plan --repo "$P")
 has "$pl" "gamma is cloned and is no longer upstream" "plan"
 check test -f "$P/.claude/skills/gamma/SKILL.md"
@@ -441,12 +451,12 @@ cat > "$P/.claude/skillex/rubric.md" <<EOF
 | delta | - | unscored | $(git -C "$UP" rev-parse HEAD:skills/delta) | it is new upstream and not scored yet |
 EOF
 is "$(key "$(sx status --repo "$P")" unassessed)" delta "unassessed, read from a rubric of scores"
-has "$(hook "$P")" "says to clone alpha" "session hook, from a rubric of scores"
+has "$(hook "$P")" "says to clone the skill alpha" "session hook, from a rubric of scores"
 has "$(sx plan --repo "$P")" "[clone:alpha]" "plan from a rubric of scores that says adopt"
 has "$(sx catalog --repo "$P")" "  | Wanted, as 0.1.0 wrote it" "a reason read as a transcript"
 sx assess --repo "$P" < /dev/null >/dev/null
 rb=$(cat "$P/.claude/skillex/rubric.md")
-has "$rb" "## alpha
+has "$rb" "### alpha
 
 - Verdict: clone
 - Tree: $(git -C "$UP" rev-parse HEAD:skills/alpha)
@@ -454,6 +464,63 @@ has "$rb" "## alpha
 Wanted, as 0.1.0 wrote it" "a rubric of scores, written again"
 hasnt "$rb" "| 9 |" "a rubric of scores, written again"
 has "$(sx plan --repo "$P")" "[clone:alpha]" "plan after the rubric was written again"
+
+# skillex 0.4.0 wrote a rubric of the skills alone, with each skill's entry under "## name" and no parts.
+CASE=rubric-of-0.4.0
+cat > "$P/.claude/skillex/rubric.md" <<EOF
+# Skill rubric
+
+Each skill of the upstream repo, assessed against the active repo.
+
+- Source: $UP
+- Branch: main
+- Commit: $(git -C "$UP" rev-parse HEAD)
+- Written: 2026-12-02
+
+## alpha
+
+- Verdict: clone
+- Tree: $(git -C "$UP" rev-parse HEAD:skills/alpha)
+- Assessed: 2026-12-02 at 1234567
+
+Wanted, as 0.4.0 wrote it.
+
+## beta
+
+- Verdict: skip
+- Tree: $(git -C "$UP" rev-parse HEAD:skills/beta)
+- Assessed: 2026-12-02 at 1234567
+
+Not wanted.
+
+## delta
+
+- Verdict: unassessed
+- Tree: $(git -C "$UP" rev-parse HEAD:skills/delta)
+
+It is new upstream and has not been assessed.
+EOF
+st=$(sx status --repo "$P")
+is "$(key "$st" rubric)" current "rubric, read from 0.4.0's"
+is "$(key "$st" unassessed)" delta "unassessed, read from 0.4.0's rubric"
+has "$(sx catalog --repo "$P")" "  transcript, assessed 2026-12-02 at 1234567:
+  | Wanted, as 0.4.0 wrote it." "a transcript read from 0.4.0's rubric"
+sx assess --repo "$P" < /dev/null >/dev/null
+rb=$(cat "$P/.claude/skillex/rubric.md")
+is "$(head -n 1 "$P/.claude/skillex/rubric.md")" "# Rubric" "0.4.0's rubric, written again"
+hasnt "$rb" "Skill rubric" "0.4.0's rubric, written again"
+is "$(grep -c '^## alpha$' "$P/.claude/skillex/rubric.md")" 0 "0.4.0's headings, written again"
+has "$rb" "## Skills
+
+- Source: $UP" "0.4.0's rubric, written again"
+has "$rb" "### alpha
+
+- Verdict: clone
+- Tree: $(git -C "$UP" rev-parse HEAD:skills/alpha)
+- Assessed: 2026-12-02 at 1234567
+
+Wanted, as 0.4.0 wrote it." "0.4.0's rubric, written again"
+is "$(grep -c 'Each skill of the upstream repo' "$P/.claude/skillex/rubric.md")" 0 "0.4.0's paragraph, let go"
 
 CASE=own-repo
 Q="$WORK/own"
@@ -495,29 +562,29 @@ apply_all "$T" >/dev/null
 is "$(git -C "$T/.claude/skills/alpha" rev-parse HEAD)" "$(git -C "$Q/.claude/skills/alpha" rev-parse HEAD)" "two clones of one skill at one upstream commit"
 
 CASE=unreachable
-st=$(SKILLEX_SOURCE="$WORK/nowhere" sx status --repo "$Q")
+st=$(SKILLEX_SKILL_SOURCE="$WORK/nowhere" sx status --repo "$Q")
 is "$(key "$st" upstream)" unreachable "upstream"
 is "$(key "$st" rubric)" unknown "rubric"
-is "$(printf '{"cwd":"%s","source":"startup"}' "$(nat "$Q")" | SKILLEX_SOURCE="$WORK/nowhere" sx hook-session)" "" "session hook"
-out=$(SKILLEX_SOURCE="$WORK/nowhere" sx catalog --repo "$Q" 2>&1)
+is "$(printf '{"cwd":"%s","source":"startup"}' "$(nat "$Q")" | SKILLEX_SKILL_SOURCE="$WORK/nowhere" sx hook-session)" "" "session hook"
+out=$(SKILLEX_SKILL_SOURCE="$WORK/nowhere" sx catalog --repo "$Q" 2>&1)
 is "$?" 1 "catalog's exit"
 has "$out" "could not be read" "catalog"
 
 CASE=cache
-SKILLEX_CACHE="$WORK/cache/upstream.git"
-export SKILLEX_CACHE
+SKILLEX_SKILL_CACHE="$WORK/cache/upstream.git"
+export SKILLEX_SKILL_CACHE
 is "$(key "$(sx catalog --repo "$Q")" commit)" "$(git -C "$UP" rev-parse HEAD)" "catalog's commit, first run"
-check test -d "$SKILLEX_CACHE/objects"
+check test -d "$SKILLEX_SKILL_CACHE/objects"
 echo "again" >> "$UP/skills/beta/SKILL.md"
 commit "$UP" "upstream c6"
 is "$(key "$(sx catalog --repo "$Q")" commit)" "$(git -C "$UP" rev-parse HEAD)" "catalog's commit, from the kept copy"
-unset SKILLEX_CACHE
+unset SKILLEX_SKILL_CACHE
 
 CASE=cache-set-in-claude
 S="$WORK/set"
 newrepo "$S"
 mkdir -p "$S/.claude"
-printf '{\n  "env": {\n    "SKILLEX_CACHE": ".claude/skillex/upstream.git"\n  }\n}\n' > "$S/.claude/settings.json"
+printf '{\n  "env": {\n    "SKILLEX_SKILL_CACHE": ".claude/skillex/upstream.git"\n  }\n}\n' > "$S/.claude/settings.json"
 is "$(key "$(sx catalog --repo "$S")" skills)" 3 "catalog's skills, read from a copy kept in .claude/"
 check test -d "$S/.claude/skillex/upstream.git/objects"
 check grep -Fxq "/.claude/skillex/upstream.git/" "$S/.git/info/exclude"
@@ -525,17 +592,17 @@ is "$(git -C "$S" status --porcelain -uall)" "?? .claude/settings.json" "the act
 mkdir -p "$S/sub"
 sx catalog --repo "$S/sub" >/dev/null
 refute test -e "$S/sub/.claude"
-printf '{"env": {"SKILLEX_CACHE": "%s"}}\n' "$(nat "$WORK/cache2/upstream.git")" > "$S/.claude/settings.local.json"
+printf '{"env": {"SKILLEX_SKILL_CACHE": "%s"}}\n' "$(nat "$WORK/cache2/upstream.git")" > "$S/.claude/settings.local.json"
 rm -rf "$S/.claude/skillex/upstream.git"
 sx catalog --repo "$S" >/dev/null
 check test -d "$WORK/cache2/upstream.git/objects"
 refute test -e "$S/.claude/skillex/upstream.git"
 rm -rf "$WORK/cache2"
-SKILLEX_CACHE="$WORK/cache3/upstream.git" sx catalog --repo "$S" >/dev/null
+SKILLEX_SKILL_CACHE="$WORK/cache3/upstream.git" sx catalog --repo "$S" >/dev/null
 check test -d "$WORK/cache3/upstream.git/objects"
 refute test -e "$WORK/cache2"
 rm -rf "$WORK/cache3"
-is "$(key "$(SKILLEX_CACHE= sx catalog --repo "$S")" skills)" 3 "catalog's skills, with the setting emptied in the environment"
+is "$(key "$(SKILLEX_SKILL_CACHE= sx catalog --repo "$S")" skills)" 3 "catalog's skills, with the setting emptied in the environment"
 refute test -e "$WORK/cache2"
 refute test -e "$S/.claude/skillex/upstream.git"
 

@@ -1,41 +1,46 @@
 ---
-name: skillex
+name: skill
 description: >-
-  Keeps the active repo's rubric of the skills in the anthropics/skills repo, assessed against the active repo at
-  the newest commit of upstream's main branch, and git-clones the skills the rubric says to clone into the active
-  repo's .claude/skills/, without waiting to be asked. The active repo is the git repo being worked in. Use this
-  skill in the middle of a task, before doing the work by hand, whenever the task turns to a kind of work a
-  ready-made skill may cover and the active repo's .claude/skills/ has no skill for it: reading, filling or
-  producing PDF, Word, Excel or PowerPoint files, building an MCP server, calling the Claude API, frontend or
-  visual design, testing a web app in a browser, writing a skill, internal communications, co-authoring a
-  document, and anything else upstream has come to hold. Use it also whenever a session-start note says
-  anthropics/skills moved past the rubric, that the rubric says to clone a skill that is not here, or that the
-  active repo has no rubric yet; whenever the user asks which of Anthropic's skills would help this repo, asks to
-  clone, pull, pin or update one of them, or asks what changed upstream; and whenever .claude/skillex/rubric.md
+  Keeps the skills' part of the active repo's rubric, which assesses each skill in the anthropics/skills repo against
+  the active repo at the newest commit of upstream's main branch, and git-clones the skills the rubric says to clone
+  into the active repo's .claude/skills/, without waiting to be asked. The active repo is the git repo being worked
+  in. Use this skill in the middle of a task, before doing the work by hand, whenever the task turns to a kind of
+  work a ready-made skill may cover and the active repo's .claude/skills/ has no skill for it: reading, filling or
+  producing PDF, Word, Excel or PowerPoint files, building an MCP server, calling the Claude API, frontend or visual
+  design, testing a web app in a browser, writing a skill, internal communications, co-authoring a document, and
+  anything else upstream has come to hold. Use it also whenever a session-start note says anthropics/skills moved
+  past the rubric, that the rubric says to clone a skill that is not here, or that the active repo has not assessed
+  the skills yet; whenever the user asks which of Anthropic's skills would help this repo, asks to clone, pull, pin
+  or update one of them, or asks what changed upstream; and whenever the skills' part of .claude/skillex/rubric.md
   or a skill's clone under .claude/skills/ is about to be read or changed, even if the user does not name this
-  skill.
-allowed-tools: Bash(sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" *)
+  skill. The plugins of anthropics/claude-plugins-official are the plugin skill's.
+allowed-tools: Bash(sh "${CLAUDE_SKILL_DIR}/scripts/skill.sh" *)
 ---
 
-# The active repo's rubric of upstream skills
+# The skills' part of the active repo's rubric
 
 **The active repo** is the git repo being worked in: the one the session's directory is inside, and its main
 checkout when that directory is a worktree. Everything below is about that repo.
 
-The repo at https://github.com/anthropics/skills holds skills, one folder each under `skills/`. This skill keeps
-a **rubric** for the active repo: one entry for each of those skills, with a verdict of `clone` or `skip` and
-a compressed transcript of the assessment that reached it, written at the commit upstream's `main` branch
-pointed to. The transcript is for the agent that assesses next: it reads it to tell whether the skill needs
-assessing again. When upstream's commit moves, the skills that changed are assessed again. A skill the rubric
-says to clone is cloned with `git clone` into the active repo's `.claude/skills/<name>/`, where Claude Code
-loads it.
+The repo at https://github.com/anthropics/skills holds skills, one folder each under `skills/`. The active repo
+keeps a **rubric**, `.claude/skillex/rubric.md`, of what upstream offers it. This skill keeps its part for the
+skills: one entry for each of upstream's skills, with a verdict of `clone` or `skip` and a compressed transcript
+of the assessment that reached it, written at the commit upstream's `main` branch pointed to. The transcript is
+for the agent that assesses next: it reads it to tell whether the skill needs assessing again. When upstream's
+commit moves, the skills that changed are assessed again. A skill the rubric says to clone is cloned with
+`git clone` into the active repo's `.claude/skills/<name>/`, where Claude Code loads it.
+
+The rubric's other part is the plugins', which this plugin's other skill, `/skillex:plugin`, keeps for the catalog
+of anthropics/claude-plugins-official. A plugin is cloned into the same `.claude/skills/<name>/`, so the two parts
+share one file, one set of criteria in [references/rubric.md](../../references/rubric.md), and the names in that
+folder. Each skill writes its own part and leaves the other's as it is.
 
 The script supplies the facts and runs git. You do the judging, and you act on it: a skill you assess as
 `clone` is cloned in the same turn and used for the work at hand. Nothing here waits for the user's word.
 
 | Path | What it is | Who writes it |
 |---|---|---|
-| `.claude/skillex/rubric.md` | Each skill's verdict and the transcript of its assessment, and the upstream commit they were written at | The script's `assess` |
+| `.claude/skillex/rubric.md` | Under `## Skills`, the upstream commit the entries were written at, and each skill's verdict and the transcript of its assessment. Under `## Plugins`, the plugin skill's part | The script's `assess`, for the skills' part |
 | `.claude/skills/<name>/` | A skill's clone: a git repo of its own, with upstream as its `origin` | The script's `apply`, and anyone who edits the skill |
 
 ## What a skill's clone is
@@ -59,7 +64,8 @@ The script supplies the facts and runs git. You do the judging, and you act on i
 When the work in front of you is of a kind a skill may cover, and `.claude/skills/` holds no skill for it, stop
 before doing it by hand:
 
-1. `catalog` lists what upstream holds. When no skill there covers the work, go on with the task.
+1. `catalog` lists what upstream holds. When no skill there covers the work, go on with the task, or look in the
+   plugin catalog with `/skillex:plugin`.
 2. When one does, read its transcript in the catalog. A `skip` written when the repo did not do this work is
    exactly what the work at hand overturns: the active repo is doing it now. Assess that skill with one entry to
    `assess`, as under [Assess](#assess). Skills you give no entry for keep theirs.
@@ -69,33 +75,39 @@ before doing it by hand:
 5. Tell the user in one line what was cloned, at which upstream commit, and why.
 
 ```bash
-sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" catalog
-sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" assess --commit <commit> <<'EOF'
+sh "${CLAUDE_SKILL_DIR}/scripts/skill.sh" catalog
+sh "${CLAUDE_SKILL_DIR}/scripts/skill.sh" assess --commit <commit> <<'EOF'
 ## pdf: clone
 The task at hand fills PDF forms under forms/, which the last assessment did not have: it said skip because no
 .pdf was tracked. Read the skill's SKILL.md and FORMS.md. Nothing in .claude/ covers PDFs. Assess again if
 forms/ turns out to be a one-off.
 EOF
-sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" apply --now
+sh "${CLAUDE_SKILL_DIR}/scripts/skill.sh" apply --now
 ```
 
+None of these calls asks for permission, in this turn or a later one. The frontmatter's `allowed-tools` covers
+the turn that invoked this skill, and the plugin's `PreToolUse` hook allows, in any turn, a Bash call that does
+no more than run this script: `sh`, the script's path from the root, a command, and words of letters, digits and
+`. _ , : = / + -`, on one line, or an `assess` whose entries follow `<<'EOF'`. Write the calls that way. A call
+joined to another, piped or redirected gets no answer from the hook, and Claude Code asks as it would without it.
+
 A one-off does not make a skill worth cloning. The verdict still follows
-[references/rubric.md](references/rubric.md): work the repo will meet again is a reason to clone, and a single
-stray file is not.
+[references/rubric.md](../../references/rubric.md): work the repo will meet again is a reason to clone, and a
+single stray file is not.
 
 ## Find out where the active repo stands
 
 ```bash
-sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" status
+sh "${CLAUDE_SKILL_DIR}/scripts/skill.sh" status
 ```
 
 It changes nothing and prints `key=value` lines. `rubric` decides what comes next:
 
 | `rubric` | It means | What to do |
 |---|---|---|
-| `none` | The active repo has no rubric | Assess every skill: the steps below. |
-| `behind` | Upstream moved since the rubric was written | Assess what the catalog marks `stale` or `new`. Most commits change one or two skills. |
-| `current` | The rubric is at upstream's commit | Assess what `unassessed` names, then `apply --now`: it does nothing when nothing waits. |
+| `none` | The rubric has no part for the skills | Assess every skill: the steps below. |
+| `behind` | Upstream moved since the skills' part was written | Assess what the catalog marks `stale` or `new`. Most commits change one or two skills. |
+| `current` | The skills' part is at upstream's commit | Assess what `unassessed` names, then `apply --now`: it does nothing when nothing waits. |
 | `unknown` | Upstream could not be reached | Say so. The rubric and the clones stay as they are. |
 
 `cloned` names the skills cloned here, and `edited` the ones among them that hold work of their own. When `state`
@@ -105,14 +117,15 @@ is not `active-repo`, the directory is not inside a git repo, and there is no ru
 
 1. **Read both sides.** `catalog` lists every upstream skill at the newest commit: its description, how many
    files it holds and how many of them are code, what the rubric says of it (`new`, `stale`, `unassessed`, or
-   `current` with its verdict), and the transcript of its last assessment. `signals` lists what the active repo
-   tracks: file extensions by count, dependency manifests, and the skills already in `.claude/skills/`. Look
-   further into the repo wherever the signals leave a question open. What the active repo already has is read
-   from its `.claude/`, not from what this session lists.
+   `current` with its verdict), whether `.claude/skills/` holds it (`cloned=plugin` when the folder of that name
+   is a plugin's clone), and the transcript of its last assessment. `signals` lists what the active repo tracks:
+   file extensions by count, dependency manifests, and the skills already in `.claude/skills/`. Look further into
+   the repo wherever the signals leave a question open. What the active repo already has is read from its
+   `.claude/`, not from what this session lists.
 
    ```bash
-   sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" catalog
-   sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" signals
+   sh "${CLAUDE_SKILL_DIR}/scripts/skill.sh" catalog
+   sh "${CLAUDE_SKILL_DIR}/scripts/skill.sh" signals
    ```
 
 2. **Decide which skills to assess.** Every skill that is `new`, `stale` or `unassessed`. And every `current`
@@ -120,14 +133,14 @@ is not `active-repo`, the directory is not inside a git repo, and there is no ru
    trust has turned out false, or it was assessed at a lower level than the work at hand needs, say on the
    description alone. A transcript was written by an agent that is not here, for you, for this.
 
-3. **Assess each** by [references/rubric.md](references/rubric.md): a verdict of `clone` or `skip`, and a
+3. **Assess each** by [references/rubric.md](../../references/rubric.md): a verdict of `clone` or `skip`, and a
    compressed transcript of the assessment for the agent that comes next. There is no number.
 
 4. **Write the entries**, with the commit the catalog printed. An entry is a line `## name: verdict` and the
-   transcript under it:
+   transcript under it, and no line of a transcript begins with `###`:
 
    ```bash
-   sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" assess --commit <commit> <<'EOF'
+   sh "${CLAUDE_SKILL_DIR}/scripts/skill.sh" assess --commit <commit> <<'EOF'
    ## pdf: clone
    The repo tracks 40 .pdf fixtures under tests/fixtures/ and src/extract/ parses them with pypdf. Read the
    skill's SKILL.md and scripts/ list, not the scripts themselves. Nothing in .claude/skills/ and no plugin in
@@ -141,11 +154,13 @@ is not `active-repo`, the directory is not inside a git repo, and there is no ru
 
    It refuses when upstream is no longer at that commit: read the catalog again. A skill given no entry keeps
    the one it has when it did not change upstream. When it did, it is marked `unassessed` and keeps its
-   transcript under a line that says so. The file is committed in `.claude`'s repo when `.claude/` is one.
+   transcript under a line that says so. The plugins' part is left as it is. The file is committed in
+   `.claude`'s repo when `.claude/` is one. A rubric that skillex 0.4.0 or earlier wrote, which held the skills
+   alone, is read as the skills' part and written in the new shape by the first `assess` of either skill.
 
 ## Clone and pull
 
-1. **Apply, straight after assessing.** `sh "${CLAUDE_SKILL_DIR}/scripts/skillex.sh" apply --now` lists what the
+1. **Apply, straight after assessing.** `sh "${CLAUDE_SKILL_DIR}/scripts/skill.sh" apply --now` lists what the
    plan holds and makes it: `clone:<name>` is a `git clone` of a skill whose verdict is `clone`, and
    `pull:<name>` is a `git fetch` and merge in a clone that upstream has moved past. An action that fails is
    reported and the ones after it still run. It does not wait for the user: the verdict in the rubric is the
@@ -158,6 +173,9 @@ is not `active-repo`, the directory is not inside a git repo, and there is no ru
 4. **Go through what was left to judgment or failed**, with the user:
    - *A folder of that name exists and is not a clone skillex made.* It stays. Upstream's skill can be cloned
      only once the folder is renamed or removed, which is the user's to decide.
+   - *The folder of that name is the clone of a plugin of the same name.* One name holds one clone. Assess as
+     `skip` whichever of the two the repo does without, in its own part, and say in each transcript which one
+     holds the name.
    - *A pull conflicted.* The clone is as it was, and `refs/skillex/upstream` holds upstream's version. The
      message gives the `git merge` command to run in the clone. Resolve it there with the user, as any merge.
    - *The rubric says skip for a cloned skill, or the skill is gone upstream.* The clone stays. Removing its
@@ -165,15 +183,15 @@ is not `active-repo`, the directory is not inside a git repo, and there is no ru
 
 ## Settings, in the active repo's `.claude/`
 
-`SKILLEX_CACHE` names a directory to keep the copy of upstream that `catalog`, `assess`, `plan` and `apply` read
-from. With it, a run fetches only what is new; without it, each run fetches the newest commit into a temporary
-directory and removes it. It is set in the `env` block of `.claude/settings.json`, for everyone who works in the
-repo, or of `.claude/settings.local.json`, for one person, and the local file wins:
+`SKILLEX_SKILL_CACHE` names a directory to keep the copy of upstream that `catalog`, `assess`, `plan` and `apply`
+read from. With it, a run fetches only what is new; without it, each run fetches the newest commit into a
+temporary directory and removes it. It is set in the `env` block of `.claude/settings.json`, for everyone who works
+in the repo, or of `.claude/settings.local.json`, for one person, and the local file wins:
 
 ```json
 {
   "env": {
-    "SKILLEX_CACHE": ".claude/skillex/upstream.git"
+    "SKILLEX_SKILL_CACHE": ".claude/skillex/skills.git"
   }
 }
 ```
@@ -181,18 +199,17 @@ repo, or of `.claude/settings.local.json`, for one person, and the local file wi
 A path that is not absolute is read from the active repo's root. A copy kept inside a repo is left alone by that
 repo, through one line in its `.git/info/exclude`. The script reads the two files itself when the environment
 does not hold the variable, so the setting also holds in a worktree, below the root and outside a session. An
-empty value keeps no copy. `SKILLEX_SOURCE` and `SKILLEX_BRANCH` name another upstream and are read from the
-environment alone, which Claude Code fills from the same `env` block.
+empty value keeps no copy. `SKILLEX_SKILL_SOURCE` and `SKILLEX_SKILL_BRANCH` name another upstream and are read
+from the environment alone, which Claude Code fills from the same `env` block.
 
 ## What this cannot do
 
 - Nobody reads a skill before it is cloned and followed. A skill is instructions and often code, and upstream's
   newest commit is taken as it is. A user who wants to look first says so, and then `plan` comes before `apply`.
-
 - The script reads upstream over the network with git. Each `catalog`, `assess`, `plan` and `apply` fetches the
-  newest commit to read from, which takes a few seconds unless `SKILLEX_CACHE` is set, and each clone and pull
-  is a fetch of its own.
-- The session-start note is one `git ls-remote`. It says nothing when the rubric is current, when upstream
+  newest commit to read from, which takes a few seconds unless `SKILLEX_SKILL_CACHE` is set, and each clone and
+  pull is a fetch of its own.
+- The session-start note is one `git ls-remote`. It says nothing when the skills' part is current, when upstream
   cannot be reached, or where no repo is active, so no note does not mean upstream was checked.
 - A clone is not committed anywhere but in itself. A worktree, another machine and a cloud session start
   without it, and get it by `plan` and `apply`. Work committed in a clone stays on this machine unless the user

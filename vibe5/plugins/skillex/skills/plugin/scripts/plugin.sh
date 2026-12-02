@@ -1,43 +1,56 @@
 #!/bin/sh
-# The plugio skill's one script, for sh, awk and git alone.
+# The script of the skillex plugin's plugin skill, for sh, awk and git alone.
 #
-# The active repo is the git repo being worked in. It keeps a rubric of the plugins in an upstream catalog, scored
-# against the active repo, at the commit the upstream branch pointed to when the rubric was written. The catalog is
-# the one file .claude-plugin/marketplace.json, and each of its entries is a plugin. A near entry's files are a
-# folder in the catalog's own repo, and every near entry has a row. A far entry's files are in another repo, and it
-# has a row once it is scored. A plugin the rubric says to clone is cloned with git into the active repo's
-# .claude/skills/<name>/: a git repo of its own. This script supplies the facts and runs git, and an agent does the
-# judging: status and signals say where the active repo stands, catalog lists the entries, search finds far entries
-# by word, score writes the rubric from the scores it is given, plan lists the clones and pulls, and apply makes
-# them.
+# The active repo is the git repo being worked in. It keeps a rubric of what upstream offers it, which the plugin's two
+# skills share: this one keeps the part for the plugins in an upstream catalog, and the skill skill the part for the
+# skills in an upstream repo. The plugins' part has an entry for each plugin it holds, assessed against the active
+# repo, at the commit the upstream branch pointed to when the part was written. The catalog is the one file
+# .claude-plugin/marketplace.json, and each of its entries is a plugin. A near entry's files are a folder in the
+# catalog's own repo, and every near entry has an entry in the rubric. A far entry's files are in another repo, and it
+# has an entry in the rubric once it is assessed. A plugin the rubric says to clone is cloned with git into the active
+# repo's .claude/skills/<name>/: a git repo of its own. This script supplies the facts and runs git, and an agent does
+# the judging: status and signals say where the active repo stands, catalog lists the entries, search finds far
+# entries by word, assess writes the plugins' part from the verdicts and transcripts it is given, plan lists the
+# clones and pulls, and apply makes them.
 #
 # A clone arrives disabled, and it is enabled and disabled through the claude command alone: this script writes no
 # settings file. The agent that cloned it reads it and enables it, in the same turn where the work calls for it.
 # Nothing here waits for a person: apply --now makes what the plan holds, enabling included, and the mode hook-tool
-# lets a session run this script without a permission prompt.
+# lets a session run this script, or the skill skill's, without a permission prompt.
 #
-# status, signals, catalog, search, plan, hook-session and hook-tool change nothing and exit 0. score and apply exit
-# 0 when all went well, 1 when a step failed, and 2 when they refused to start.
+# status, signals, catalog, search, plan, hook-session and hook-tool change nothing and exit 0, but for the marks of a
+# clone that the plugio plugin made, which any of them renames to skillex's. assess and apply exit 0 when all went
+# well, 1 when a step failed, and 2 when they refused to start.
 
 set -u
 
-PLUGIN="plugio"
-SKILL="/$PLUGIN:plugio"
-SOURCE=${PLUGIO_SOURCE:-https://github.com/anthropics/claude-plugins-official}
-BRANCH=${PLUGIO_BRANCH:-main}
+PLUGIN="skillex"
+SKILL="/$PLUGIN:plugin"
+SOURCE=${SKILLEX_PLUGIN_SOURCE:-https://github.com/anthropics/claude-plugins-official}
+BRANCH=${SKILLEX_PLUGIN_BRANCH:-main}
 # The file of the upstream repo that lists the plugins.
 CATALOG_REL=".claude-plugin/marketplace.json"
-RUBRIC_REL=".claude/plugio/rubric.md"
+# The file the plugio plugin kept its rubric in, before its skill became this one. It is read until the plugins' part
+# of the rubric is written, and removed then.
+PLUGIO_RUBRIC_REL=".claude/plugio/rubric.md"
 # In a plugin's clone: the ref that follows upstream's folder of that plugin, and the branch that is checked out.
-MIRROR="refs/plugio/upstream"
+MIRROR="refs/skillex/upstream"
 WORK_BRANCH="plugin"
 # The command that enables and disables a plugin, and the marketplace Claude Code names a plugin in .claude/skills/
 # by.
-CLAUDE=${PLUGIO_CLAUDE:-claude}
+CLAUDE=${SKILLEX_CLAUDE:-claude}
 SKILLS_DIR="skills-dir"
 TAB=$(printf '\t')
 NL='
 '
+
+# The rubric's file, which the plugin's two skills share, is read and written by the plugin's scripts/rubric.sh.
+LIB="$(dirname -- "$0")/../../../scripts/rubric.sh"
+if [ ! -f "$LIB" ]; then
+  printf '%s\n' "skillex: $LIB, which reads and writes the rubric, is not there. Nothing was changed." >&2
+  exit 2
+fi
+. "$LIB"
 
 # ------------------------------------------------------------------------------------------------ small tools
 
@@ -259,16 +272,30 @@ END {
   if (bad || p <= n) exit 1
 }'
 
-# BLOCK is an awk function that gives the lines catalog and search print for the entry in $0, a line of $TMPD/up.
+# BLOCK is an awk function that gives the lines catalog and search print for the entry in $0, a line of $TMPD/up:
+# what the catalog says of it, what the rubric says of it, and the transcript of its last assessment, which it reads
+# from the file tr/<name> in the directory trdir. WHEN is when that assessment was made, or - where the rubric does
+# not say.
 BLOCK='
-function block(st, hv, matched,   b) {
+function block(st, hv, matched, when,   b, f, l, t, any) {
   b = "\nplugin=" $1 "\n  scope=" $3 "\n  kind=" $4 "\n  category=" ($9 == "" ? "(none)" : $9)
   if ($5 != "") b = b "\n  url=" $5
   if ($6 != "") b = b "\n  path=" $6
   if ($7 != "") b = b "\n  ref=" $7
   b = b "\n  pin=" ($8 == "" ? "none" : $8) "\n  key=" $2 "\n  rubric=" st "\n  cloned=" (hv == "" ? "no" : hv)
   if (matched != "") b = b "\n  matched=" matched
-  return b "\n  description=" $10
+  b = b "\n  description=" $10
+  f = trdir "/" $1
+  any = 0
+  while ((getline l < f) > 0) {
+    if (!any) b = b "\n  transcript" (when == "" || when == "-" ? "" : ", assessed " when) ":"
+    any = 1
+    t = "  | " l
+    sub(/ +$/, "", t)
+    b = b "\n" t
+  }
+  close(f)
+  return b
 }'
 
 # MANIFEST is an awk program that writes a plugin.json from the catalog's entry number idx, read as JSON_FLAT
@@ -346,7 +373,7 @@ END {
 }'
 
 make_tmp() {
-  TMPD=$(mktemp -d "${TMPDIR:-/tmp}/plugio.XXXXXX" 2>/dev/null) || return 1
+  TMPD=$(mktemp -d "${TMPDIR:-/tmp}/skillex-plugin.XXXXXX" 2>/dev/null) || return 1
   # git reads these paths from its options, so they are in the system's own form.
   TMPD=$(native "$TMPD")
   PLAN_FILE="$TMPD/plan"
@@ -355,7 +382,7 @@ make_tmp() {
 }
 
 no_tmp() {
-  warn "plugio: no temporary directory could be made under ${TMPDIR:-/tmp}. Nothing was changed."
+  warn "skillex: no temporary directory could be made under ${TMPDIR:-/tmp}. Nothing was changed."
   exit 2
 }
 
@@ -463,22 +490,22 @@ upstream_head() {
 # The copy of upstream holds no file's content until one is read, and it reads from upstream as it is named now.
 ugit() { $U_LIMIT git --git-dir="$U_GIT" -c core.quotePath=false -c remote.origin.url="$SOURCE" "$@"; }
 
-# cache_setting: the directory to keep the copy of upstream that catalog, search, score, plan and apply read from,
-# or nothing when no copy is kept. It is PLUGIO_CACHE: from the environment when it is set there, which is where
-# Claude Code puts the env block of the active repo's .claude/settings.json and .claude/settings.local.json, and
+# cache_setting: the directory to keep the copy of upstream that catalog, search, assess, plan and apply read from,
+# or nothing when no copy is kept. It is SKILLEX_PLUGIN_CACHE: from the environment when it is set there, which is
+# where Claude Code puts the env block of the active repo's .claude/settings.json and .claude/settings.local.json, and
 # else read from those two files, the local one first. So the setting lives in the active repo's .claude/ and
 # holds also where Claude Code did not load it: in a worktree, below the root, and outside a session.
 cache_setting() {
-  if [ -n "${PLUGIO_CACHE+set}" ]; then
-    printf '%s\n' "$PLUGIO_CACHE"
+  if [ -n "${SKILLEX_PLUGIN_CACHE+set}" ]; then
+    printf '%s\n' "$SKILLEX_PLUGIN_CACHE"
     return 0
   fi
   for cs_f in "$C_DIR/settings.local.json" "$C_DIR/settings.json"; do
     [ -f "$cs_f" ] || continue
     HOOK_INPUT=$(tr -d '\r' < "$cs_f" 2>/dev/null) || continue
     case "$HOOK_INPUT" in
-      *'"PLUGIO_CACHE"'*)
-        json_get PLUGIO_CACHE
+      *'"SKILLEX_PLUGIN_CACHE"'*)
+        json_get SKILLEX_PLUGIN_CACHE
         printf '\n'
         return 0
         ;;
@@ -653,7 +680,7 @@ read_catalog() {
 }
 
 no_upstream() {
-  warn "plugio: $SOURCE could not be read at branch $BRANCH, or its $CATALOG_REL lists no plugin. Nothing was changed."
+  warn "skillex: $SOURCE could not be read at branch $BRANCH, or its $CATALOG_REL lists no plugin. Nothing was changed."
   exit 1
 }
 
@@ -662,69 +689,72 @@ up_field() { awk -F "$TAB" -v n="$1" -v f="$2" '$1 == n { print $f; exit }' "$TM
 
 # ------------------------------------------------------------------------------------------------- the rubric
 
-# rubric_load: the active repo's rubric. It sets R_COMMIT, the commit the rubric was written at, R_FAR, the commit
-# and the words of the last search of the far entries, and R_FAR_COMMIT, that commit alone. It writes one line for
-# each row to $TMPD/rubric: name, scope, score, verdict, key, reason.
+# rubric_load: the plugins' part of the active repo's rubric. It sets R_COMMIT, the commit the part was written at,
+# R_FAR, the commit and the words of the last search of the far entries, and R_FAR_COMMIT, that commit alone. It
+# writes one line for each entry to $TMPD/rubric: name, scope, verdict, key, and when it was assessed (or - where the
+# part does not say), and each entry's transcript to $TMPD/tr/<name>.
+#
+# Where the rubric has no part for the plugins and the file the plugio plugin kept its rubric in is there, that file
+# is read in its place, and R_PLUGIO says so: a table of scores, where a row's reason is its transcript, its score is
+# let go, and its verdict unscored is read as unassessed.
 rubric_load() {
-  R_FILE="$A_ROOT/$RUBRIC_REL"
-  R_COMMIT=
-  R_FAR=
-  R_FAR_COMMIT=
-  : > "$TMPD/rubric"
-  [ -f "$R_FILE" ] || return 0
-  R_COMMIT=$(tr -d '\r' < "$R_FILE" | sed -n 's/^- Commit: *\([0-9a-f]\{7,64\}\).*/\1/p' | head -n 1)
-  R_FAR=$(tr -d '\r' < "$R_FILE" | sed -n 's/^- Far searched: *\([0-9a-f]\{7,64\}.*\)$/\1/p' | head -n 1 | sed 's/ *$//')
+  rubric_split
+  R_PART="$TMPD/part-plugins"
+  R_PLUGIO=0
+  if ! has_text "$R_PART" && [ -f "$A_ROOT/$PLUGIO_RUBRIC_REL" ]; then
+    tr -d '\r' < "$A_ROOT/$PLUGIO_RUBRIC_REL" > "$TMPD/plugio-rubric" 2>/dev/null || :
+    R_PART="$TMPD/plugio-rubric"
+    R_PLUGIO=1
+  fi
+  R_COMMIT=$(part_commit "$R_PART")
+  R_FAR=$(part_field "$R_PART" "Far searched")
+  case "$R_FAR" in [0-9a-f]*) ;; *) R_FAR= ;; esac
   R_FAR_COMMIT=${R_FAR%% *}
-  tr -d '\r' < "$R_FILE" | awk -F '|' '
-    NF >= 8 {
-      for (i = 2; i <= 6; i++) gsub(/^ +| +$/, "", $i)
-      if ($2 == "Plugin" || $2 ~ /^-+$/) next
-      r = $7
-      for (i = 8; i < NF; i++) r = r "|" $i
-      gsub(/^ +| +$/, "", r)
-      printf "%s\t%s\t%s\t%s\t%s\t%s\n", $2, $3, $4, $5, $6, r
-    }' > "$TMPD/rubric"
+  part_load plugins "$R_PART"
 }
 
-# rubric_write FILE FAR: the rubric, from lines of name, scope, score, verdict, key, reason. FAR is the commit and
-# the words of the last search of the far entries, or nothing when they were never searched.
+# rubric_write FILE DIR FAR: the rubric, with the plugins' part written from FILE's lines of name, scope, verdict, key
+# and when it was assessed, and from each entry's transcript in DIR/<name>. FAR is the commit and the words of the
+# last search of the far entries, or nothing when they were never searched. The skills' part is left as it is.
 rubric_write() {
-  mkdir -p "$A_ROOT/${RUBRIC_REL%/*}" || return 1
   {
-    say "# Plugin rubric"
-    say ""
-    say "The plugins of the upstream catalog, scored against the active repo, which is the git repo this file is in. A"
-    say "near plugin's files are in the catalog's own repo, and each one has a row. A far plugin's files are in another"
-    say "repo, and it has a row once it is scored. The $PLUGIN plugin's \`score\` command writes this file, so a row is"
-    say "changed through it and not by hand. A verdict of \`clone\` is what \`plan\` lists for a git clone into"
-    say "\`.claude/skills/\`; \`unscored\` marks a plugin that is new or whose entry changed upstream."
-    say ""
     say "- Source: $SOURCE"
     say "- Branch: $BRANCH"
     say "- Commit: $U_COMMIT"
     say "- Written: $(date -u +%Y-%m-%d)"
-    [ -z "$2" ] || say "- Far searched: $2"
-    say ""
-    say "| Plugin | Scope | Score | Verdict | Key | Reason |"
-    say "|---|---|---|---|---|---|"
-    awk -F "$TAB" '{ printf "| %s | %s | %s | %s | %s | %s |\n", $1, $2, $3, $4, $5, $6 }' "$1"
-  } > "$A_ROOT/$RUBRIC_REL"
+    [ -z "$3" ] || say "- Far searched: $3"
+    while IFS="$TAB" read -r rw_n rw_s rw_v rw_k rw_w <&3; do
+      say ""
+      say "### $rw_n"
+      say ""
+      say "- Verdict: $rw_v"
+      say "- Scope: $rw_s"
+      say "- Key: $rw_k"
+      [ "$rw_w" = - ] || say "- Assessed: $rw_w"
+      say ""
+      cat "$2/$rw_n" 2>/dev/null
+    done 3< "$1"
+  } > "$TMPD/part-new" || return 1
+  rubric_compose plugins "$TMPD/part-new"
 }
 
 # states: what the rubric says of each entry, as one line of name and state. A state is current or stale with the
-# verdict and the score in brackets, unscored, new for a near entry that has no row, or unscored-far for a far
+# verdict in brackets, unassessed, new for a near entry that has no entry in the rubric, or unassessed-far for a far
 # entry that has none. It reads $TMPD/rubric and $TMPD/up.
 states() {
   awk -F "$TAB" '
-    FILENAME == ARGV[1] { rs[$1] = $3; rv[$1] = $4; rk[$1] = $5; next }
+    FILENAME == ARGV[1] { rv[$1] = $3; rk[$1] = $4; next }
     {
-      if (!($1 in rv)) st = ($3 == "near" ? "new" : "unscored-far")
-      else if (rv[$1] == "unscored") st = "unscored"
-      else if (rk[$1] == $2) st = "current (" rv[$1] " " rs[$1] ")"
-      else st = "stale (was " rv[$1] " " rs[$1] ")"
+      if (!($1 in rv)) st = ($3 == "near" ? "new" : "unassessed-far")
+      else if (rv[$1] == "unassessed") st = "unassessed"
+      else if (rk[$1] == $2) st = "current (" rv[$1] ")"
+      else st = "stale (was " rv[$1] ")"
       print $1 "\t" st
     }' "$TMPD/rubric" "$TMPD/up"
 }
+
+# rubric_field NAME N: field N of NAME's line in $TMPD/rubric. Nothing when the rubric has no such entry.
+rubric_field() { awk -F "$TAB" -v n="$1" -v f="$2" '$1 == n { print $f; exit }' "$TMPD/rubric"; }
 
 # commit_claude MESSAGE PATH...: those paths, committed in .claude's repo and nothing else with them.
 commit_claude() {
@@ -738,14 +768,44 @@ commit_claude() {
 # -------------------------------------------------------------------------------------------- a plugin's clone
 
 # A plugin's clone is a git repo at .claude/skills/<name>/ that git clone made, and it carries the entry's name in
-# its git config as plugio.entry. Its branch checks out a commit this script makes from the tree of the plugin's
-# folder, and $MIRROR follows those commits.
+# its git config as skillex.entry. Its branch checks out a commit this script makes from the tree of the plugin's
+# folder, and $MIRROR follows those commits. A skill's clone, which the skill skill makes in the same folder, carries
+# skillex.path and no skillex.entry.
 
 # is_clone NAME: .claude/skills/NAME is a repo of its own that this script cloned.
 is_clone() {
   [ -e "$C_DIR/skills/$1/.git" ] || return 1
   is_top "$C_DIR/skills/$1" || return 1
-  [ "$(git -C "$C_DIR/skills/$1" config --get plugio.entry 2>/dev/null)" = "$1" ]
+  [ "$(git -C "$C_DIR/skills/$1" config --get skillex.entry 2>/dev/null)" = "$1" ]
+}
+
+# is_skill_clone NAME: .claude/skills/NAME is the clone of upstream's skill of that name, which the skill skill made.
+is_skill_clone() {
+  [ -e "$C_DIR/skills/$1/.git" ] || return 1
+  is_top "$C_DIR/skills/$1" || return 1
+  [ -n "$(git -C "$C_DIR/skills/$1" config --get skillex.path 2>/dev/null)" ] &&
+    [ -z "$(git -C "$C_DIR/skills/$1" config --get skillex.entry 2>/dev/null)" ]
+}
+
+# from_plugio: each clone that the plugio plugin made, before its skill became this one, takes skillex's marks: the
+# section plugio of its git config is renamed skillex, and refs/plugio/upstream is renamed $MIRROR. Nothing else in
+# the clone changes, and a clone that has skillex's marks already is left as it is. The commits plugio made in a
+# clone carry its name, and is_edited counts them as this script's.
+from_plugio() {
+  [ -d "$C_DIR/skills" ] || return 0
+  for fp_d in "$C_DIR"/skills/*/; do
+    fp_d=${fp_d%/}
+    [ -e "$fp_d/.git" ] || continue
+    fp_n=${fp_d##*/}
+    [ "$(git -C "$fp_d" config --get plugio.entry 2>/dev/null)" = "$fp_n" ] || continue
+    [ -z "$(git -C "$fp_d" config --get skillex.entry 2>/dev/null)" ] || continue
+    is_top "$fp_d" || continue
+    git -C "$fp_d" config --rename-section plugio skillex 2>/dev/null || continue
+    fp_old=$(git -C "$fp_d" rev-parse -q --verify refs/plugio/upstream 2>/dev/null) || fp_old=
+    if [ -n "$fp_old" ] && git -C "$fp_d" update-ref "$MIRROR" "$fp_old" 2>/dev/null; then
+      git -C "$fp_d" update-ref -d refs/plugio/upstream "$fp_old" 2>/dev/null || :
+    fi
+  done
 }
 
 # clones: the name of each plugin's clone, one to a line.
@@ -761,17 +821,17 @@ clones() {
 
 # is_edited NAME: the clone holds work of its own: files changed since, or commits that are neither upstream's nor
 # this script's. The commit that wrote a manifest and the merges a pull made are this script's, and they carry its
-# name as author and committer.
+# name as author and committer, or plugio's in a clone that the plugio plugin made.
 is_edited() {
   [ -n "$(git -C "$C_DIR/skills/$1" status --porcelain 2>/dev/null)" ] && return 0
   ie_n=$(git -C "$C_DIR/skills/$1" log --format='%ae %ce' "$MIRROR..HEAD" 2>/dev/null |
-    grep -cv "^$PLUGIN@localhost $PLUGIN@localhost\$") || :
+    grep -cvE "^($PLUGIN|plugio)@localhost ($PLUGIN|plugio)@localhost\$") || :
   [ "${ie_n:-0}" -gt 0 ]
 }
 
 # is_behind NAME: the catalog's pin is not what the clone last merged. It reads $TMPD/up. A near entry's pin is the
 # tree of its folder, which is the tree of the commit $MIRROR points to. A far entry's pin is the commit its source
-# names, which the clone keeps as plugio.pin, so a far entry that names no commit is never behind.
+# names, which the clone keeps as skillex.pin, so a far entry that names no commit is never behind.
 is_behind() {
   ib_dir="$C_DIR/skills/$1"
   ib_up=$(up_field "$1" 8)
@@ -780,17 +840,19 @@ is_behind() {
     ib_have=$(git -C "$ib_dir" rev-parse -q --verify "$MIRROR^{tree}" 2>/dev/null) || ib_have=
   else
     [ -n "$(up_field "$1" 1)" ] || return 1
-    ib_have=$(git -C "$ib_dir" config --get plugio.pin 2>/dev/null) || ib_have=
+    ib_have=$(git -C "$ib_dir" config --get skillex.pin 2>/dev/null) || ib_have=
   fi
   [ "$ib_have" = "$ib_up" ] || return 0
   ! git -C "$ib_dir" merge-base --is-ancestor "$MIRROR" HEAD 2>/dev/null
 }
 
-# cloned NAME: what .claude/skills/NAME is: no, foreign (there, and not this script's clone), yes, edited, behind,
-# or edited,behind.
+# cloned NAME: what .claude/skills/NAME is: no, skill (the clone of upstream's skill of that name, which the skill
+# skill made), foreign (there, and no clone of either), yes, edited, behind, or edited,behind.
 cloned() {
   if [ ! -e "$C_DIR/skills/$1" ]; then
     say no
+  elif is_skill_clone "$1"; then
+    say skill
   elif ! is_clone "$1"; then
     say foreign
   else
@@ -812,9 +874,9 @@ have() {
   done
 }
 
-# as_plugio COMMAND...: the command, run with this script's name as git's author and committer, at the date
-# $AS_DATE when it is set.
-as_plugio() {
+# as_skillex COMMAND...: the command, run with the plugin's name as git's author and committer, at the date $AS_DATE
+# when it is set.
+as_skillex() {
   env GIT_AUTHOR_NAME="$PLUGIN" GIT_AUTHOR_EMAIL="$PLUGIN@localhost" \
     GIT_COMMITTER_NAME="$PLUGIN" GIT_COMMITTER_EMAIL="$PLUGIN@localhost" \
     ${AS_DATE:+GIT_AUTHOR_DATE="$AS_DATE"} ${AS_DATE:+GIT_COMMITTER_DATE="$AS_DATE"} "$@"
@@ -839,7 +901,7 @@ mirror_commit() {
   mc_path=$(up_field "$1" 6)
   mc_tree=$(folder_tree "$mc_dir" "$2" "$mc_path") || return 1
   AS_DATE=$(git -C "$mc_dir" log -1 --format=%cI "$2" 2>/dev/null) || return 1
-  as_plugio git -C "$mc_dir" commit-tree "$mc_tree" ${3:+-p "$3"} -m "${mc_path:-.} at $2" 2>/dev/null
+  as_skillex git -C "$mc_dir" commit-tree "$mc_tree" ${3:+-p "$3"} -m "${mc_path:-.} at $2" 2>/dev/null
 }
 
 # exclude_clone NAME: the repo that holds .claude/skills/ leaves NAME's clone alone, through one line in its
@@ -927,7 +989,7 @@ add_manifest() {
   am_tree=$(git -C "$am_dir" write-tree 2>/dev/null) || return 1
   am_head=$(git -C "$am_dir" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null) || return 1
   AS_DATE=$(git -C "$am_dir" log -1 --format=%cI "$am_head" 2>/dev/null) || return 1
-  am_commit=$(as_plugio git -C "$am_dir" commit-tree "$am_tree" -p "$am_head" \
+  am_commit=$(as_skillex git -C "$am_dir" commit-tree "$am_tree" -p "$am_head" \
     -m "A manifest for $1, written from the catalog's entry" \
     -m "Upstream has no .claude-plugin/plugin.json for $1, so the catalog's entry is the manifest. The fields of this one are those of the entry named $1 in $CATALOG_REL of $SOURCE at $U_COMMIT." \
     ${MANIFEST_DROPPED:+-m "Left out, since the entry's text for them could not be copied into a JSON file: $MANIFEST_DROPPED"} \
@@ -1015,15 +1077,15 @@ do_clone() {
   fi
   # What a later command needs of the entry the clone was made from. The pin is the catalog's, as is_behind reads
   # it.
-  git -C "$dc_dir" config plugio.url "$dc_url"
-  git -C "$dc_dir" config plugio.path "$dc_path"
-  git -C "$dc_dir" config plugio.pin "$dc_pin"
+  git -C "$dc_dir" config skillex.url "$dc_url"
+  git -C "$dc_dir" config skillex.path "$dc_path"
+  git -C "$dc_dir" config skillex.pin "$dc_pin"
   if ! add_manifest "$1"; then
     rm -rf "$dc_dir"
     FAIL="upstream has no .claude-plugin/plugin.json for $1, and none could be written from the catalog's entry"
     return 1
   fi
-  git -C "$dc_dir" config plugio.entry "$1"
+  git -C "$dc_dir" config skillex.entry "$1"
   exclude_clone "$1" || :
 }
 
@@ -1046,12 +1108,12 @@ do_pull() {
   else
     dp_want=$dp_pin
     dp_url=$(up_field "$1" 5)
-    if [ "$dp_url" != "$(git -C "$dp_dir" config --get plugio.url 2>/dev/null)" ]; then
+    if [ "$dp_url" != "$(git -C "$dp_dir" config --get skillex.url 2>/dev/null)" ]; then
       FAIL="the catalog now names $dp_url for $1, which is not the repo .claude/skills/$1 was cloned from. The clone stays as it is."
       return 1
     fi
   fi
-  if [ "$dp_path" != "$(git -C "$dp_dir" config --get plugio.path 2>/dev/null)" ]; then
+  if [ "$dp_path" != "$(git -C "$dp_dir" config --get skillex.path 2>/dev/null)" ]; then
     FAIL="the catalog now names the folder ${dp_path:-.} for $1, which is not the one .claude/skills/$1 follows. The clone stays as it is."
     return 1
   fi
@@ -1071,9 +1133,9 @@ do_pull() {
   fi
   # The pin is the one $MIRROR is at, also when the merge below is undone: the clone is then behind until it is
   # merged by hand.
-  git -C "$dp_dir" config plugio.pin "$dp_pin"
+  git -C "$dp_dir" config skillex.pin "$dp_pin"
   AS_DATE=
-  if ! as_plugio git -C "$dp_dir" merge -q --no-edit -m "Merge ${dp_path:-.} at $FC_COMMIT" "$MIRROR" >/dev/null 2>&1; then
+  if ! as_skillex git -C "$dp_dir" merge -q --no-edit -m "Merge ${dp_path:-.} at $FC_COMMIT" "$MIRROR" >/dev/null 2>&1; then
     if git -C "$dp_dir" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
       git -C "$dp_dir" merge --abort >/dev/null 2>&1 || :
     fi
@@ -1226,7 +1288,7 @@ do_arrive() {
 # as they are. An entry's name that was disabled beside the manifest's is enabled with it.
 do_set() {
   if ! is_clone "$2"; then
-    FAIL=".claude/skills/$2 is not a clone plugio made"
+    FAIL=".claude/skills/$2 is not the clone of a plugin that skillex made"
     return 1
   fi
   if ! has_claude; then
@@ -1351,7 +1413,8 @@ own_words() {
 
 # --------------------------------------------------------------------------------------------------- the commands
 
-# need_repo: the commands after status stop here when no git repo is active.
+# need_repo: the commands after status stop here when no git repo is active. Where one is, the clones the plugio
+# plugin made take skillex's marks.
 need_repo() {
   resolve "$START"
   if [ "$A_STATE" != active-repo ]; then
@@ -1359,6 +1422,7 @@ need_repo() {
     say "There is no active repo here, so there is no rubric to keep."
     exit 0
   fi
+  ! writable || from_plugio
 }
 
 cmd_status() {
@@ -1366,6 +1430,7 @@ cmd_status() {
   say "state=$A_STATE"
   say "reason=$A_REASON"
   [ "$A_STATE" = active-repo ] || return 0
+  ! writable || from_plugio
   make_tmp || no_tmp
   say "active_repo=$(native "$A_ROOT")"
   say "claude_dir=$C_KIND"
@@ -1384,7 +1449,7 @@ cmd_status() {
   else
     say "rubric=behind"
   fi
-  say "unscored=$(awk -F "$TAB" '$4 == "unscored" { print $1 }' "$TMPD/rubric" | join_lines)"
+  say "unassessed=$(awk -F "$TAB" '$3 == "unassessed" { print $1 }' "$TMPD/rubric" | join_lines)"
   cs_clones=$(clones)
   say "cloned=$(printf '%s\n' "$cs_clones" | join_lines)"
   cs_edited=
@@ -1393,14 +1458,14 @@ cmd_status() {
   done
   say "edited=${cs_edited# }"
   say "disabled=$(disabled | join_lines)"
-  say "near_clone=$(awk -F "$TAB" '$2 == "near" && $4 == "clone" { print $1 }' "$TMPD/rubric" | join_lines)"
-  say "far_scored=$(awk -F "$TAB" '$2 == "far" { print $1 }' "$TMPD/rubric" | join_lines)"
+  say "near_clone=$(awk -F "$TAB" '$2 == "near" && $3 == "clone" { print $1 }' "$TMPD/rubric" | join_lines)"
+  say "far_assessed=$(awk -F "$TAB" '$2 == "far" { print $1 }' "$TMPD/rubric" | join_lines)"
   say "far_searched=${R_FAR_COMMIT:-never}"
   cs_cache=$(cache_dir)
   say "cache=${cs_cache:-none}"
 }
 
-# What an agent scores a plugin against: what the active repo tracks and declares, and what its .claude/skills/
+# What an agent assesses a plugin against: what the active repo tracks and declares, and what its .claude/skills/
 # holds already.
 cmd_signals() {
   need_repo
@@ -1452,8 +1517,8 @@ cmd_signals() {
     }')"
 }
 
-# gone: what the catalog no longer lists and the active repo still holds, as a rubric row or as a clone, and what
-# the catalog's renames map says of each.
+# gone: what the catalog no longer lists and the active repo still holds, as an entry of the rubric or as a clone,
+# and what the catalog's renames map says of each.
 gone() {
   {
     awk -F "$TAB" '{ print $1 }' "$TMPD/rubric"
@@ -1493,10 +1558,11 @@ cmd_catalog() {
   say "rubric_commit=${R_COMMIT:-none}"
   cc_scope=near
   [ "$WANT_FAR" = 0 ] || cc_scope=far
-  LC_ALL=C awk -F "$TAB" -v scope="$cc_scope" -v want_cat="$WANT_CAT" -v want_state="$WANT_STATE" "$BLOCK"'
+  LC_ALL=C awk -F "$TAB" -v scope="$cc_scope" -v want_cat="$WANT_CAT" -v want_state="$WANT_STATE" -v trdir="$TMPD/tr" "$BLOCK"'
     BEGIN { nw = split(want_state, wst, ",") }
-    FILENAME == ARGV[1] { hv[$1] = $2; next }
-    FILENAME == ARGV[2] { st[$1] = $2; next }
+    FILENAME == ARGV[1] { wh[$1] = $5; next }
+    FILENAME == ARGV[2] { hv[$1] = $2; next }
+    FILENAME == ARGV[3] { st[$1] = $2; next }
     {
       all++
       count[$3]++
@@ -1512,7 +1578,7 @@ cmd_catalog() {
         for (i = 1; i <= nw; i++) if (wst[i] == w) ok = 1
         if (!ok) next
       }
-      body[++nb] = block(st[$1], hv[$1], "")
+      body[++nb] = block(st[$1], hv[$1], "", wh[$1])
     }
     END {
       print "plugins=" (all + 0)
@@ -1529,13 +1595,13 @@ cmd_catalog() {
       print "categories=" substr(out, 2)
       print "listed=" (nb + 0)
       for (i = 1; i <= nb; i++) print body[i]
-    }' "$TMPD/have" "$TMPD/state" "$TMPD/up"
+    }' "$TMPD/rubric" "$TMPD/have" "$TMPD/state" "$TMPD/up"
   gone
 }
 
 # search prints the far entries whose name, description, category or url holds one of the words, whatever the
 # case: the one that holds more of the words first, and one that holds a word in its name before one that does
-# not. Given no words, it uses the active repo's own. It lists 25 at most, and it records nothing: score does that
+# not. Given no words, it uses the active repo's own. It lists 25 at most, and it records nothing: assess does that
 # when it is given --searched.
 cmd_search() {
   need_repo
@@ -1579,79 +1645,107 @@ cmd_search() {
   say "words=$(join_lines < "$TMPD/words")"
   say "matches=$(grep -c . "$TMPD/found" || :)"
   say "listed=$(grep -c . "$TMPD/shown" || :)"
-  LC_ALL=C awk -F "$TAB" "$BLOCK"'
-    FILENAME == ARGV[1] { hv[$1] = $2; next }
-    FILENAME == ARGV[2] { st[$1] = $2; next }
-    FILENAME == ARGV[3] { line[$1] = $0; next }
+  LC_ALL=C awk -F "$TAB" -v trdir="$TMPD/tr" "$BLOCK"'
+    FILENAME == ARGV[1] { wh[$1] = $5; next }
+    FILENAME == ARGV[2] { hv[$1] = $2; next }
+    FILENAME == ARGV[3] { st[$1] = $2; next }
+    FILENAME == ARGV[4] { line[$1] = $0; next }
     {
       m = $4
       $0 = line[$3]
-      print block(st[$1], hv[$1], m)
-    }' "$TMPD/have" "$TMPD/state" "$TMPD/up" "$TMPD/shown"
+      print block(st[$1], hv[$1], m, wh[$1])
+    }' "$TMPD/rubric" "$TMPD/have" "$TMPD/state" "$TMPD/up" "$TMPD/shown"
 }
 
-# score reads lines of "name score verdict reason" and writes the rubric at upstream's newest commit. A near entry
-# it is given no line for keeps its row when its key is the one that row was scored at, and is marked unscored when
-# not. A far entry has a row when it is given a line, or had a row before, which is kept or marked the same way.
-# --searched WORDS records that the far entries were searched for those words at this commit.
-cmd_score() {
+# assess reads entries on standard input and writes the plugins' part of the rubric at upstream's newest commit. An
+# entry is a line "## name: clone" or "## name: skip", and under it the transcript of that assessment: free text,
+# compressed, for the agent that assesses next. A near plugin given no entry keeps the one it has when its key is the
+# one that entry was written at. When its key changed, it is marked unassessed and keeps its transcript, so that the
+# next assessment starts from it. A far plugin has an entry when it is given one, or had one before, which is kept or
+# marked the same way. --searched WORDS records that the far entries were searched for those words at this commit.
+# The skills' part is left as it is, and the file the plugio plugin kept its rubric in is removed.
+cmd_assess() {
   need_repo
   if ! writable; then
-    warn "score: .claude is a $C_KIND, which plugio leaves as it is. Nothing was changed."
+    warn "assess: .claude is a $C_KIND, which skillex leaves as it is. Nothing was changed."
     exit 2
   fi
   make_tmp || no_tmp
   cat > "$TMPD/stdin" 2>/dev/null || :
   fetch_upstream || no_upstream
   if [ -n "$WANT_COMMIT" ] && [ "$WANT_COMMIT" != "$U_COMMIT" ]; then
-    warn "score: upstream is now at $U_COMMIT, not $WANT_COMMIT, so it moved since the catalog was read. Run catalog again. Nothing was changed."
+    warn "assess: upstream is now at $U_COMMIT, not $WANT_COMMIT, so it moved since the catalog was read. Run catalog again. Nothing was changed."
     exit 2
   fi
-  : > "$TMPD/in"
-  sc_line=0
-  while read -r sc_n sc_s sc_v sc_r || [ -n "$sc_n" ]; do
-    sc_line=$((sc_line + 1))
-    case "$sc_n" in '' | '#'*) continue ;; esac
-    sc_bad=
-    [ -n "$(up_field "$sc_n" 1)" ] || sc_bad="upstream has no plugin named $sc_n"
-    case "$sc_s" in [0-9] | 10) ;; *) sc_bad="${sc_bad:-the score is a whole number from 0 to 10, not '$sc_s'}" ;; esac
-    case "$sc_v" in clone | skip) ;; *) sc_bad="${sc_bad:-the verdict is clone or skip, not '$sc_v'}" ;; esac
-    [ -n "$sc_r" ] || sc_bad="${sc_bad:-a row needs a reason}"
-    if [ -n "$sc_bad" ]; then
-      warn "score: line $sc_line: $sc_bad. Nothing was changed."
-      exit 2
-    fi
-    printf '%s\t%s\t%s\t%s\n' "$sc_n" "$sc_s" "$sc_v" "$(printf '%s' "$sc_r" | tr '|\t\r' '/  ')" >> "$TMPD/in"
-  done < "$TMPD/stdin"
-  rubric_load
+  mkdir -p "$TMPD/out" || no_tmp
+  read_entries || no_tmp
   awk -F "$TAB" '
+    FILENAME == ARGV[1] { up[$1] = 1; next }
+    !($1 in up) { print "upstream has no plugin named " $1 }' "$TMPD/up" "$TMPD/in" >> "$TMPD/err"
+  if [ -s "$TMPD/err" ]; then
+    warn "assess: $(head -n 1 "$TMPD/err"). Nothing was changed."
+    exit 2
+  fi
+  rubric_load
+  as_now="$(date -u +%Y-%m-%d) at $(short "$U_COMMIT")"
+  awk -F "$TAB" -v now="$as_now" -v trn="$TMPD/trn" -v tr="$TMPD/tr" -v out="$TMPD/out" '
+    function copy(from, to,   l) {
+      printf "" > to
+      while ((getline l < from) > 0) print l > to
+      close(from)
+      close(to)
+    }
     BEGIN { OFS = "\t" }
-    FILENAME == ARGV[1] { ns[$1] = $2; nv[$1] = $3; nr[$1] = $4; next }
-    FILENAME == ARGV[2] { os[$1] = $3; ov[$1] = $4; ok[$1] = $5; orr[$1] = $6; next }
+    FILENAME == ARGV[1] { nv[$1] = $2; next }
+    FILENAME == ARGV[2] { ov[$1] = $3; ok[$1] = $4; ow[$1] = $5; next }
     {
       n = $1
       k = $2
-      if (n in ns) print n, $3, ns[n], nv[n], k, nr[n]
-      else if ((n in ok) && ok[n] == k) print n, $3, os[n], ov[n], k, orr[n]
-      else if (n in ok) print n, $3, "-", "unscored", k, "its entry changed upstream since it was scored" (ov[n] == "unscored" ? "" : " (it was " ov[n] " " os[n] ")")
-      else if ($3 == "near") print n, $3, "-", "unscored", k, "it is new upstream and not scored yet"
+      o = out "/" n
+      if (n in nv) {
+        copy(trn "/" n, o)
+        print n, $3, nv[n], k, now
+      } else if ((n in ok) && ok[n] == k) {
+        copy(tr "/" n, o)
+        print n, $3, ov[n], k, ow[n]
+      } else if (n in ok) {
+        if (ov[n] != "unassessed") {
+          print "Its entry changed upstream since the assessment below, which said " ov[n] " at key " substr(ok[n], 1, 7) ". Assess it again." > o
+          print "" > o
+        }
+        copy(tr "/" n, o)
+        print n, $3, "unassessed", k, ow[n]
+      } else if ($3 == "near") {
+        print "It is new upstream and has not been assessed." > o
+        close(o)
+        print n, $3, "unassessed", k, "-"
+      }
     }' "$TMPD/in" "$TMPD/rubric" "$TMPD/up" > "$TMPD/new"
-  sc_far=$R_FAR
+  as_far=$R_FAR
   if [ "$SEARCHED_SET" = 1 ]; then
-    sc_far=$(printf '%s' "$U_COMMIT $WANT_SEARCHED" | tr '\n\t\r' '   ' | sed 's/ *$//')
+    as_far=$(printf '%s' "$U_COMMIT $WANT_SEARCHED" | tr '\n\t\r' '   ' | sed 's/ *$//')
   fi
-  if ! rubric_write "$TMPD/new" "$sc_far"; then
-    warn "score: $RUBRIC_REL could not be written."
+  if ! rubric_write "$TMPD/new" "$TMPD/out" "$as_far"; then
+    warn "assess: $RUBRIC_REL could not be written."
     exit 1
+  fi
+  # The plugins' part holds what the plugio plugin's file held, so that file goes.
+  as_paths="skillex/rubric.md"
+  if [ -f "$A_ROOT/$PLUGIO_RUBRIC_REL" ]; then
+    rm -f "$A_ROOT/$PLUGIO_RUBRIC_REL"
+    rmdir "$A_ROOT/${PLUGIO_RUBRIC_REL%/*}" 2>/dev/null || :
+    ! git -C "$C_DIR" ls-files --error-unmatch -- plugio/rubric.md >/dev/null 2>&1 ||
+      as_paths="$as_paths plugio/rubric.md"
   fi
   say "rubric: $(native "$A_ROOT/$RUBRIC_REL")"
   say "commit=$U_COMMIT"
-  say "scored=$(grep -c . "$TMPD/in" || :)"
-  say "clone=$(awk -F "$TAB" '$4 == "clone" { print $1 }' "$TMPD/new" | join_lines)"
-  say "unscored=$(awk -F "$TAB" '$4 == "unscored" { print $1 }' "$TMPD/new" | join_lines)"
-  say "far_searched=${sc_far:-never}"
+  say "assessed=$(grep -c . "$TMPD/in" || :)"
+  say "clone=$(awk -F "$TAB" '$3 == "clone" { print $1 }' "$TMPD/new" | join_lines)"
+  say "unassessed=$(awk -F "$TAB" '$3 == "unassessed" { print $1 }' "$TMPD/new" | join_lines)"
+  say "far_searched=${as_far:-never}"
   if [ "$C_KIND" = repo ]; then
-    if commit_claude "plugio: the rubric at $(short "$U_COMMIT")" "plugio/rubric.md"; then
+    # shellcheck disable=SC2086 # the paths hold no space
+    if commit_claude "skillex: the rubric's plugins at $(short "$U_COMMIT")" $as_paths; then
       say "committed in .claude's repo"
     else
       say "not committed: git refused the commit in .claude's repo, so the file is left for a reader to commit"
@@ -1665,8 +1759,8 @@ cmd_score() {
 emit() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$PLAN_FILE"; }
 
 # gone_text NAME HELD: what a plan says of NAME, which the catalog no longer lists and the active repo still holds:
-# HELD is clone for a plugin that is cloned, and row for one that has a row and no clone. It reads the catalog's
-# renames map in $TMPD/renames, and it says nothing of a row the map does not name.
+# HELD is clone for a plugin that is cloned, and entry for one that has an entry in the rubric and no clone. It reads
+# the catalog's renames map in $TMPD/renames, and it says nothing of an entry the map does not name.
 gone_text() {
   gt_ren=$(awk -F "$TAB" -v n="$1" '$1 == n { print ($2 == "" ? "withdrawn" : "to " $2); exit }' "$TMPD/renames")
   case "$2:$gt_ren" in
@@ -1674,29 +1768,29 @@ gone_text() {
       say "$1 is cloned, and the catalog withdrew it. Its clone stays as it is, since apply removes no folder: --disable $1 keeps Claude Code from loading it."
       ;;
     clone:"to "*)
-      say "$1 is cloned, and the catalog renamed it to ${gt_ren#to }. Its clone stays as it is, under the old name, since apply removes no folder: score ${gt_ren#to }, and --disable $1 keeps Claude Code from loading the old one."
+      say "$1 is cloned, and the catalog renamed it to ${gt_ren#to }. Its clone stays as it is, under the old name, since apply removes no folder: assess ${gt_ren#to }, and --disable $1 keeps Claude Code from loading the old one."
       ;;
     clone:*)
       say "$1 is cloned and is no longer upstream. Its clone stays as it is."
       ;;
-    row:withdrawn)
-      say "The rubric has a row for $1, which the catalog withdrew. The next score drops the row."
+    entry:withdrawn)
+      say "The rubric has an entry for $1, which the catalog withdrew. The next assess drops the entry."
       ;;
-    row:"to "*)
-      say "The rubric has a row for $1, which the catalog renamed to ${gt_ren#to }. Score ${gt_ren#to }: the next score drops the row for $1."
+    entry:"to "*)
+      say "The rubric has an entry for $1, which the catalog renamed to ${gt_ren#to }. Assess ${gt_ren#to }: the next assess drops the entry for $1."
       ;;
   esac
 }
 
 # build_plan: the plan, for an active repo whose rubric is at upstream's commit. It sets PLAN_ACTIONS and PLAN_ID.
-# A row whose verdict is clone gives a clone where there is none and a pull where the clone is behind its pin, for a
-# near entry and for a far one alike. --enable and --disable give an action each for a clone, and no plan holds one
+# An entry whose verdict is clone gives a clone where there is none and a pull where the clone is behind its pin, for
+# a near plugin and for a far one alike. --enable and --disable give an action each for a clone, and no plan holds one
 # that was not asked for. The rest is left to judgment.
 build_plan() {
   : > "$PLAN_FILE"
   bp_at=$(short "$U_COMMIT")
-  # Each row, with what the catalog says of its entry: name, verdict, scope, source kind, url, path, ref, pin. An
-  # empty field is written as a dash, since read takes tabs that follow each other as one. The scope of a row whose
+  # Each entry of the rubric, with what the catalog says of it: name, verdict, scope, source kind, url, path, ref,
+  # pin. An empty field is written as a dash, since read takes tabs that follow each other as one. The scope of an
   # entry the catalog no longer lists is gone.
   awk -F "$TAB" '
     function nz(t) { return t == "" ? "-" : t }
@@ -1706,15 +1800,15 @@ build_plan() {
     {
       rest = "gone" OFS "-" OFS "-" OFS "-" OFS "-" OFS "-"
       if ($1 in up) rest = up[$1]
-      print $1, nz($4), rest
+      print $1, nz($3), rest
     }' "$TMPD/up" "$TMPD/rubric" > "$TMPD/rows"
   while IFS="$TAB" read -r bp_n bp_verdict bp_scope bp_kind bp_url bp_path bp_ref bp_pin <&3; do
     bp_is=$(cloned "$bp_n" < /dev/null)
     if [ "$bp_scope" = gone ]; then
-      # A clone whose entry is gone is spoken of below, once, with or without a row.
+      # A clone whose plugin is gone is spoken of below, once, with or without an entry.
       case "$bp_is" in
-        no | foreign)
-          bp_text=$(gone_text "$bp_n" row < /dev/null)
+        no | foreign | skill)
+          bp_text=$(gone_text "$bp_n" entry < /dev/null)
           [ -z "$bp_text" ] || emit J "$bp_n" "$bp_text"
           ;;
       esac
@@ -1745,7 +1839,10 @@ build_plan() {
         fi
         ;;
       clone:foreign)
-        emit J "$bp_n" ".claude/skills/$bp_n/ exists and is not a clone plugio made. It stays as it is: rename or remove it to clone upstream's $bp_n."
+        emit J "$bp_n" ".claude/skills/$bp_n/ exists and is not a clone skillex made. It stays as it is: rename or remove it to clone upstream's $bp_n."
+        ;;
+      clone:skill)
+        emit J "$bp_n" ".claude/skills/$bp_n/ holds the clone of the skill $bp_n, which the skill skill made, and one name holds one clone. It stays as it is: assess as skip whichever of the two this repo does without."
         ;;
       clone:behind)
         emit A "pull:$bp_n" "git fetch in .claude/skills/$bp_n/, and merge $bp_what"
@@ -1753,17 +1850,17 @@ build_plan() {
       clone:edited,behind)
         emit A "pull:$bp_n" "git fetch in .claude/skills/$bp_n/, and merge $bp_what with the work the clone holds of its own. A merge that conflicts is undone and reported."
         ;;
-      skip:no | skip:foreign | unscored:no | unscored:foreign | clone:yes | clone:edited | unscored:yes | unscored:edited) ;;
+      skip:no | skip:foreign | skip:skill | unassessed:no | unassessed:foreign | unassessed:skill | clone:yes | clone:edited | unassessed:yes | unassessed:edited) ;;
       skip:*)
         emit J "$bp_n" "The rubric says skip for $bp_n, which is cloned. Its clone stays as it is, since apply removes no folder: --disable $bp_n keeps Claude Code from loading it."
         ;;
-      unscored:*)
-        emit J "$bp_n" "$bp_n changed upstream since its clone last merged it, and the new entry is not scored. Score it, then plan again."
+      unassessed:*)
+        emit J "$bp_n" "$bp_n changed upstream since its clone last merged it, and its new entry is not assessed. Assess it, then plan again."
         ;;
     esac
     # A far entry that names no commit follows a branch, and is_behind has no pin to hold its clone against.
     if [ "$bp_verdict" = clone ] && [ "$bp_scope" = far ] && [ "$bp_pin" = - ] && [ "$bp_kind" != command ] &&
-      [ "$bp_is" != foreign ]; then
+      [ "$bp_is" != foreign ] && [ "$bp_is" != skill ]; then
       emit J "$bp_n" "The catalog pins no commit for $bp_n, so its clone follows a branch of $bp_url, and nothing here can say when it is behind."
     fi
   done 3< "$TMPD/rows"
@@ -1778,7 +1875,7 @@ build_plan() {
       case "$bp_seen" in *" $bp_verb:$bp_n "*) continue ;; esac
       bp_seen="$bp_seen$bp_verb:$bp_n "
       if ! is_clone "$bp_n"; then
-        emit J "$bp_n" "$bp_verb:$bp_n is refused: .claude/skills/$bp_n/ is not a clone plugio made, and a clone is enabled or disabled only once it is there."
+        emit J "$bp_n" "$bp_verb:$bp_n is refused: .claude/skills/$bp_n/ is not the clone of a plugin that skillex made, and a clone is enabled or disabled only once it is there."
       elif [ "$bp_verb" = enable ]; then
         emit A "enable:$bp_n" "claude plugin enable $(manifest_name "$bp_n")@$SKILLS_DIR --scope local, run from the active repo's root, so that Claude Code loads the plugin in .claude/skills/$bp_n/"
       else
@@ -1799,11 +1896,11 @@ ready() {
   fetch_upstream || no_upstream
   rubric_load
   if [ -z "$R_COMMIT" ]; then
-    NOT_READY="The active repo has no rubric yet. Run catalog and signals, score each plugin, then plan again."
+    NOT_READY="The active repo's rubric has no part for the plugins yet. Run catalog and signals, assess each plugin, then plan again."
     return 1
   fi
   if [ "$R_COMMIT" != "$U_COMMIT" ]; then
-    NOT_READY="The rubric is at $(short "$R_COMMIT") and upstream is at $(short "$U_COMMIT"). Run catalog, score what it lists as stale or new, then plan again."
+    NOT_READY="The rubric is at $(short "$R_COMMIT") and upstream is at $(short "$U_COMMIT"). Run catalog, assess what it lists as stale, unassessed or new, then plan again."
     return 1
   fi
 }
@@ -1837,8 +1934,8 @@ cmd_plan() {
   fi
   say "upstream: $SOURCE, $BRANCH at $U_COMMIT"
   build_plan
-  cp_un=$(awk -F "$TAB" '$4 == "unscored" { print $1 }' "$TMPD/rubric" | join_lines)
-  [ -z "$cp_un" ] || say "not scored yet, so not planned: $cp_un"
+  cp_un=$(awk -F "$TAB" '$3 == "unassessed" { print $1 }' "$TMPD/rubric" | join_lines)
+  [ -z "$cp_un" ] || say "not assessed yet, so not planned: $cp_un"
   say ""
   [ "$PLAN_ACTIONS" -gt 0 ] || say "apply would do nothing: no plugin is waiting to be cloned or pulled."
   plan_lines "apply would, in this order:"
@@ -1883,9 +1980,10 @@ cmd_apply() {
     exit 2
   fi
   if ! writable; then
-    warn "apply: .claude is a $C_KIND, which plugio leaves as it is. Nothing was changed."
+    warn "apply: .claude is a $C_KIND, which skillex leaves as it is. Nothing was changed."
     exit 2
   fi
+  from_plugio
   make_tmp || no_tmp
   if ! ready; then
     warn "apply: $NOT_READY Nothing was changed."
@@ -1940,7 +2038,7 @@ cmd_apply() {
     ! git -C "$C_DIR" diff --quiet HEAD -- settings.local.json 2>/dev/null; then
     if [ "$ca_kept" = 0 ]; then
       say "not committed: .claude/settings.local.json held changes of its own before this run, so it is left as it is in .claude's repo"
-    elif commit_claude "plugio: the plugins enabled and disabled in settings.local.json" "settings.local.json"; then
+    elif commit_claude "skillex: the plugins enabled and disabled in settings.local.json" "settings.local.json"; then
       say "committed in .claude's repo: settings.local.json"
     else
       say "not committed: git refused the commit of settings.local.json in .claude's repo"
@@ -1953,15 +2051,17 @@ cmd_apply() {
 
 # ------------------------------------------------------------------------------------------------------- the hook
 
-# A session is told, in one note, when the active repo has no rubric yet, when the rubric says to clone a plugin
-# that is not cloned here, and when upstream has moved past the rubric in a way that leaves something to do: an
-# entry that has a row, or a near one that has none, says something new, or a clone is behind its pin. Upstream
-# moves every day, and most of its commits move the pins of entries that are not cloned here, so a move that does
-# no more than that says nothing. Nothing is said of a far entry that has no row. A session is told nothing after
-# a compaction, where no repo is active, and of a move when upstream cannot be reached.
+# A session is told, in one note, when the active repo's rubric has no part for the plugins yet, when the rubric says
+# to clone a plugin that is not cloned here, and when upstream has moved past the plugins' part in a way that leaves
+# something to do: a plugin that has an entry, or a near one that has none, says something new in the catalog, or a
+# clone is behind its pin. Upstream moves every day, and most of its commits move the pins of plugins that are not
+# cloned here, so a move that does no more than that says nothing. Nothing is said of a far plugin that has no
+# entry. A session is told nothing after a compaction, where no repo is active, and of a move when upstream cannot be
+# reached.
 #
 # The catalog is read only when git ls-remote shows that upstream moved: from the kept copy where there is one,
-# which is brought up to date, and else from a copy in the temporary directory. Nothing else is changed.
+# which is brought up to date, and else from a copy in the temporary directory. Nothing else is changed but the marks
+# of the clones the plugio plugin made.
 hook_session() {
   HOOK_INPUT=$(cat 2>/dev/null) || HOOK_INPUT=
   # A compaction starts no new work, so it asks the network nothing.
@@ -1975,51 +2075,46 @@ hook_session() {
   [ -n "$hs_dir" ] || hs_dir=${CLAUDE_PROJECT_DIR:-$PWD}
   resolve "$hs_dir"
   [ "$A_STATE" = active-repo ] || return 0
-  hs_commit=
-  if [ -f "$A_ROOT/$RUBRIC_REL" ]; then
-    hs_commit=$(tr -d '\r' < "$A_ROOT/$RUBRIC_REL" | sed -n 's/^- Commit: *\([0-9a-f]\{7,64\}\).*/\1/p' | head -n 1)
-  fi
-  if [ -z "$hs_commit" ]; then
-    say "$PLUGIN: the active repo, $(native "$A_ROOT"), has no rubric of the plugins in $SOURCE yet. The $SKILL skill scores them against the active repo and clones the ones worth having into .claude/skills/."
+  ! writable || from_plugio
+  make_tmp || return 0
+  rubric_load
+  if [ -z "$R_COMMIT" ]; then
+    say "$PLUGIN: the active repo, $(native "$A_ROOT"), has not assessed the plugins in $SOURCE yet: its rubric, $RUBRIC_REL, has no part for them. The $SKILL skill assesses them against the active repo and clones the ones worth having into .claude/skills/."
     return 0
   fi
-  # What the rubric says to clone and this checkout does not hold: a plugin scored a moment ago, or on another
+  # What the rubric says to clone and this checkout does not hold: a plugin assessed a moment ago, or on another
   # machine.
-  hs_wait=$(tr -d '\r' < "$A_ROOT/$RUBRIC_REL" | awk -F '|' '
-    NF >= 8 {
-      gsub(/ /, "", $2)
-      gsub(/ /, "", $5)
-      if ($5 == "clone" && $2 ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) print $2
-    }' | while read -r hs_n; do
+  hs_wait=$(awk -F "$TAB" '$3 == "clone" { print $1 }' "$TMPD/rubric" | while read -r hs_n; do
     [ -e "$C_DIR/skills/$hs_n" ] || printf '%s\n' "$hs_n"
   done | join_lines)
-  hs_note=
-  [ -z "$hs_wait" ] ||
-    hs_note="the active repo's rubric says to clone $hs_wait, and .claude/skills/ does not hold that here yet. The $SKILL skill clones it, disabled: apply --now."
-  hs_moved=$(hook_moved "$hs_commit")
+  case "$hs_wait" in
+    '') hs_note= ;;
+    *' '*) hs_note="the active repo's rubric says to clone the plugins $hs_wait, and .claude/skills/ does not hold them here yet. The $SKILL skill clones them, disabled: apply --now." ;;
+    *) hs_note="the active repo's rubric says to clone the plugin $hs_wait, and .claude/skills/ does not hold it here yet. The $SKILL skill clones it, disabled: apply --now." ;;
+  esac
+  hs_moved=$(hook_moved "$R_COMMIT")
   [ -z "$hs_moved" ] || hs_note="${hs_note:+$hs_note }$hs_moved"
   [ -z "$hs_note" ] || say "$PLUGIN: $hs_note"
 }
 
-# hook_moved COMMIT: what the session hook says of upstream when it has moved past COMMIT, the rubric's, and
-# nothing when it has not, when it cannot be reached or read in time, and when the move leaves nothing to do.
+# hook_moved COMMIT: what the session hook says of upstream when it has moved past COMMIT, the plugins' part's, and
+# nothing when it has not, when it cannot be reached or read in time, and when the move leaves nothing to do. It
+# reads the part from $TMPD/rubric, which hook_session loaded.
 hook_moved() {
   # The hook has twenty seconds, and each of its three calls to the network gets five.
   [ -z "$LIMIT" ] || LIMIT="timeout 5"
   hm_head=$(upstream_head)
   [ -n "$hm_head" ] || return 0
   [ "$hm_head" != "$1" ] || return 0
-  make_tmp || return 0
   [ -z "$LIMIT" ] || U_LIMIT=$LIMIT
   # A kept copy is read where there is one. The hook makes none: without it, the copy is temporary.
   hm_cache=$(cache_dir)
-  [ -z "$hm_cache" ] || [ -d "$hm_cache/objects" ] || PLUGIO_CACHE=
+  [ -z "$hm_cache" ] || [ -d "$hm_cache/objects" ] || SKILLEX_PLUGIN_CACHE=
   fetch_upstream || return 0
   [ "$U_COMMIT" != "$1" ] || return 0
-  rubric_load
-  # The entries to score: one whose row was scored at another key, and a near one that has no row.
-  hm_score=$(awk -F "$TAB" '
-    FILENAME == ARGV[1] { rk[$1] = $5; next }
+  # The plugins to assess: one whose entry was written at another key, and a near one that has no entry.
+  hm_assess=$(awk -F "$TAB" '
+    FILENAME == ARGV[1] { rk[$1] = $4; next }
     {
       if ($1 in rk) { if (rk[$1] == $2) next }
       else if ($3 != "near") next
@@ -2034,28 +2129,29 @@ hook_moved() {
     ! is_behind "$hm_n" || hm_behind="$hm_behind $hm_n"
   done
   hm_behind=${hm_behind# }
-  [ -n "$hm_score$hm_behind" ] || return 0
-  hm_out="$SOURCE moved to $(short "$U_COMMIT") on $BRANCH, and the active repo's rubric in $RUBRIC_REL was written at $(short "$1")."
-  if [ -n "$hm_score" ]; then
-    hm_out="$hm_out To score, as new or as changed in what the entry says: $hm_score."
+  [ -n "$hm_assess$hm_behind" ] || return 0
+  hm_out="$SOURCE moved to $(short "$U_COMMIT") on $BRANCH, and the plugins' part of the active repo's rubric in $RUBRIC_REL was written at $(short "$1")."
+  if [ -n "$hm_assess" ]; then
+    hm_out="$hm_out To assess, as new or as changed in what the catalog says of it: $hm_assess."
   else
-    hm_out="$hm_out No entry is new or changed what it says, so score given no lines brings the rubric to that commit."
+    hm_out="$hm_out No plugin is new or changed what the catalog says of it, so assess given no entries brings the plugins' part to that commit."
   fi
   [ -z "$hm_behind" ] || hm_out="$hm_out Cloned here and behind the commit the catalog pins: $hm_behind."
-  say "$hm_out The $SKILL skill scores what changed and lists the pulls."
+  say "$hm_out The $SKILL skill assesses what changed and makes the pulls."
 }
 
-# A skill's allowed-tools let a session run this script without a permission prompt only in the turn that invoked
-# the skill. The mode hook-tool is this plugin's PreToolUse hook, and it allows a call of the Bash tool in any turn
-# when the call does no more than run this script: so an agent that finds, in the middle of a turn, that a plugin
-# would do the work can score it, clone it, read it and enable it there. A call it does not know to be that is
-# given no answer, and Claude Code asks as it would without the hook. It denies nothing.
+# A skill's allowed-tools let a session run its script without a permission prompt only in the turn that invoked
+# the skill. The mode hook-tool is the plugin's PreToolUse hook, and it allows a call of the Bash tool in any turn
+# when the call does no more than run one of the plugin's two scripts, this one or the skill skill's: so an agent
+# that finds, in the middle of a turn, that a plugin or a skill would do the work can assess it, clone it, read it
+# and enable it there. A call it does not know to be that is given no answer, and Claude Code asks as it would
+# without the hook. It denies nothing.
 #
 # TOOL_OK is an awk program that reads what JSON_FLAT prints of the hook's input with raw=1, and prints the script's
 # command and the path the call names for the script when the call is one of these, and nothing when it is not:
 #
 #   sh PATH COMMAND [WORD...]                    on one line
-#   sh PATH score [WORD...] <<'NAME'             and then the lines for score, and a last line that is NAME
+#   sh PATH assess [WORD...] <<'NAME'            and then the entries for assess, and a last line that is NAME
 #
 # PATH is in double quotes, without a dollar sign, a backquote or a second double quote, or it is bare and of
 # letters, digits and . _ / : - alone. A WORD is of letters, digits and . _ , : = / + - alone. So the line holds
@@ -2106,9 +2202,9 @@ END {
     rest = substr(rest, RLENGTH + 1)
   }
   if (path == "") exit
-  if (rest !~ "^ (status|signals|catalog|search|score|plan|apply)( [A-Za-z0-9_.,:=/+-]+)*$") exit
+  if (rest !~ "^ (status|signals|catalog|search|assess|plan|apply)( [A-Za-z0-9_.,:=/+-]+)*$") exit
   split(rest, W, " ")
-  if (here != "" && W[1] != "score") exit
+  if (here != "" && W[1] != "assess") exit
   print W[1] "\t" path
 }'
 
@@ -2119,33 +2215,42 @@ hook_tool() {
   [ -n "$ht_call" ] || return 0
   ht_cmd=${ht_call%%"$TAB"*}
   ht_path=$(posix "${ht_call#*"$TAB"}")
-  # The script the call names is this one: a path from the root, to this file.
+  # The script the call names is one of the plugin's two: a path from the root, to this file or to the skill skill's
+  # script, which has no search.
   case "$ht_path" in /*) ;; *) return 0 ;; esac
-  [ "${ht_path##*/}" = "${0##*/}" ] || return 0
+  case "${ht_path##*/}" in
+    "${0##*/}") ht_here=$(fold "$(canon "$(dirname -- "$0")")") ;;
+    skill.sh)
+      [ "$ht_cmd" != search ] || return 0
+      ht_here=$(fold "$(canon "$(dirname -- "$0")/../../skill/scripts")")
+      ;;
+    *) return 0 ;;
+  esac
   ht_there=$(fold "$(canon "$(dirname -- "$ht_path")")")
-  ht_here=$(fold "$(canon "$(dirname -- "$0")")")
   [ -n "$ht_here" ] && [ "$ht_there" = "$ht_here" ] || return 0
-  say "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\",\"permissionDecisionReason\":\"$PLUGIN: the call runs the plugin's own script and nothing else, with the command $ht_cmd\"}}"
+  say "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\",\"permissionDecisionReason\":\"$PLUGIN: the call runs ${ht_path##*/}, one of the plugin's own two scripts, and nothing else, with the command $ht_cmd\"}}"
 }
 
 # ----------------------------------------------------------------------------------------------------------- main
 
 usage() {
   cat <<EOF
-usage: sh plugio.sh <status|signals|catalog|search|score|plan|apply> [--repo DIR] [options] [words...]
+usage: sh plugin.sh <status|signals|catalog|search|assess|plan|apply> [--repo DIR] [options] [words...]
 
-  status    where the active repo's rubric stands against upstream, as key=value lines. rubric=behind says
-            that upstream moved, which it does daily, and not that an entry changed
-  signals   what the active repo tracks and declares, for scoring a plugin against it
+  status    where the plugins' part of the active repo's rubric stands against upstream, as key=value
+            lines. rubric=behind says that upstream moved, which it does daily, and not that an entry changed
+  signals   what the active repo tracks and declares, for assessing a plugin against it
   catalog   the near entries of the catalog at the newest commit, and what the rubric says of each.
             --far lists the far entries instead, --category NAME the entries of one category, and
-            --state LIST the entries in one of the states new, stale, unscored, current, unscored-far
+            --state LIST the entries in one of the states new, stale, unassessed, current, unassessed-far
   search    the far entries that hold one of the words, best match first, or one of the active repo's
             own words when it is given none
-  score     write the rubric from lines of "name score verdict reason" on standard input.
-            --commit HASH refuses when upstream is no longer at the commit the catalog named, and
-            --searched WORDS records a search of the far entries for those words. Given no lines, it
-            carries every row whose entry says what it said and writes the rubric at the newest commit
+  assess    write the plugins' part of the rubric from entries on standard input: a line "## name: clone"
+            or "## name: skip", and under it the transcript of that assessment, for the agent that assesses
+            next. --commit HASH refuses when upstream is no longer at the commit the catalog named, and
+            --searched WORDS records a search of the far entries for those words. Given no entries, it
+            carries every entry whose plugin the catalog says the same of, and writes the part at the
+            newest commit
   plan      the git clones and pulls apply would make, and the id that names them. --enable NAME and
             --disable NAME, each as often as needed, add the enabling or disabling of a clone
   apply     make them. --now makes what the plan holds as it stands and lists it first, with what
@@ -2154,16 +2259,18 @@ usage: sh plugio.sh <status|signals|catalog|search|score|plan|apply> [--repo DIR
 
 A clone arrives disabled: claude plugin disable <name>@skills-dir --scope local is run from the active repo's
 root before the plugin is cloned, and nothing is cloned where the claude command is not found. A clone is enabled
-by a run after the one that cloned it, once it has been read: apply --now --enable NAME. PLUGIO_CLAUDE names a
+by a run after the one that cloned it, once it has been read: apply --now --enable NAME. SKILLEX_CLAUDE names a
 command to run in place of claude.
 
-The active repo is the git repo DIR is in, and DIR is the working directory when it is not given. A near entry's
-files are in the catalog's own repo, and a far entry's are in another. The modes hook-session and hook-tool read a
-hook's JSON on standard input: the first tells a session where the active repo stands, and the second allows a call
-of the Bash tool that does no more than run this script. PLUGIO_SOURCE and PLUGIO_BRANCH name another upstream. PLUGIO_CACHE names a directory to keep the
-copy that catalog, search, score, plan and apply read from. It is set in the env block of the active repo's
-.claude/settings.json or .claude/settings.local.json, and a path that is not absolute is read from the active
-repo's root.
+The active repo is the git repo DIR is in, and DIR is the working directory when it is not given. Its rubric,
+$RUBRIC_REL, holds a part for the plugins, which this script writes, and a part for the skills, which the skill
+skill's script writes. A near entry's files are in the catalog's own repo, and a far entry's are in another. The
+modes hook-session and hook-tool read a hook's JSON on standard input: the first tells a session where the active
+repo stands, and the second allows a call of the Bash tool that does no more than run this script or the skill
+skill's. SKILLEX_PLUGIN_SOURCE and SKILLEX_PLUGIN_BRANCH name another upstream. SKILLEX_PLUGIN_CACHE names a
+directory to keep the copy that catalog, search, assess, plan and apply read from. It is set in the env block of
+the active repo's .claude/settings.json or .claude/settings.local.json, and a path that is not absolute is read from
+the active repo's root.
 EOF
 }
 
@@ -2188,7 +2295,7 @@ while [ $# -gt 0 ]; do
       # A name is a folder's and one word of a list, so it holds what a catalog entry's name may hold.
       case "${2:-}" in
         '' | [!A-Za-z0-9]* | *[!A-Za-z0-9._-]*)
-          warn "plugio: $1 needs the name of a plugin's clone, and '${2:-}' is none."
+          warn "skillex: $1 needs the name of a plugin's clone, and '${2:-}' is none."
           exit 2
           ;;
       esac
@@ -2222,13 +2329,13 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -*)
-      warn "plugio: $1 is not an option it knows."
+      warn "skillex: $1 is not an option it knows."
       usage >&2
       exit 2
       ;;
     *)
       if [ "$MODE" != search ]; then
-        warn "plugio: $1 is not an option it knows."
+        warn "skillex: $1 is not an option it knows."
         usage >&2
         exit 2
       fi
@@ -2244,7 +2351,7 @@ case "$MODE" in
   signals) cmd_signals ;;
   catalog) cmd_catalog ;;
   search) cmd_search ;;
-  score) cmd_score ;;
+  assess) cmd_assess ;;
   plan) cmd_plan ;;
   apply) cmd_apply ;;
   hook-session) hook_session 2>/dev/null || : ;;

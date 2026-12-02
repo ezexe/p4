@@ -1,14 +1,14 @@
 #!/bin/sh
-# The skillex skill's one script, for sh and git alone.
+# The script of the skillex plugin's skill skill, for sh and git alone.
 #
-# The active repo is the git repo being worked in. It keeps a rubric of the skills in an upstream repo: one row for
-# each skill, assessed against the active repo, at the commit the upstream branch pointed to when the rubric was
-# written. A skill the rubric says to clone is cloned with git into the active repo's .claude/skills/<name>/: a git
-# repo of its own, whose origin is upstream and whose files are that skill's folder. This script supplies the facts
-# and runs git, and an agent does the judging: status and signals say where the active repo stands, catalog lists
-# upstream's skills, assess writes the rubric from the verdicts and transcripts it is given, plan lists the clones and
-# pulls, and apply
-# makes them.
+# The active repo is the git repo being worked in. It keeps a rubric of what upstream offers it, which the plugin's two
+# skills share: this one keeps the part for the skills in an upstream repo, and the plugin skill the part for the
+# plugins in an upstream catalog. The skills' part has an entry for each skill, assessed against the active repo, at
+# the commit the upstream branch pointed to when the part was written. A skill the rubric says to clone is cloned with
+# git into the active repo's .claude/skills/<name>/: a git repo of its own, whose origin is upstream and whose files
+# are that skill's folder. This script supplies the facts and runs git, and an agent does the judging: status and
+# signals say where the active repo stands, catalog lists upstream's skills, assess writes the skills' part from the
+# verdicts and transcripts it is given, plan lists the clones and pulls, and apply makes them.
 #
 # status, signals, catalog, plan and hook-session change nothing and exit 0. assess and apply exit 0 when all went
 # well, 1 when a step failed, and 2 when they refused to start.
@@ -16,16 +16,23 @@
 set -u
 
 PLUGIN="skillex"
-SKILL="/$PLUGIN:skillex"
-SOURCE=${SKILLEX_SOURCE:-https://github.com/anthropics/skills}
-BRANCH=${SKILLEX_BRANCH:-main}
+SKILL="/$PLUGIN:skill"
+SOURCE=${SKILLEX_SKILL_SOURCE:-https://github.com/anthropics/skills}
+BRANCH=${SKILLEX_SKILL_BRANCH:-main}
 # The folder of the upstream repo whose subfolders are skills.
 UP_DIR="skills"
-RUBRIC_REL=".claude/skillex/rubric.md"
 # In a skill's clone: the ref that follows upstream's folder of that skill, and the branch that is checked out.
 MIRROR="refs/skillex/upstream"
 WORK_BRANCH="skill"
 TAB=$(printf '\t')
+
+# The rubric's file, which the plugin's two skills share, is read and written by the plugin's scripts/rubric.sh.
+LIB="$(dirname -- "$0")/../../../scripts/rubric.sh"
+if [ ! -f "$LIB" ]; then
+  printf '%s\n' "skillex: $LIB, which reads and writes the rubric, is not there. Nothing was changed." >&2
+  exit 2
+fi
+. "$LIB"
 
 # ------------------------------------------------------------------------------------------------ small tools
 
@@ -215,21 +222,21 @@ upstream_head() {
 ugit() { git --git-dir="$U_GIT" -c core.quotePath=false "$@"; }
 
 # cache_setting: the directory to keep the copy of upstream that catalog, assess, plan and apply read from, or
-# nothing when no copy is kept. It is SKILLEX_CACHE: from the environment when it is set there, which is where
+# nothing when no copy is kept. It is SKILLEX_SKILL_CACHE: from the environment when it is set there, which is where
 # Claude Code puts the env block of the active repo's .claude/settings.json and .claude/settings.local.json, and
 # else read from those two files, the local one first. So the setting lives in the active repo's .claude/ and
 # holds also where Claude Code did not load it: in a worktree, below the root, and outside a session.
 cache_setting() {
-  if [ -n "${SKILLEX_CACHE+set}" ]; then
-    printf '%s\n' "$SKILLEX_CACHE"
+  if [ -n "${SKILLEX_SKILL_CACHE+set}" ]; then
+    printf '%s\n' "$SKILLEX_SKILL_CACHE"
     return 0
   fi
   for cs_f in "$C_DIR/settings.local.json" "$C_DIR/settings.json"; do
     [ -f "$cs_f" ] || continue
     HOOK_INPUT=$(tr -d '\r' < "$cs_f" 2>/dev/null) || continue
     case "$HOOK_INPUT" in
-      *'"SKILLEX_CACHE"'*)
-        json_get SKILLEX_CACHE
+      *'"SKILLEX_SKILL_CACHE"'*)
+        json_get SKILLEX_SKILL_CACHE
         printf '\n'
         return 0
         ;;
@@ -326,102 +333,31 @@ description() {
 
 # ------------------------------------------------------------------------------------------------- the rubric
 
-# rubric_load: the active repo's rubric. It sets R_COMMIT, the commit the rubric was written at, writes one line for
-# each skill to $TMPD/rubric: name, verdict, tree, and when it was assessed (or - where the rubric does not say), and
-# writes each skill's transcript to $TMPD/tr/<name>. A rubric from before 0.4.0, a table of scores, is read too: a
-# row's reason is its transcript, its score is let go, and its verdicts adopt and unscored are read as clone and
-# unassessed.
+# rubric_load: the skills' part of the active repo's rubric. It sets R_COMMIT, the commit the part was written at,
+# writes one line for each skill to $TMPD/rubric: name, verdict, tree, and when it was assessed (or - where the part
+# does not say), and writes each skill's transcript to $TMPD/tr/<name>. A rubric from before the parts, which held the
+# skills alone, is read as the skills' part, and a table of scores from before 0.4.0 is read too: a row's reason is
+# its transcript, its score is let go, and its verdicts adopt and unscored are read as clone and unassessed.
 rubric_load() {
-  R_FILE="$A_ROOT/$RUBRIC_REL"
-  R_COMMIT=
-  : > "$TMPD/rubric"
-  rm -rf "$TMPD/tr"
-  mkdir -p "$TMPD/tr" || return 1
-  [ -f "$R_FILE" ] || return 0
-  R_COMMIT=$(tr -d '\r' < "$R_FILE" | sed -n 's/^- Commit: *\([0-9a-f]\{7,64\}\).*/\1/p' | head -n 1)
-  tr -d '\r' < "$R_FILE" | awk -v dir="$TMPD/tr" '
-    function good(n) { return n ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ }
-    function flush() {
-      if (name == "") return
-      printf "%s\t%s\t%s\t%s\n", name, (verdict == "" ? "unassessed" : verdict), (tree == "" ? "-" : tree), (when == "" ? "-" : when)
-      close(dir "/" name)
-      name = ""
-    }
-    /^## / {
-      flush()
-      entries = 1
-      n = $0
-      sub(/^## +/, "", n)
-      sub(/[ \t]+$/, "", n)
-      if (!good(n)) next
-      name = n
-      verdict = ""
-      tree = ""
-      when = ""
-      body = 0
-      blanks = 0
-      printf "" > (dir "/" name)
-      next
-    }
-    name != "" && !body && /^- Verdict: / { verdict = $3; next }
-    name != "" && !body && /^- Tree: / { tree = $3; next }
-    name != "" && !body && /^- Assessed: / { when = $0; sub(/^- Assessed: +/, "", when); next }
-    name != "" {
-      if ($0 ~ /^[ \t]*$/) {
-        if (body) blanks++
-        next
-      }
-      while (blanks > 0) {
-        print "" > (dir "/" name)
-        blanks--
-      }
-      body = 1
-      print > (dir "/" name)
-      next
-    }
-    !entries {
-      c = split($0, f, "|")
-      if (c < 7) next
-      for (i = 2; i <= 5; i++) gsub(/^ +| +$/, "", f[i])
-      if (f[2] == "Skill" || f[2] ~ /^-+$/ || !good(f[2])) next
-      v = f[4]
-      if (v == "adopt") v = "clone"
-      if (v == "unscored") v = "unassessed"
-      r = f[6]
-      for (i = 7; i < c; i++) r = r "|" f[i]
-      gsub(/^ +| +$/, "", r)
-      printf "%s\t%s\t%s\t-\n", f[2], v, (f[5] == "" ? "-" : f[5])
-      print r > (dir "/" f[2])
-      close(dir "/" f[2])
-    }
-    END { flush() }' > "$TMPD/rubric"
+  rubric_split
+  R_COMMIT=$(part_commit "$TMPD/part-skills")
+  part_load skills "$TMPD/part-skills"
 }
 
 # rubric_field NAME N: field N of NAME's line in $TMPD/rubric. Nothing when the rubric has no such skill.
 rubric_field() { awk -F "$TAB" -v n="$1" -v f="$2" '$1 == n { print $f; exit }' "$TMPD/rubric"; }
 
-# rubric_write LIST DIR: the rubric, from LIST's lines of name, verdict, tree and when it was assessed, and from each
-# skill's transcript in DIR/<name>.
+# rubric_write LIST DIR: the rubric, with the skills' part written from LIST's lines of name, verdict, tree and when
+# it was assessed, and from each skill's transcript in DIR/<name>. The plugins' part is left as it is.
 rubric_write() {
-  mkdir -p "$A_ROOT/${RUBRIC_REL%/*}" || return 1
   {
-    say "# Skill rubric"
-    say ""
-    say "Each skill of the upstream repo, assessed against the active repo, which is the git repo this file is in."
-    say "Under each skill is its verdict and a compressed transcript of the assessment, written for the agent that"
-    say "assesses next: what was weighed, what was taken on trust, and what would change the verdict. That agent"
-    say "reads it to tell whether the skill needs assessing again. The $PLUGIN plugin's \`assess\` command writes this"
-    say "file, so an entry is changed through it and not by hand. A verdict of \`clone\` is what \`apply\` clones with"
-    say "git into \`.claude/skills/\`; \`unassessed\` marks a skill that is new upstream, or that changed there since"
-    say "its transcript was written."
-    say ""
     say "- Source: $SOURCE"
     say "- Branch: $BRANCH"
     say "- Commit: $U_COMMIT"
     say "- Written: $(date -u +%Y-%m-%d)"
     while IFS="$TAB" read -r rw_n rw_v rw_t rw_w <&3; do
       say ""
-      say "## $rw_n"
+      say "### $rw_n"
       say ""
       say "- Verdict: $rw_v"
       say "- Tree: $rw_t"
@@ -429,7 +365,8 @@ rubric_write() {
       say ""
       cat "$2/$rw_n" 2>/dev/null
     done 3< "$1"
-  } > "$A_ROOT/$RUBRIC_REL"
+  } > "$TMPD/part-new" || return 1
+  rubric_compose skills "$TMPD/part-new"
 }
 
 # commit_claude MESSAGE PATH...: those paths, committed in .claude's repo and nothing else with them.
@@ -448,11 +385,22 @@ commit_claude() {
 # does not check out upstream's commit. It checks out a commit this script makes from that commit's tree of the
 # skill's folder, and $MIRROR follows those commits: one for each upstream commit that changed the folder.
 
-# is_clone NAME: .claude/skills/NAME is a repo of its own that this script cloned.
+# is_clone NAME: .claude/skills/NAME is a repo of its own that this script cloned. The plugin skill's script marks a
+# plugin's clone with skillex.entry, and marked it with plugio.entry when it was the plugio plugin's, so a clone that
+# holds either is a plugin's and not a skill's.
 is_clone() {
   [ -e "$C_DIR/skills/$1/.git" ] || return 1
   is_top "$C_DIR/skills/$1" || return 1
-  [ "$(git -C "$C_DIR/skills/$1" config --get skillex.path 2>/dev/null)" = "$UP_DIR/$1" ]
+  [ "$(git -C "$C_DIR/skills/$1" config --get skillex.path 2>/dev/null)" = "$UP_DIR/$1" ] || return 1
+  ! is_plugin_clone "$1"
+}
+
+# is_plugin_clone NAME: .claude/skills/NAME is the clone of a plugin, which the plugin skill made.
+is_plugin_clone() {
+  [ -e "$C_DIR/skills/$1/.git" ] || return 1
+  is_top "$C_DIR/skills/$1" || return 1
+  [ "$(git -C "$C_DIR/skills/$1" config --get skillex.entry 2>/dev/null)" = "$1" ] ||
+    [ "$(git -C "$C_DIR/skills/$1" config --get plugio.entry 2>/dev/null)" = "$1" ]
 }
 
 # clones: the name of each skill's clone, one to a line.
@@ -482,11 +430,13 @@ is_behind() {
   ! git -C "$C_DIR/skills/$1" merge-base --is-ancestor "$MIRROR" HEAD 2>/dev/null
 }
 
-# cloned NAME: what .claude/skills/NAME is: no, foreign (there, and not this script's clone), yes, edited, behind,
-# or edited,behind.
+# cloned NAME: what .claude/skills/NAME is: no, plugin (the clone of a plugin of that name, which the plugin skill
+# made), foreign (there, and no clone of either), yes, edited, behind, or edited,behind.
 cloned() {
   if [ ! -e "$C_DIR/skills/$1" ]; then
     say no
+  elif is_plugin_clone "$1"; then
+    say plugin
   elif ! is_clone "$1"; then
     say foreign
   else
@@ -703,11 +653,11 @@ cmd_catalog() {
   }
 }
 
-# assess reads entries on standard input and writes the rubric at upstream's newest commit. An entry is a line
-# "## name: clone" or "## name: skip", and under it the transcript of that assessment: free text, compressed, for the
-# agent that assesses next. A skill given no entry keeps the one it has when its tree is the one that entry was
-# written at. When its tree changed, it is marked unassessed and keeps its transcript, so that the next assessment
-# starts from it.
+# assess reads entries on standard input and writes the skills' part of the rubric at upstream's newest commit. An
+# entry is a line "## name: clone" or "## name: skip", and under it the transcript of that assessment: free text,
+# compressed, for the agent that assesses next. A skill given no entry keeps the one it has when its tree is the one
+# that entry was written at. When its tree changed, it is marked unassessed and keeps its transcript, so that the next
+# assessment starts from it. The plugins' part is left as it is.
 cmd_assess() {
   need_repo
   if ! writable; then
@@ -721,59 +671,8 @@ cmd_assess() {
     warn "assess: upstream is now at $U_COMMIT, not $WANT_COMMIT, so it moved since the catalog was read. Run catalog again. Nothing was changed."
     exit 2
   fi
-  mkdir -p "$TMPD/trn" "$TMPD/out" || no_tmp
-  : > "$TMPD/err"
-  tr -d '\r' < "$TMPD/stdin" | awk -v dir="$TMPD/trn" -v err="$TMPD/err" '
-    function finish() {
-      if (name == "") return
-      if (!body) print "the entry for " name " has no transcript under it" > err
-      close(dir "/" name)
-      name = ""
-    }
-    /^## / {
-      finish()
-      started = 1
-      h = $0
-      sub(/^## +/, "", h)
-      sub(/[ \t]+$/, "", h)
-      c = split(h, p, /[ \t]*:[ \t]*/)
-      if (c != 2 || p[1] !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) {
-        print "line " NR ": an entry begins with a line \"## name: clone\" or \"## name: skip\"" > err
-        next
-      }
-      if (p[2] != "clone" && p[2] != "skip") {
-        print "line " NR ": the verdict is clone or skip, not " p[2] > err
-        next
-      }
-      if (p[1] in seen) {
-        print "line " NR ": " p[1] " has two entries" > err
-        next
-      }
-      seen[p[1]] = 1
-      name = p[1]
-      body = 0
-      blanks = 0
-      printf "%s\t%s\n", name, p[2]
-      printf "" > (dir "/" name)
-      next
-    }
-    /^[ \t]*$/ {
-      if (name != "" && body) blanks++
-      next
-    }
-    name == "" {
-      if (!started) print "line " NR ": text stands before the first line \"## name: verdict\"" > err
-      next
-    }
-    {
-      while (blanks > 0) {
-        print "" > (dir "/" name)
-        blanks--
-      }
-      body = 1
-      print > (dir "/" name)
-    }
-    END { finish() }' > "$TMPD/in"
+  mkdir -p "$TMPD/out" || no_tmp
+  read_entries || no_tmp
   while IFS="$TAB" read -r as_n as_v; do
     [ -n "$(up_field "$as_n" 1)" ] || say "upstream has no skill named $as_n" >> "$TMPD/err"
   done < "$TMPD/in"
@@ -821,7 +720,7 @@ cmd_assess() {
   say "clone=$(awk -F "$TAB" '$2 == "clone" { print $1 }' "$TMPD/new" | join_lines)"
   say "unassessed=$(awk -F "$TAB" '$2 == "unassessed" { print $1 }' "$TMPD/new" | join_lines)"
   if [ "$C_KIND" = repo ]; then
-    if commit_claude "skillex: the rubric at $(short "$U_COMMIT")" "skillex/rubric.md"; then
+    if commit_claude "skillex: the rubric's skills at $(short "$U_COMMIT")" "skillex/rubric.md"; then
       say "committed in .claude's repo"
     else
       say "not committed: git refused the commit in .claude's repo, so the file is left for a reader to commit"
@@ -847,13 +746,16 @@ build_plan() {
       clone:foreign)
         emit J "$bp_n" ".claude/skills/$bp_n/ exists and is not a clone skillex made. It stays as it is: rename or remove it to clone upstream's $bp_n."
         ;;
+      clone:plugin)
+        emit J "$bp_n" ".claude/skills/$bp_n/ holds the clone of the plugin $bp_n, which the plugin skill made, and one name holds one clone. It stays as it is: assess as skip whichever of the two this repo does without."
+        ;;
       clone:behind)
         emit A "pull:$bp_n" "git fetch in .claude/skills/$bp_n/, and merge $UP_DIR/$bp_n at $bp_at"
         ;;
       clone:edited,behind)
         emit A "pull:$bp_n" "git fetch in .claude/skills/$bp_n/, and merge $UP_DIR/$bp_n at $bp_at with the work the clone holds of its own. A merge that conflicts is undone and reported."
         ;;
-      skip:no | skip:foreign | unassessed:no | unassessed:foreign | clone:yes | clone:edited | unassessed:yes | unassessed:edited) ;;
+      skip:no | skip:foreign | skip:plugin | unassessed:no | unassessed:foreign | unassessed:plugin | clone:yes | clone:edited | unassessed:yes | unassessed:edited) ;;
       skip:*)
         emit J "$bp_n" "The rubric says skip for $bp_n, which is cloned. Removing .claude/skills/$bp_n/ is the user's to decide."
         ;;
@@ -879,7 +781,7 @@ ready() {
   fetch_upstream || no_upstream
   rubric_load
   if [ -z "$R_COMMIT" ]; then
-    NOT_READY="The active repo has no rubric yet. Run catalog and signals, assess each skill, then plan again."
+    NOT_READY="The active repo's rubric has no part for the skills yet. Run catalog and signals, assess each skill, then plan again."
     return 1
   fi
   if [ "$R_COMMIT" != "$U_COMMIT" ]; then
@@ -982,9 +884,10 @@ cmd_apply() {
 
 # ------------------------------------------------------------------------------------------------------- the hook
 
-# A session is told when upstream has moved past the active repo's rubric, when the rubric says to clone a skill
-# that is not cloned here, and when the active repo has no rubric yet. It is told nothing when the rubric is current
-# and its clones are here, and where no repo is active. When upstream cannot be reached it is not told of a move.
+# A session is told when upstream has moved past the skills' part of the active repo's rubric, when the rubric says to
+# clone a skill that is not cloned here, and when the rubric has no part for the skills yet. It is told nothing when
+# the part is current and its clones are here, and where no repo is active. When upstream cannot be reached it is not
+# told of a move.
 hook_session() {
   HOOK_INPUT=$(cat 2>/dev/null) || HOOK_INPUT=
   # A compaction starts no new work, so it asks the network nothing.
@@ -998,57 +901,50 @@ hook_session() {
   [ -n "$hs_dir" ] || hs_dir=${CLAUDE_PROJECT_DIR:-$PWD}
   resolve "$hs_dir"
   [ "$A_STATE" = active-repo ] || return 0
-  hs_commit=
-  if [ -f "$A_ROOT/$RUBRIC_REL" ]; then
-    hs_commit=$(tr -d '\r' < "$A_ROOT/$RUBRIC_REL" | sed -n 's/^- Commit: *\([0-9a-f]\{7,64\}\).*/\1/p' | head -n 1)
-  fi
-  if [ -z "$hs_commit" ]; then
-    say "$PLUGIN: the active repo, $(native "$A_ROOT"), has no rubric of the skills in $SOURCE yet. The $SKILL skill assesses each of them against the active repo and clones the ones worth having into .claude/skills/."
+  make_tmp || return 0
+  rubric_load
+  if [ -z "$R_COMMIT" ]; then
+    say "$PLUGIN: the active repo, $(native "$A_ROOT"), has not assessed the skills in $SOURCE yet: its rubric, $RUBRIC_REL, has no part for them. The $SKILL skill assesses each of them against the active repo and clones the ones worth having into .claude/skills/."
     return 0
   fi
   # What the rubric says to clone and this checkout does not hold: a skill assessed a moment ago, or on another machine.
-  hs_wait=$(tr -d '\r' < "$A_ROOT/$RUBRIC_REL" | awk '
-    /^## / { entries = 1; n = $2; next }
-    /^- Verdict: clone *$/ { if (n ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) print n; n = ""; next }
-    !entries {
-      c = split($0, f, "|")
-      if (c < 7) next
-      gsub(/ /, "", f[2])
-      gsub(/ /, "", f[4])
-      if ((f[4] == "clone" || f[4] == "adopt") && f[2] ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) print f[2]
-    }' | while read -r hs_n; do
+  hs_wait=$(awk -F "$TAB" '$2 == "clone" { print $1 }' "$TMPD/rubric" | while read -r hs_n; do
     [ -e "$C_DIR/skills/$hs_n" ] || printf '%s\n' "$hs_n"
   done | join_lines)
-  [ -z "$hs_wait" ] ||
-    say "$PLUGIN: the active repo's rubric says to clone $hs_wait, and .claude/skills/ does not hold that here yet. The $SKILL skill clones it: apply --now."
+  case "$hs_wait" in
+    '') ;;
+    *' '*) say "$PLUGIN: the active repo's rubric says to clone the skills $hs_wait, and .claude/skills/ does not hold them here yet. The $SKILL skill clones them: apply --now." ;;
+    *) say "$PLUGIN: the active repo's rubric says to clone the skill $hs_wait, and .claude/skills/ does not hold it here yet. The $SKILL skill clones it: apply --now." ;;
+  esac
   hs_head=$(upstream_head)
   [ -n "$hs_head" ] || return 0
-  [ "$hs_head" != "$hs_commit" ] || return 0
+  [ "$hs_head" != "$R_COMMIT" ] || return 0
   hs_clones=$(clones | join_lines)
-  say "$PLUGIN: $SOURCE moved to $(short "$hs_head") on $BRANCH, and the active repo's rubric in $RUBRIC_REL was written at $(short "$hs_commit"). The $SKILL skill assesses what changed and makes the pulls.${hs_clones:+ Cloned here: $hs_clones.}"
+  say "$PLUGIN: $SOURCE moved to $(short "$hs_head") on $BRANCH, and the skills' part of the active repo's rubric in $RUBRIC_REL was written at $(short "$R_COMMIT"). The $SKILL skill assesses what changed and makes the pulls.${hs_clones:+ Skills cloned here: $hs_clones.}"
 }
 
 # ----------------------------------------------------------------------------------------------------------- main
 
 usage() {
   cat <<EOF
-usage: sh skillex.sh <status|signals|catalog|assess|plan|apply> [--repo DIR] [--commit HASH] [--now] [--plan ID]
+usage: sh skill.sh <status|signals|catalog|assess|plan|apply> [--repo DIR] [--commit HASH] [--now] [--plan ID]
 
-  status    where the active repo's rubric stands against upstream, as key=value lines
+  status    where the skills' part of the active repo's rubric stands against upstream, as key=value lines
   signals   what the active repo tracks, for assessing a skill against it
   catalog   every upstream skill at the newest commit, and what the rubric says of each
-  assess    write the rubric from entries on standard input: a line "## name: clone" or "## name: skip",
-            and under it the transcript of that assessment, for the agent that assesses next.
+  assess    write the skills' part of the rubric from entries on standard input: a line "## name: clone" or
+            "## name: skip", and under it the transcript of that assessment, for the agent that assesses next.
             --commit HASH refuses when upstream is no longer at the commit the catalog named
   plan      the git clones and pulls apply would make, and the id that names them
   apply     make them. --now makes what the plan holds as it stands and lists it first.
             --plan ID makes them only when the plan is still the one plan printed under that id
 
-The active repo is the git repo DIR is in, and DIR is the working directory when it is not given. The mode
-hook-session reads a hook's JSON on standard input. SKILLEX_SOURCE and SKILLEX_BRANCH name another upstream.
-SKILLEX_CACHE names a directory to keep the copy that catalog, assess, plan and apply read from. It is set in the env
-block of the active repo's .claude/settings.json or .claude/settings.local.json, and a path that is not absolute is
-read from the active repo's root.
+The active repo is the git repo DIR is in, and DIR is the working directory when it is not given. Its rubric,
+$RUBRIC_REL, holds a part for the skills, which this script writes, and a part for the plugins, which the plugin
+skill's script writes. The mode hook-session reads a hook's JSON on standard input. SKILLEX_SKILL_SOURCE and
+SKILLEX_SKILL_BRANCH name another upstream. SKILLEX_SKILL_CACHE names a directory to keep the copy that catalog,
+assess, plan and apply read from. It is set in the env block of the active repo's .claude/settings.json or
+.claude/settings.local.json, and a path that is not absolute is read from the active repo's root.
 EOF
 }
 

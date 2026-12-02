@@ -38,16 +38,19 @@ jobs:
 
       # Each script under test is one sh script that needs git alone, and the runner's sh is dash. Each test builds
       # every repository it reads, writes or clones from in a temporary directory, with a home directory of its own,
-      # and the plugio test runs a stub in place of claude. So these ask the network nothing and need no Claude Code,
-      # and they run before it is installed.
+      # and the skillex plugin's tests run a stub in place of claude. So these ask the network nothing and need no
+      # Claude Code, and they run before it is installed.
       - name: Test the claude-directory quickstart
         run: sh vibe5/tests/temportal/quickstart.test.sh
-      - name: Test the skillex script
+      - name: Test the skillex skill skill's script
         if: ${{ !cancelled() }}
-        run: sh vibe5/tests/skillex/skillex.test.sh
-      - name: Test the plugio script
+        run: sh vibe5/tests/skillex/skill.test.sh
+      - name: Test the skillex plugin skill's script
         if: ${{ !cancelled() }}
-        run: sh vibe5/tests/plugio/plugio.test.sh
+        run: sh vibe5/tests/skillex/plugin.test.sh
+      - name: Test the rubric the two share
+        if: ${{ !cancelled() }}
+        run: sh vibe5/tests/skillex/rubric.test.sh
 
       - name: Install Claude Code
         if: ${{ !cancelled() }}
@@ -63,14 +66,11 @@ jobs:
       - name: Validate skillex
         if: ${{ !cancelled() }}
         run: claude plugin validate vibe5/plugins/skillex --strict
-      - name: Validate plugio
-        if: ${{ !cancelled() }}
-        run: claude plugin validate vibe5/plugins/plugio --strict
 
   # On Windows, Claude Code runs a plugin's hooks and scripts through Git Bash, whose sh is bash and whose paths and
   # line endings are not Linux's. The job above says nothing of that, and a run of these tests in Git Bash on ezexe's
   # machine takes many minutes, so it is read here and no change waits on a local run of it. Starting a process is
-  # slow on Windows, so each test has a runner of its own and the three run side by side. The checks of the catalog
+  # slow on Windows, so each test has a runner of its own and the four run side by side. The checks of the catalog
   # and of the plugins read no shell, so they are not run a second time here.
   windows:
     runs-on: windows-latest
@@ -80,8 +80,9 @@ jobs:
       matrix:
         test:
           - vibe5/tests/temportal/quickstart.test.sh
-          - vibe5/tests/skillex/skillex.test.sh
-          - vibe5/tests/plugio/plugio.test.sh
+          - vibe5/tests/skillex/skill.test.sh
+          - vibe5/tests/skillex/plugin.test.sh
+          - vibe5/tests/skillex/rubric.test.sh
     defaults:
       run:
         # Git for Windows' bash, the one Git Bash is.

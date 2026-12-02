@@ -1,13 +1,37 @@
 {
-  "description": "Tells a session when anthropics/skills has moved past the active repo's rubric, or when the active repo has no rubric yet.",
+  "description": "Tells a session when anthropics/skills or anthropics/claude-plugins-official has moved past its part of the active repo's rubric in a way that leaves something to do, when the rubric says to clone a skill or a plugin that is not cloned here, or when the rubric has no part for one of them yet. In any turn, allows a Bash call that does no more than run one of the plugin's two scripts, so that an agent can assess, clone, read and enable a skill or a plugin in the middle of a turn without a permission prompt.",
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/skillex/scripts/skillex.sh\" hook-session",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/skill/scripts/skill.sh\" hook-session",
             "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/plugin/scripts/plugin.sh\" hook-session",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(sh *skill.sh*)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/plugin/scripts/plugin.sh\" hook-tool",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "if": "Bash(sh *plugin.sh*)",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/plugin/scripts/plugin.sh\" hook-tool",
+            "timeout": 10
           }
         ]
       }
