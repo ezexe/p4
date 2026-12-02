@@ -1,42 +1,61 @@
 name: tests
 
-# A second read of every push to main and of every pull request, on a machine that is not ezexe's: Claude Code's own
-# checks of the catalog and of the plugin, and the repository's one test of its own, of the claude-directory
-# quickstart. It holds no secret and asks for no token beyond a read of the checkout.
+# A second read of every pull request, on a machine that is not ezexe's: the repository's tests of its own scripts,
+# and Claude Code's own checks of the catalog and of each plugin. It holds no secret and asks for no token beyond a
+# read of the checkout.
+#
+# A push to main is not a trigger here. The release workflow runs on every push to main and calls this one, so a
+# push is tested once, and a push that raises a version is tested once too, not once here and once there.
 
 on:
   pull_request:
-  push:
-    branches: [main]
-  # The plugins job installs the newest Claude Code each time, so a new build can turn main red with no push to show
-  # it. One run a day, on main as it stands, shows it within the day, and GitHub writes to whoever last changed this
-  # schedule when that run fails.
+  # The validate steps install the newest Claude Code each time, so a new build can turn main red with no push to
+  # show it. One run a day, on main as it stands, shows it within the day, and GitHub writes to whoever last changed
+  # this schedule when that run fails.
   schedule:
     - cron: "17 5 * * *"
-  # The release workflow runs these jobs before it tags a plugin's version.
+  # The release workflow runs this job on every push to main, and before it tags a plugin's version.
   workflow_call:
 
 permissions:
   contents: read
 
-# Called by the release workflow, github.workflow is that workflow's name, so its run of these jobs waits on no run
-# of this workflow and is cancelled by none. The daily run has a group of its own, so it waits on no push's run and
-# takes the place of none that waits.
+# Called by the release workflow, github.workflow is that workflow's name, and that workflow lets one run at a time
+# through already. The daily run has a group of its own, so it waits on no other run and takes the place of none
+# that waits.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'schedule' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  plugins:
+  # One job on one runner, with one checkout. Every step after the first runs whether or not an earlier one failed,
+  # so one run still says which of the tests and which of the checks are red.
+  all:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+
+      # Each script under test is one sh script that needs git alone, and the runner's sh is dash. Each test builds
+      # every repository it reads, writes or clones from in a temporary directory, with a home directory of its own,
+      # and the plugio test runs a stub in place of claude. So these ask the network nothing and need no Claude Code,
+      # and they run before it is installed.
+      - name: Test the claude-directory quickstart
+        run: sh vibe5/tests/temportal/quickstart.test.sh
+      - name: Test the skillex script
+        if: ${{ !cancelled() }}
+        run: sh vibe5/tests/skillex/skillex.test.sh
+      - name: Test the plugio script
+        if: ${{ !cancelled() }}
+        run: sh vibe5/tests/plugio/plugio.test.sh
+
       - name: Install Claude Code
+        if: ${{ !cancelled() }}
         run: |
           npm install -g @anthropic-ai/claude-code@latest
           claude --version
       - name: Validate the catalog
+        if: ${{ !cancelled() }}
         run: claude plugin validate . --strict
       - name: Validate temportal
         if: ${{ !cancelled() }}
@@ -47,34 +66,3 @@ jobs:
       - name: Validate plugio
         if: ${{ !cancelled() }}
         run: claude plugin validate vibe5/plugins/plugio --strict
-
-  # The quickstart is one sh script that needs git alone. Its test builds every repository it reads or writes in a
-  # temporary directory, with a home directory of its own, and the runner's sh is dash.
-  quickstart:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: Test the claude-directory quickstart
-        run: sh vibe5/tests/temportal/quickstart.test.sh
-
-  # The skillex script is one sh script that needs git alone. Its test builds the upstream repo it clones from in a
-  # temporary directory too, so it asks the network nothing.
-  skillex:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: Test the skillex script
-        run: sh vibe5/tests/skillex/skillex.test.sh
-
-  # The plugio script is one sh script that needs git alone as well. Its test builds the catalog's repo and a second
-  # repo an entry points at in a temporary directory, and runs a stub in place of claude, so it asks the network
-  # nothing and needs no Claude Code.
-  plugio:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: Test the plugio script
-        run: sh vibe5/tests/plugio/plugio.test.sh

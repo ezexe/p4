@@ -1,7 +1,7 @@
 name: release
 
-# A push to main that leaves a plugin at a version with no tag yet releases that plugin: the tests run, a zip of the
-# plugin's folder is made, the plugin is published as the npm package @ezexe/<plugin> on GitHub Packages, the commit is
+# Every push to main runs the tests here, once. A push to main that leaves a plugin at a version with no tag yet also
+# releases that plugin, once the tests pass: a zip of the plugin's folder is made, the plugin is published as the npm package @ezexe/<plugin> on GitHub Packages, the commit is
 # tagged <plugin>--v<version> by `claude plugin tag`, and a GitHub release of that tag holds the zip. A push that
 # raises no version releases nothing. To release a plugin, raise version in its
 # vibe5/plugins/<plugin>/.claude-plugin/plugin.json, the one file that holds it.
@@ -46,13 +46,14 @@ jobs:
           done
           echo "plugins=[$(IFS=,; echo "${new[*]}")]" >> "$GITHUB_OUTPUT"
 
+  # Every push to main is tested here, and nowhere else: the tests workflow has no push trigger of its own. So the
+  # tests run whether or not a version was raised, and they wait on no other job.
   tests:
-    needs: versions
-    if: needs.versions.outputs.plugins != '[]'
     uses: ./.github/workflows/tests.yml
 
   release:
     needs: [versions, tests]
+    if: needs.versions.outputs.plugins != '[]'
     runs-on: ubuntu-latest
     permissions:
       contents: write
