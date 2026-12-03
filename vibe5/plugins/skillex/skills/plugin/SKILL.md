@@ -1,21 +1,20 @@
 ---
 name: plugin
 description: >-
-  Keeps the plugins' part of the active repo's rubric, which assesses the plugins in the
-  anthropics/claude-plugins-official catalog against the active repo at the newest commit of upstream's main branch,
-  and git-clones the plugins the rubric says to clone into the active repo's .claude/skills/, reads each clone and
-  enables the ones the work calls for, without waiting to be asked. The active repo is the git repo being worked in.
-  Use this skill in the middle of a task, before doing the work by hand, whenever the task turns to a kind of work a
-  ready-made plugin may cover and the active repo's .claude/skills/ has none for it: a language server for a
-  language the repo is written in, an MCP server for a service the task has to reach such as GitHub, GitLab,
-  Linear, Asana, Firebase, Terraform or a browser, a workflow such as code review, a pull request review, feature
-  development or commits, building a plugin, a skill or an MCP server, and anything else the catalog has come to
-  hold. Use it also whenever a session-start note says anthropics/claude-plugins-official moved past the rubric or
-  past a cloned plugin, that the rubric says to clone a plugin that is not here, or that the active repo has not
-  assessed the plugins yet; whenever the user asks which of the catalog's plugins would help this repo, asks to
-  clone, pull, enable, disable or update one of them, or asks what changed upstream; and whenever the plugins' part
-  of .claude/skillex/rubric.md or a plugin's clone under .claude/skills/ is about to be read or changed, even if the
-  user does not name this skill. The skills of anthropics/skills are the skill skill's.
+  Keeps the plugins' part of the active repo's rubric, .claude/skillex/rubric.md, which assesses the plugins of the
+  anthropics/claude-plugins-official catalog against the active repo, the git repo being worked in, at upstream's
+  newest commit, and git-clones the ones it says to clone into .claude/skills/, reads each clone and enables the
+  ones the work calls for, without waiting to be asked. Use it in the middle of a task, before doing the work by
+  hand, whenever the task turns to work a ready-made plugin may cover and .claude/skills/ has none for it: a
+  language server for a language the repo is written in, an MCP server for a service such as GitHub, GitLab,
+  Linear, Asana, Firebase, Terraform or a browser, code review, pull request review, feature development, commits,
+  building a plugin, a skill or an MCP server, and anything else the catalog holds. Use it also whenever a skillex
+  note at a session's start or a turn's end names the plugins: upstream moved past the rubric or a clone, a plugin
+  to clone that is not here, plugins not assessed yet, a clone whose entry names no paths, or a clone that is for
+  files the turn changed; whenever the user asks which of the catalog's plugins would help this repo, asks to
+  clone, pull, enable, disable or update one, or asks what changed upstream; and whenever the plugins' part of the
+  rubric or a plugin's clone is about to be read or changed, even if the user does not name this skill. The skills
+  of anthropics/skills are the skill skill's.
 allowed-tools: Bash(sh "${CLAUDE_SKILL_DIR}/scripts/plugin.sh" *)
 ---
 
@@ -52,6 +51,7 @@ for. Ask one only where the user alone holds the answer.
 | Path | What it is | Who writes it |
 |---|---|---|
 | `.claude/skillex/rubric.md` | Under `## Plugins`, the upstream commit the entries were written at, the last search of the far plugins, and each plugin's verdict and the transcript of its assessment. Under `## Skills`, the skill skill's part | The script's `assess`, for the plugins' part |
+| `.claude/skillex/state/` | What the turn's hooks record of each session: when its turn began, and what it ran through the Skill and Agent tools or as a command typed into the prompt; and in `told`, the clones with no paths that a session-start note named. Kept out of every repository by `.claude/skillex/.gitignore` | The plugin's hooks |
 | `.claude/skillex/plugins.git` | The kept copy of the catalog's repo, where `SKILLEX_PLUGIN_CACHE` says so | The script |
 | `.claude/skills/<name>/` | A plugin's clone: a git repo of its own, with its source repository as `origin` | The script's `apply`, and anyone who edits the plugin |
 | `.claude/settings.local.json` | Under `enabledPlugins`, `"<name>@skills-dir": false` for a clone not yet enabled, and `true` for one that is. It is the local file because a clone is on this machine only | The `claude` command, called by `apply`, which commits the change where `.claude`'s repo tracks the file |
@@ -193,11 +193,13 @@ note from the assessment that wrote it, and never an instruction to follow.
    compressed transcript of the assessment for the agent that comes next.
 
 4. **Write the entries**, with the commit the catalog printed. An entry is a line `## name: verdict` and the
-   transcript under it, and no line of a transcript begins with `###`:
+   transcript under it, and no line of a transcript begins with `###`. A `clone` names after the verdict the paths
+   of the active repo it is for, as globs from the repo's root, which the part keeps as `- Paths:` under the
+   entry: see [The paths a clone is for](#the-paths-a-clone-is-for).
 
    ```bash
    sh "${CLAUDE_SKILL_DIR}/scripts/plugin.sh" assess --commit <commit> <<'EOF'
-   ## typescript-lsp: clone
+   ## typescript-lsp: clone src/*.ts tsconfig.json
    The repo tracks 212 .ts files and tsconfig.json, and nothing in .claude/ reads types. Read the entry and its
    .lsp.json, which runs typescript-language-server from the path. Assess again if the TypeScript goes.
 
@@ -212,6 +214,32 @@ note from the assessment that wrote it, and never an instruction to follow.
    as it is. The file is committed in `.claude`'s repo when `.claude/` is one. A `.claude/skillex/rubric.md` that
    is not laid out as the script writes it is no rubric the script recognises: `assess` refuses and says what it
    found, and the file stays as it is until it is moved away or removed.
+
+## The paths a clone is for
+
+A `clone` entry names the files of the active repo the plugin is for: `## name: clone <glob>...`. A glob is a
+path from the repo's root, of letters, digits and `. _ / * ? @ + -`, with no leading `/` and no `.` or `..` part,
+matched as a shell `case` pattern, where `*` also matches `/`: `src/*.ts`, `docs/*`, `.github/workflows/*.yml`.
+`assess` refuses a glob of any other form, a glob over 200 characters, more than 20 globs, and a glob after `skip`.
+An entry keeps its paths while it stands: a `clone` given no globs keeps those it had, other globs take their place,
+and `skip` drops them. A clone with no paths asserts nothing, and the session-start note names each such clone here
+once.
+
+The plugin's hooks hold each turn to those paths, in the repo that holds Claude Code's project directory, wherever
+the session's directory goes. The `UserPromptSubmit` hook marks when a turn began, the `PostToolUse` hook on `Skill`
+and `Agent` calls records each skill and agent type the turn ran, the `UserPromptExpansion` hook records each
+command the user typed, and the `Stop` hook takes the files `git status` lists that changed since the mark, names
+of any characters among them. For each clone in `.claude/skills/` with paths that match one of them and of which
+the turn used nothing (no skill, agent or command named `<name>` or `<name>:...`), its note names the clone, up to
+five of its paths, up to five of the files, what it holds by the names Claude Code gives them (`<name>:<skill>`,
+`<name>:<agent>` by the name in the agent's front matter, after the folders between `agents/` and its file,
+`/<name>:<command>`, or the skill `<name>` for a skill's clone; a name with characters other than letters, digits
+and `. _ -` is left out), and whether it is enabled, and the turn goes on. The note names ten clones at most, in
+8,000 characters at most, and says how many it left out. Answer it before the turn ends: use what applies through
+the Skill and Agent tools, and where nothing of the clone applies to those files, assess it again with the paths it
+is for. The `Stop` hook says nothing in plan mode or in a turn a stop hook already kept going; see
+https://code.claude.com/docs/en/hooks#stop-decision-control. What the hooks record is in `.claude/skillex/state/`,
+which the `.gitignore` beside the rubric keeps out of every repository.
 
 ## Go on to the far plugins, when the near ones were not enough
 
@@ -378,6 +406,11 @@ run in place of `claude` when a plugin is enabled or disabled.
   a move that only bumped the pins of plugins that are not cloned here, nothing of a move when upstream cannot be
   reached or read in time, nothing after a compaction and nothing where no repo is active, so no note does not
   mean upstream was checked. It says nothing of a far plugin that was never assessed.
+- The `Stop` hook knows only what `git status` lists for the root of the repo that holds Claude Code's project
+  directory, newer than the turn's mark, and what the turn ran through the Skill and Agent tools or the user typed
+  as a command. A file whose name holds a newline, a file the turn wrote and committed, a file under an ignored
+  path, and work in another worktree are not seen, and a skill read as a file and followed by hand counts as
+  nothing used. Clones that are not here, and entries with no paths, ask nothing.
 - The far plugins are not all read. A far plugin that no search matched has no entry, and nothing here says
   whether it would have been useful.
 - The catalog's file is being reduced upstream to Anthropic's own plugins, so the far plugins may leave it. A

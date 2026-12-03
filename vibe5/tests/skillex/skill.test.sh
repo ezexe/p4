@@ -246,6 +246,82 @@ out=$(sx assess --repo "$P" < /dev/null)
 is "$(key "$out" assessed)" 0 "assessed, given nothing"
 is "$(cat "$P/.claude/skillex/rubric.md")" "$rb" "a rubric written again from itself"
 
+# An entry that says clone may name the paths of the active repo its clone is for, which the part keeps as long as
+# the entry stands.
+CASE=assess-paths
+PP="$WORK/paths"
+PF="$PP/.claude/skillex/rubric.md"
+newrepo "$PP"
+# block FILE NAME: the lines of the entry NAME in the rubric FILE.
+block() { awk -v h="### $2" '$0 == h { on = 1; print; next } /^#/ { on = 0 } on' "$1"; }
+for bad in '/src/*' 'a/../b' './a' 'a/./b' '..' 'src/.' 'a$b' 'a[b]' 'a,b' 'a\b'; do
+  out=$(printf '## alpha: clone %s\nA transcript.\n' "$bad" | sx assess --repo "$PP" 2>&1)
+  is "$?" 2 "exit for the path $bad"
+  has "$out" "is no path a clone is for: a path from the repo's root, of letters, digits and . _ / * ? @ + -, at most 200 characters long, with no leading / and no . or .. part" "refusal of $bad"
+done
+out=$(printf '## alpha: clone src/*.py\nA transcript.\n\n## beta: skip src/*\nA transcript.\n' | sx assess --repo "$PP" 2>&1)
+is "$?" 2 "exit for a path after skip"
+has "$out" "line 4: skip takes no path, and only a clone names the paths it is for" "refusal of a path after skip"
+check test ! -e "$PP/.claude"
+out=$(assess "$PP" "## alpha: clone src/*.py docs/a?.md	lib/@x+y-z_1.txt .github/x..y
+For the Python.
+
+## beta: clone
+No paths.
+
+## gamma: skip
+Not here.")
+is "$?" 0 "assess's exit, with paths"
+is "$(block "$PF" alpha)" "### alpha
+
+- Verdict: clone
+- Tree: $(git -C "$UP" rev-parse HEAD:skills/alpha)
+- Assessed: $(date -u +%Y-%m-%d) at $(up7)
+- Paths: src/*.py docs/a?.md lib/@x+y-z_1.txt .github/x..y
+
+For the Python." "an entry with paths"
+hasnt "$(block "$PF" beta)" "- Paths:" "a clone given no paths"
+hasnt "$(block "$PF" gamma)" "- Paths:" "a skip"
+rb=$(cat "$PF")
+sx assess --repo "$PP" < /dev/null > /dev/null
+is "$(cat "$PF")" "$rb" "the paths, when the part is written again"
+assess "$PP" "## alpha: clone
+Assessed again, with no paths given." > /dev/null
+has "$(block "$PF" alpha)" "- Paths: src/*.py docs/a?.md lib/@x+y-z_1.txt .github/x..y
+
+Assessed again, with no paths given." "a clone given no paths, which keeps those it had"
+assess "$PP" "## alpha: clone src/*
+Other paths." > /dev/null
+has "$(block "$PF" alpha)" "- Paths: src/*
+
+Other paths." "a clone given other paths"
+assess "$PP" "## alpha: skip
+Not wanted." > /dev/null
+hasnt "$(block "$PF" alpha)" "- Paths:" "a clone assessed as skip"
+assess "$PP" "## alpha: clone
+Wanted again." > /dev/null
+hasnt "$(block "$PF" alpha)" "- Paths:" "a clone after a skip, given no paths"
+# A Paths line that holds what no glob is keeps the globs alone.
+sed 's/^- Tree: \(.*\)/- Tree: \1\
+- Paths: ok\/* \/abs ..\/up a$b/' "$PF" > "$PF.new" && mv "$PF.new" "$PF"
+sx assess --repo "$PP" < /dev/null > /dev/null
+is "$(block "$PF" beta | grep '^- Paths:')" "- Paths: ok/*" "the globs of a Paths line that holds others"
+# An entry names twenty globs at most, of 200 characters at most, and a Paths line that holds more keeps the first
+# twenty it would take.
+long=$(printf '%0201d' 0)
+out=$(printf '## alpha: clone src/%s\nA transcript.\n' "$long" | sx assess --repo "$PP" 2>&1)
+is "$?" 2 "exit for a glob of 201 characters"
+has "$out" "is no path a clone is for" "refusal of a glob of 201 characters"
+many=$(seq 1 21 | sed 's/^/g/' | tr '\n' ' ')
+out=$(printf '## alpha: clone %s\nA transcript.\n' "$many" | sx assess --repo "$PP" 2>&1)
+is "$?" 2 "exit for 21 globs"
+has "$out" "line 1: a clone names 20 paths at most, and this one names 21" "refusal of 21 globs"
+out=$(printf '## alpha: clone %s\nA transcript.\n' "$(seq 1 20 | sed 's/^/g/' | tr '\n' ' ')" | sx assess --repo "$PP" 2>&1)
+is "$?" 0 "exit for 20 globs"
+sed "s/^- Paths: ok\/\*\$/- Paths: src\/$long $(seq 1 30 | sed 's/^/h/' | tr '\n' ' ')/" "$PF" > "$PF.new" && mv "$PF.new" "$PF"
+sx assess --repo "$PP" < /dev/null > /dev/null
+is "$(block "$PF" beta | grep '^- Paths:')" "- Paths: $(seq 1 20 | sed 's/^/h/' | tr '\n' ' ' | sed 's/ $//')" "a Paths line of a long glob and thirty more"
+
 CASE=clone
 pl=$(sx plan --repo "$P")
 has "$pl" "1. [clone:alpha] git clone $UP into .claude/skills/alpha/, with skills/alpha at $(up7) (3 files, 1 of them code) checked out at its root" "plan"

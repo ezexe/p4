@@ -1,7 +1,7 @@
 {
   "name": "temportal",
-  "version": "0.6.2",
-  "description": "Keeps a project's rubric of the terms of Claude Code's glossary, where a term is used once a session that uses it records so, with a brief and the session's key and name, and unassessed until then; has agents write into and keep current the places those terms define, as auto memory does; and pulls the documentation's best practices for every term to build its best-practices file and mark regressions and deprecations.",
+  "version": "0.7.0",
+  "description": "Keeps a project's rubric of the terms of Claude Code's glossary, where a term is adapted once a session records the files the project keeps of its own for it in the places the term defines, used once a session records that the project relies on it with no such file, and unassessed until then, each verdict with a brief and the session's key and name; has agents write files of the project's own into those places and keep them current, as auto memory does; and pulls the documentation's best practices for every term to build its best-practices file and mark regressions and deprecations.",
   "author": {
     "name": "ezexe"
   },

@@ -16,10 +16,13 @@
 # A clone arrives disabled, and it is enabled and disabled through the claude command alone: this script writes no
 # settings file. The agent that cloned it reads it and enables it, in the same turn where the work calls for it.
 # Nothing here waits for a person: apply --now makes what the plan holds, enabling included, and the mode hook-tool
-# lets a session run this script, or the skill skill's, without a permission prompt.
+# lets a session run this script, or the skill skill's, without a permission prompt. An entry that says clone may
+# name the paths of the active repo its clone is for, and the modes hook-prompt, hook-used and hook-stop hold a turn
+# that changes such a path to using the clone: a turn that used nothing of it is told so at its end.
 #
-# status, signals, catalog, search, plan, hook-session and hook-tool change nothing and exit 0. assess and apply exit
-# 0 when all went well, 1 when a step failed, and 2 when they refused to start.
+# status, signals, catalog, search, plan and hook-tool change nothing and exit 0. hook-session, hook-prompt,
+# hook-used and hook-stop write only what they record of a session, under .claude/skillex/state/, and exit 0. assess
+# and apply exit 0 when all went well, 1 when a step failed, and 2 when they refused to start.
 
 set -u
 
@@ -259,8 +262,13 @@ BEGIN {
   ctl = sprintf("%c", 127)
   for (i = 1; i < 32; i++) ctl = ctl sprintf("%c", i)
 }
-{ s = s $0 "\n" }
+# The lines are joined once at the end, in pairs and then pairs of pairs, so a long file costs time in step with its
+# length, where adding a line at a time to one string costs, in mawk, time in step with its square.
+{ L[NR] = $0 "\n" }
 END {
+  for (step = 1; step < NR; step *= 2)
+    for (i = 1; i + step <= NR; i += 2 * step) L[i] = L[i] L[i + step]
+  s = NR ? L[1] : ""
   n = length(s)
   p = 1
   bad = 0
@@ -694,8 +702,8 @@ up_field() { awk -F "$TAB" -v n="$1" -v f="$2" '$1 == n { print $f; exit }' "$TM
 
 # rubric_load: the plugins' part of the active repo's rubric. It sets R_COMMIT, the commit the part was written at,
 # R_FAR, the commit and the words of the last search of the far entries, and R_FAR_COMMIT, that commit alone. It
-# writes one line for each entry to $TMPD/rubric: name, scope, verdict, key, and when it was assessed (or - where the
-# part does not say), and each entry's transcript to $TMPD/tr/<name>.
+# writes one line for each entry to $TMPD/rubric: name, scope, verdict, key, when it was assessed, and the paths its
+# clone is for (each - where the part does not say), and each entry's transcript to $TMPD/tr/<name>.
 #
 # R_KEPT is who keeps the file, as kept_by says it: a rubric the active repo tracks came with the repo, and its
 # verdicts are whoever committed it's. R_FAULT is what makes the file no rubric this script recognises, as
@@ -719,9 +727,10 @@ rubric_load() {
 # fault_said: what a command says of a rubric's file that rubric_load found a fault in.
 fault_said() { say "$RUBRIC_REL is no rubric that skillex recognises: $R_FAULT. $RUBRIC_STAYS."; }
 
-# rubric_write FILE DIR FAR: the rubric, with the plugins' part written from FILE's lines of name, scope, verdict, key
-# and when it was assessed, and from each entry's transcript in DIR/<name>. FAR is the commit and the words of the
-# last search of the far entries, or nothing when they were never searched. The skills' part is left as it is.
+# rubric_write FILE DIR FAR: the rubric, with the plugins' part written from FILE's lines of name, scope, verdict, key,
+# when it was assessed and the paths its clone is for, and from each entry's transcript in DIR/<name>. FAR is the
+# commit and the words of the last search of the far entries, or nothing when they were never searched. The skills'
+# part is left as it is.
 rubric_write() {
   {
     say "- Source: $SOURCE"
@@ -729,7 +738,7 @@ rubric_write() {
     say "- Commit: $U_COMMIT"
     say "- Written: $(date -u +%Y-%m-%d)"
     [ -z "$3" ] || say "- Far searched: $3"
-    while IFS="$TAB" read -r rw_n rw_s rw_v rw_k rw_w <&3; do
+    while IFS="$TAB" read -r rw_n rw_s rw_v rw_k rw_w rw_p <&3; do
       say ""
       say "### $rw_n"
       say ""
@@ -737,6 +746,7 @@ rubric_write() {
       say "- Scope: $rw_s"
       say "- Key: $rw_k"
       [ "$rw_w" = - ] || say "- Assessed: $rw_w"
+      [ "${rw_p:--}" = - ] || say "- Paths: $rw_p"
       say ""
       cat "$2/$rw_n" 2>/dev/null
     done 3< "$1"
@@ -1781,11 +1791,12 @@ cmd_search() {
 
 # assess reads entries on standard input and writes the plugins' part of the rubric at upstream's newest commit. An
 # entry is a line "## name: clone" or "## name: skip", and under it the transcript of that assessment: free text,
-# compressed, for the agent that assesses next. A near plugin given no entry keeps the one it has when its key is the
-# one that entry was written at. When its key changed, it is marked unassessed and keeps its transcript, so that the
-# next assessment starts from it. A far plugin has an entry when it is given one, or had one before, which is kept or
-# marked the same way. --searched WORDS records that the far entries were searched for those words at this commit.
-# The skills' part is left as it is.
+# compressed, for the agent that assesses next. "## name: clone GLOB..." names the paths of the active repo the clone
+# is for, which the part writes as "- Paths:" under the entry. A near plugin given no entry keeps the one it has when
+# its key is the one that entry was written at. When its key changed, it is marked unassessed and keeps its
+# transcript and its paths, so that the next assessment starts from them. A clone given no paths keeps those it had.
+# A far plugin has an entry when it is given one, or had one before, which is kept or marked the same way. --searched
+# WORDS records that the far entries were searched for those words at this commit. The skills' part is left as it is.
 cmd_assess() {
   need_repo
   if ! writable; then
@@ -1828,29 +1839,32 @@ cmd_assess() {
       close(to)
     }
     BEGIN { OFS = "\t" }
-    FILENAME == ARGV[1] { nv[$1] = $2; next }
-    FILENAME == ARGV[2] { ov[$1] = $3; ok[$1] = $4; ow[$1] = $5; next }
+    FILENAME == ARGV[1] { nv[$1] = $2; ng[$1] = $3; next }
+    FILENAME == ARGV[2] { ov[$1] = $3; ok[$1] = $4; ow[$1] = $5; op[$1] = $6; next }
     {
       n = $1
       k = $2
       o = out "/" n
       if (n in nv) {
         copy(trn "/" n, o)
-        print n, $3, nv[n], k, now
+        # An entry keeps its paths while it stands: a clone given none keeps those it had, and a skip has none.
+        p = "-"
+        if (nv[n] == "clone") p = (ng[n] != "-" ? ng[n] : ((n in op) ? op[n] : "-"))
+        print n, $3, nv[n], k, now, p
       } else if ((n in ok) && ok[n] == k) {
         copy(tr "/" n, o)
-        print n, $3, ov[n], k, ow[n]
+        print n, $3, ov[n], k, ow[n], op[n]
       } else if (n in ok) {
         if (ov[n] != "unassessed") {
           print "Its entry changed upstream since the assessment below, which said " ov[n] " at key " substr(ok[n], 1, 7) ". Assess it again." > o
           print "" > o
         }
         copy(tr "/" n, o)
-        print n, $3, "unassessed", k, ow[n]
+        print n, $3, "unassessed", k, ow[n], op[n]
       } else if ($3 == "near") {
         print "It is new upstream and has not been assessed." > o
         close(o)
-        print n, $3, "unassessed", k, "-"
+        print n, $3, "unassessed", k, "-", "-"
       }
     }' "$TMPD/in" "$TMPD/rubric" "$TMPD/up" > "$TMPD/new"
   as_far=$R_FAR
@@ -2205,31 +2219,86 @@ hook_session() {
   resolve "$hs_dir"
   [ "$A_STATE" = active-repo ] || return 0
   make_tmp || return 0
+  # What the turn's hooks recorded of a session that started over a week ago.
+  if [ -d "$A_ROOT/$STATE_REL" ] && ! link_in "$A_ROOT" "$STATE_REL"; then
+    find "$A_ROOT/$STATE_REL" -type f \( -name '*.used' -o -name '*.turn' \) -mtime +7 -exec rm -f {} + 2>/dev/null
+  fi
   rubric_load
   if [ -n "$R_FAULT" ]; then
     say "$PLUGIN: in the active repo, $(native "$A_ROOT"), $(fault_said) Until then the $SKILL skill reads nothing of it."
     return 0
   fi
   if [ -z "$R_COMMIT" ]; then
-    say "$PLUGIN: the active repo, $(native "$A_ROOT"), has not assessed the plugins in $SOURCE yet: its rubric, $RUBRIC_REL, has no part for them. The $SKILL skill assesses them against the active repo and clones the ones worth having into .claude/skills/."
-    return 0
+    hs_note="the active repo, $(native "$A_ROOT"), has not assessed the plugins in $SOURCE yet: its rubric, $RUBRIC_REL, has no part for them. The $SKILL skill assesses them against the active repo and clones the ones worth having into .claude/skills/."
+  else
+    # What the rubric says to clone and this checkout does not hold: a plugin assessed a moment ago, or on another
+    # machine.
+    hs_wait=$(awk -F "$TAB" '$3 == "clone" { print $1 }' "$TMPD/rubric" | while read -r hs_n; do
+      [ -e "$C_DIR/skills/$hs_n" ] || printf '%s\n' "$hs_n"
+    done | join_lines)
+    # A rubric the active repo tracks came with the repo, so its verdicts are not given as this machine's: whoever
+    # committed the file wrote them, and the note says so and sends no one to apply.
+    case "$R_KEPT:$hs_wait" in
+      *:) hs_note= ;;
+      active-repo:*) hs_note="the active repo tracks its rubric, so the rubric came with the repo, and its verdicts are those of whoever committed it and not this machine's. It says to clone plugins that .claude/skills/ does not hold here: $hs_wait. The $SKILL skill reads each one's entry in catalog and assesses it here before anything is cloned." ;;
+      *' '*) hs_note="the active repo's rubric says to clone the plugins $hs_wait, and .claude/skills/ does not hold them here yet. The $SKILL skill clones them, disabled: apply --now." ;;
+      *) hs_note="the active repo's rubric says to clone the plugin $hs_wait, and .claude/skills/ does not hold it here yet. The $SKILL skill clones it, disabled: apply --now." ;;
+    esac
+    hs_moved=$(hook_moved "$R_COMMIT")
+    [ -z "$hs_moved" ] || hs_note="${hs_note:+$hs_note }$hs_moved"
   fi
-  # What the rubric says to clone and this checkout does not hold: a plugin assessed a moment ago, or on another
-  # machine.
-  hs_wait=$(awk -F "$TAB" '$3 == "clone" { print $1 }' "$TMPD/rubric" | while read -r hs_n; do
-    [ -e "$C_DIR/skills/$hs_n" ] || printf '%s\n' "$hs_n"
-  done | join_lines)
-  # A rubric the active repo tracks came with the repo, so its verdicts are not given as this machine's: whoever
-  # committed the file wrote them, and the note says so and sends no one to apply.
-  case "$R_KEPT:$hs_wait" in
-    *:) hs_note= ;;
-    active-repo:*) hs_note="the active repo tracks its rubric, so the rubric came with the repo, and its verdicts are those of whoever committed it and not this machine's. It says to clone plugins that .claude/skills/ does not hold here: $hs_wait. The $SKILL skill reads each one's entry in catalog and assesses it here before anything is cloned." ;;
-    *' '*) hs_note="the active repo's rubric says to clone the plugins $hs_wait, and .claude/skills/ does not hold them here yet. The $SKILL skill clones them, disabled: apply --now." ;;
-    *) hs_note="the active repo's rubric says to clone the plugin $hs_wait, and .claude/skills/ does not hold it here yet. The $SKILL skill clones it, disabled: apply --now." ;;
+  paths_untold
+  [ -z "$PT_TEXT" ] || hs_note="${hs_note:+$hs_note }$PT_TEXT"
+  [ -n "$hs_note" ] || return 0
+  # What was told of the clones with no paths is kept only once the note is out.
+  say "$PLUGIN: $hs_note" || return 0
+  [ -z "$PT_KEYS" ] || printf '%s' "$PT_KEYS" >> "$STATE_DIR/told"
+}
+
+# paths_untold: PT_TEXT, what the session-start note says of each clone in .claude/skills/ whose entry says clone and
+# names no paths of the active repo that the clone is for, so that the end of a turn asks nothing of it. Each is
+# named once: the file told in state/ keeps the names, and PT_KEYS holds the lines it gets once the note is out. Both
+# are empty where there is none to name, and where state/ cannot be kept. rubric_split has run. A name told already
+# is passed over before anything looks at its clone, so a session start pays nothing for the clones it named before.
+paths_untold() {
+  PT_TEXT=
+  PT_KEYS=
+  {
+    part_rows skills | awk -F "$TAB" '$2 == "clone" && $5 == "-" { print "skill\t" $1 }'
+    part_rows plugins | awk -F "$TAB" '$3 == "clone" && $6 == "-" { print "plugin\t" $1 }'
+  } > "$TMPD/unpathed"
+  [ -s "$TMPD/unpathed" ] || return 0
+  pu_told="$A_ROOT/$STATE_REL/told"
+  if [ -f "$pu_told" ] && mine "$pu_told" && ! link_in "$A_ROOT" "$STATE_REL"; then
+    awk -F "$TAB" 'FILENAME == ARGV[1] { told[$0] = 1; next } !(("paths " $2) in told)' \
+      "$pu_told" "$TMPD/unpathed" > "$TMPD/unpathed-untold"
+    mv -f "$TMPD/unpathed-untold" "$TMPD/unpathed"
+    [ -s "$TMPD/unpathed" ] || return 0
+  fi
+  : > "$TMPD/unpathed-here"
+  while IFS="$TAB" read -r pu_k pu_n <&3; do
+    if [ "$pu_k" = skill ]; then
+      is_skill_here "$pu_n" < /dev/null || continue
+    else
+      is_clone "$pu_n" < /dev/null || continue
+    fi
+    say "$pu_n" >> "$TMPD/unpathed-here"
+  done 3< "$TMPD/unpathed"
+  [ -s "$TMPD/unpathed-here" ] || return 0
+  state_ready || return 0
+  mine "$STATE_DIR/told" || return 0
+  pu_names=
+  while IFS= read -r pu_n <&3; do
+    [ ! -f "$STATE_DIR/told" ] || ! grep -Fxq -- "paths $pu_n" "$STATE_DIR/told" || continue
+    pu_names="${pu_names:+$pu_names }$pu_n"
+    PT_KEYS="${PT_KEYS}paths $pu_n$NL"
+  done 3< "$TMPD/unpathed-here"
+  [ -n "$pu_names" ] || return 0
+  case "$pu_names" in
+    *' '*) pu_what="the entries of the clones $pu_names say clone and name no paths of the active repo that they are for, so the end of a turn asks nothing of them. Give each" ;;
+    *) pu_what="the entry of the clone $pu_names says clone and names no paths of the active repo that it is for, so the end of a turn asks nothing of it. Give it" ;;
   esac
-  hs_moved=$(hook_moved "$R_COMMIT")
-  [ -z "$hs_moved" ] || hs_note="${hs_note:+$hs_note }$hs_moved"
-  [ -z "$hs_note" ] || say "$PLUGIN: $hs_note"
+  PT_TEXT="In $RUBRIC_REL, $pu_what the paths it is for when you assess it, \`## <name>: clone <glob>...\`, through $SKILL for a plugin's clone and /$PLUGIN:skill for a skill's."
 }
 
 # hook_moved COMMIT: what the session hook says of upstream when it has moved past COMMIT, the plugins' part's, and
@@ -2406,6 +2475,412 @@ hook_tool() {
   say "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\",\"permissionDecisionReason\":\"$PLUGIN: the call runs ${ht_path##*/}, one of the plugin's own two scripts, and nothing else, with the command $ht_cmd\"}}"
 }
 
+# ---------------------------------------------------------------------------------------------- the turn's hooks
+
+# An entry of either part of the rubric that says clone may name, in its Paths, the paths of the active repo its clone
+# is for. Three hooks hold a turn to that. hook-prompt, on each prompt, marks when the turn began, forgets what the
+# turn before used, and records a command or skill the prompt types as /name. hook-used records the skill a Skill call ran, the agent type an Agent call ran, and the command a
+# user typed that expanded into the prompt, on UserPromptExpansion. hook-stop, at
+# the turn's end, names each clone in .claude/skills/ that is for a file the turn changed and that the turn used
+# nothing of, and so keeps the turn going until the agent has answered it. What they record of a session is in
+# .claude/skillex/state/, which the .gitignore beside the rubric keeps out of every repository. Nothing there is read
+# or written through a symbolic link, and a file there that is not a regular file is left as it is.
+
+STATE_REL="${RUBRIC_REL%/*}/state"
+STATE_DIR=
+
+# hook_in: what the hook's JSON input on standard input says. H_SESSION is the session's id, emptied unless it is of
+# letters, digits, _ and - alone. H_CWD is the session's directory, H_MODE its permission mode, H_NAME the skill of a
+# Skill call, the agent type of an Agent call or the command a user typed that expanded into the prompt, and
+# H_STOPPING is 1 when stop_hook_active is true.
+hook_in() {
+  H_SESSION=
+  H_CWD=
+  H_MODE=
+  H_NAME=
+  H_STOPPING=0
+  hi_out=$(LC_ALL=C awk "$JSON_FLAT" 2>/dev/null | LC_ALL=C awk -F "$TAB" '
+    BEGIN { SEP = sprintf("%c", 1) }
+    $2 == "s" && $1 == "session_id" { s = $3 }
+    $2 == "s" && $1 == "cwd" { c = $3 }
+    $2 == "s" && $1 == "permission_mode" { m = $3 }
+    $2 == "s" && $1 == "tool_name" { t = $3 }
+    $2 == "s" && $1 == "tool_input" SEP "skill" { k = $3 }
+    $2 == "s" && $1 == "tool_input" SEP "subagent_type" { a = $3 }
+    $2 == "s" && $1 == "hook_event_name" { e = $3 }
+    $2 == "s" && $1 == "expansion_type" { x = $3 }
+    $2 == "s" && $1 == "command_name" { cn = $3 }
+    $2 == "s" && $1 == "prompt" { pr = $3 }
+    $2 == "v" && $1 == "stop_hook_active" { st = ($3 == "true") }
+    END {
+      print s
+      print c
+      print m
+      if (e == "UserPromptExpansion") print (x == "slash_command" ? cn : "")
+      else print (t == "Skill" ? k : (t == "Agent" ? a : ""))
+      print st + 0
+      # A prompt that begins with /name types a command or a skill: its name, which the prompt hook records itself,
+      # whichever of it and the expansion hook Claude Code runs first.
+      w = ""
+      if (substr(pr, 1, 1) == "/") {
+        w = substr(pr, 2)
+        sub(/[ \t\r\n].*/, "", w)
+      }
+      print w
+    }')
+  { IFS= read -r H_SESSION; IFS= read -r H_CWD; IFS= read -r H_MODE; IFS= read -r H_NAME; IFS= read -r H_STOPPING
+    IFS= read -r H_TYPED; } <<EOF
+$hi_out
+EOF
+  case "$H_TYPED" in *[!A-Za-z0-9._:-]*) H_TYPED= ;; esac
+  case "$H_SESSION" in *[!A-Za-z0-9_-]*) H_SESSION= ;; esac
+}
+
+# hook_repo: the active repo of the session's turn, by Claude Code's project directory, or else by the directory the
+# hook's input names or the working directory. Every hook of a turn finds the same repo by the project directory,
+# where the session's directory follows each cd into another repo, so what a turn records stays in one place. It
+# fails where no repo is active.
+hook_repo() {
+  hr_dir=
+  if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
+    hr_dir=$(posix "$(printf '%s' "$CLAUDE_PROJECT_DIR" | tr '\\' '/')")
+    [ -d "$hr_dir" ] || hr_dir=
+  fi
+  if [ -z "$hr_dir" ] && [ -n "$H_CWD" ]; then
+    hr_dir=$(posix "$(printf '%s' "$H_CWD" | tr '\\' '/')")
+    [ -d "$hr_dir" ] || hr_dir=
+  fi
+  [ -n "$hr_dir" ] || hr_dir=$PWD
+  resolve "$hr_dir"
+  [ "$A_STATE" = active-repo ]
+}
+
+# mine FILE: FILE is not there, or is a regular file and no symbolic link, so a hook may read or write it.
+mine() { [ ! -L "$1" ] && { [ ! -e "$1" ] || [ -f "$1" ]; }; }
+
+# state_ready: .claude/skillex/state/, made where it is not there, and the line /state/ in the .gitignore beside the
+# rubric. It sets STATE_DIR, and it fails where .claude is no folder this script writes under, where a folder on the
+# way to state/ is a symbolic link, and where state/ cannot be made.
+state_ready() {
+  STATE_DIR="$A_ROOT/$STATE_REL"
+  writable || return 1
+  ! link_in "$A_ROOT" "$STATE_REL" || return 1
+  mkdir -p "$STATE_DIR" 2>/dev/null || return 1
+  sr_ignore="$A_ROOT/${RUBRIC_REL%/*}/.gitignore"
+  if mine "$sr_ignore" && ! { [ -f "$sr_ignore" ] && grep -Fxq /state/ "$sr_ignore"; }; then
+    add_line "$sr_ignore" "# what skillex records of each session, which no repository versions" || :
+    add_line "$sr_ignore" /state/ || :
+  fi
+}
+
+# part_rows KIND: the entries of the rubric's part for KIND, skills or plugins, as part_load writes them to
+# $TMPD/rubric, read in a folder of their own so that what part_load wrote of the other part stays as it is. Nothing,
+# and a status of 1, where the part holds what makes the file no rubric. rubric_split has run.
+part_rows() {
+  (
+    pr_from="$TMPD/part-$1"
+    TMPD="$TMPD/rows-$1"
+    mkdir -p "$TMPD" || exit 1
+    : > "$TMPD/rubric-fault"
+    part_load "$1" "$pr_from" || exit 1
+    [ ! -s "$TMPD/rubric-fault" ] || exit 1
+    cat "$TMPD/rubric"
+  )
+}
+
+# is_skill_here NAME: .claude/skills/NAME is the clone of upstream's skill of that name, reached through no symbolic
+# link, in a folder named NAME itself, as a file system that ignores case would not tell from one named otherwise.
+is_skill_here() {
+  ! link_in "$A_ROOT" ".claude/skills/$1" && is_skill_clone "$1" &&
+    ls -1 "$C_DIR/skills" 2>/dev/null | grep -Fxq -- "$1"
+}
+
+# asserted: each clone in .claude/skills/ whose entry says clone and names paths, a line each: skill or plugin, its
+# name, its paths, and the name its skills and agents are called by, which for a plugin is its manifest's. Nothing
+# where the rubric holds what makes it no rubric. rubric_split has run.
+asserted() {
+  part_rows skills > "$TMPD/rows-skills.txt" || return 1
+  part_rows plugins > "$TMPD/rows-plugins.txt" || return 1
+  {
+    awk -F "$TAB" '$2 == "clone" && $5 != "-" { print "skill\t" $1 "\t" $5 }' "$TMPD/rows-skills.txt"
+    awk -F "$TAB" '$3 == "clone" && $6 != "-" { print "plugin\t" $1 "\t" $6 }' "$TMPD/rows-plugins.txt"
+  } > "$TMPD/pathed"
+  while IFS="$TAB" read -r as_k as_n as_p <&3; do
+    if [ "$as_k" = skill ]; then
+      is_skill_here "$as_n" < /dev/null || continue
+      printf '%s\t%s\t%s\t%s\n' skill "$as_n" "$as_p" "$as_n"
+    else
+      is_clone "$as_n" < /dev/null || continue
+      printf '%s\t%s\t%s\t%s\n' plugin "$as_n" "$as_p" "$(manifest_name "$as_n" < /dev/null)"
+    fi
+  done 3< "$TMPD/pathed"
+}
+
+# changed MARK: the files of the active repo that git status lists, tracked or not, and that changed after MARK did,
+# a path from the repo's root to a line. git writes each path whole, between NUL bytes, and a renamed file's old path
+# after its new one, which is left out. A newline in a path becomes a byte that names no file, so such a file is left
+# out, and so is a file that is not there any more. git takes no lock on the index for it, so a commit that another
+# session or the user makes in the same checkout meanwhile goes through. The first 5,000 files git lists are looked at
+# and no more, so a turn that writes a great many files, such as an install into a folder the repo does not ignore,
+# ends within the hook's time.
+changed() {
+  git --no-optional-locks -C "$A_ROOT" status --porcelain -z --untracked-files=all 2>/dev/null |
+    tr '\n\000' '\001\n' | awk '
+    skip { skip = 0; next }
+    {
+      x = substr($0, 1, 2)
+      p = substr($0, 4)
+      if (x ~ /[RC]/) skip = 1
+      if (p != "" && ++n <= 5000) print p
+    }' | while IFS= read -r ch_f; do
+    if [ "$A_ROOT/$ch_f" -nt "$1" ]; then printf '%s\n' "$ch_f"; fi
+  done
+}
+
+# UNUSED is an awk program that reads three files: the files the turn changed, the names the turn used, and what
+# asserted printed. It prints a line for each clone that is for a file the turn changed and that the turn used nothing
+# of: skill or plugin, its name, the first five of its paths and how many more it has, the name its skills and agents
+# are called by, how many of the files it is for, and the first five of them, each written with the characters a glob
+# is written with and any other made a ?.
+# A clone is used when a used name is its name, or starts with its name and a colon. A glob is matched as a case
+# pattern is, where * also matches /, by gm(), which goes back only to the last * it passed and so takes time in step
+# with the lengths of the path and the glob, whatever the glob, under any awk; a glob whose part before its first *
+# or ? does not begin the path is passed over at once.
+UNUSED='
+function gm(s, g,    n, m, i, j, star, mark, c) {
+  n = length(s)
+  m = length(g)
+  i = 1
+  j = 1
+  star = 0
+  while (i <= n) {
+    c = substr(g, j, 1)
+    if (j <= m && c == "*") { star = j; mark = i; j++ }
+    else if (j <= m && (c == "?" || c == substr(s, i, 1))) { i++; j++ }
+    else if (star) { j = star + 1; i = ++mark }
+    else return 0
+  }
+  while (j <= m && substr(g, j, 1) == "*") j++
+  return j > m
+}
+function lead(g,    k) {
+  k = match(g, /[*?]/)
+  return k ? substr(g, 1, k - 1) : g
+}
+function used(n,   u) {
+  for (u in U) if (u == n || index(u, n ":") == 1) return 1
+  return 0
+}
+BEGIN { FS = "\t" }
+FILENAME == ARGV[1] { if ($0 != "") F[++nf] = $0; next }
+FILENAME == ARGV[2] { if ($0 != "") U[$0] = 1; next }
+{
+  if (used($2) || used($4)) next
+  ng = split($3, G, " ")
+  for (j = 1; j <= ng; j++) R[j] = lead(G[j])
+  c = 0
+  out = ""
+  for (k = 1; k <= nf; k++) {
+    for (j = 1; j <= ng; j++) {
+      if (index(F[k], R[j]) != 1 || !gm(F[k], G[j])) continue
+      if (++c <= 5) {
+        f = substr(F[k], 1, 200)
+        gsub(/[^A-Za-z0-9._\/*?@+-]/, "?", f)
+        out = out (out == "" ? "" : " ") f
+      }
+      break
+    }
+  }
+  if (!c) next
+  shown = ""
+  for (j = 1; j <= ng && j <= 5; j++) shown = shown (j > 1 ? " " : "") G[j]
+  if (ng > 5) shown = shown " and " (ng - 5) " more"
+  print $1 "\t" $2 "\t" shown "\t" $4 "\t" c "\t" out
+}'
+
+# holds NAME CALLED: what the plugin's clone NAME holds for the Skill and Agent tools, on one line, by the names
+# Claude Code calls them: CALLED:<skill> for each skills/<skill>/SKILL.md, CALLED:<folder>:...:<agent> for each
+# Markdown file under agents/, where <agent> is the name its front matter gives or else its file's name and the
+# folders are those between agents/ and the file, and /CALLED:<command> for each commands/<command>.md. Each part of a
+# name is of letters, digits and . _ - alone, or the name is left out. The line names twenty at most, in a thousand
+# characters at most, and says how many more there are.
+holds() {
+  ho_dir="$C_DIR/skills/$1"
+  {
+    # Nothing is read through a symbolic link, which could lead out of the repo.
+    if [ -d "$ho_dir/skills" ] && [ ! -L "$ho_dir/skills" ]; then
+      for ho_f in "$ho_dir"/skills/*/SKILL.md; do
+        ho_x=${ho_f%/SKILL.md}
+        [ -f "$ho_f" ] && [ ! -L "$ho_f" ] && [ ! -L "$ho_x" ] || continue
+        printf 's\t%s\n' "${ho_x##*/}"
+      done
+    fi
+    if [ -d "$ho_dir/agents" ] && [ ! -L "$ho_dir/agents" ]; then
+      find "$ho_dir/agents" -type f -name '*.md' 2>/dev/null | LC_ALL=C sort | awk '{ print "a\t" $0 }'
+    fi
+    if [ -d "$ho_dir/commands" ] && [ ! -L "$ho_dir/commands" ]; then
+      for ho_f in "$ho_dir"/commands/*.md; do
+        [ -f "$ho_f" ] && [ ! -L "$ho_f" ] || continue
+        ho_x=${ho_f##*/}
+        printf 'c\t%s\n' "${ho_x%.md}"
+      done
+    fi
+  } | LC_ALL=C awk -v called="$2" -v agents="$ho_dir/agents/" '
+    function ok(n) { return n ~ /^[A-Za-z0-9._-]+$/ }
+    # named(f): the name the front matter of the file f gives, or nothing.
+    function named(f,   l, k, n) {
+      n = ""
+      k = 0
+      while ((getline l < f) > 0 && ++k <= 100) {
+        sub(/\r$/, "", l)
+        if (k == 1) { if (l != "---") break; continue }
+        if (l == "---") break
+        if (l ~ /^name:/) {
+          n = l
+          sub(/^name:[ \t]*/, "", n)
+          sub(/[ \t]+$/, "", n)
+          q = substr(n, 1, 1)
+          if (length(n) >= 2 && (q == "\"" || q == "\047") && substr(n, length(n), 1) == q) n = substr(n, 2, length(n) - 2)
+        }
+      }
+      close(f)
+      return n
+    }
+    {
+      t = substr($0, 1, 1)
+      v = substr($0, 3)
+      if (t == "s") { x = called ":" v; if (!ok(v)) next }
+      else if (t == "c") { x = "/" called ":" v; if (!ok(v)) next }
+      else {
+        if (index(v, agents) != 1 || v !~ /\.md$/) next
+        r = substr(v, length(agents) + 1)
+        r = substr(r, 1, length(r) - 3)
+        c = split(r, p, "/")
+        n = named(v)
+        if (n == "") n = p[c]
+        if (!ok(n)) next
+        x = called
+        for (i = 1; i < c; i++) {
+          if (!ok(p[i])) next
+          x = x ":" p[i]
+        }
+        x = x ":" n
+      }
+      if (x in seen) next
+      seen[x] = 1
+      if (shown < 20 && length(out) + length(x) + 2 <= 1000) {
+        out = out (out == "" ? "" : ", ") x
+        shown++
+      } else more++
+    }
+    END { print out (more ? " and " more " more" : "") }'
+}
+
+# stop_json TEXT: the Stop hook's output that gives TEXT to the model as additionalContext, which keeps the turn going.
+stop_json() {
+  printf '%s' "$1" | LC_ALL=C awk '
+    function jesc(s,   out, c) {
+      out = ""
+      while (match(s, /[\\"\001-\037]/)) {
+        out = out substr(s, 1, RSTART - 1)
+        c = substr(s, RSTART, 1)
+        if (c == "\\") out = out "\\\\"
+        else if (c == "\"") out = out "\\\""
+        else out = out " "
+        s = substr(s, RSTART + 1)
+      }
+      return out s
+    }
+    { t = t (NR > 1 ? " " : "") $0 }
+    END { printf "{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"%s\"}}\n", jesc(t) }'
+}
+
+hook_prompt() {
+  hook_in
+  [ -n "$H_SESSION" ] || return 0
+  hook_repo || return 0
+  [ -f "$A_ROOT/$RUBRIC_REL" ] || return 0
+  state_ready || return 0
+  if mine "$STATE_DIR/$H_SESSION.used"; then
+    : > "$STATE_DIR/$H_SESSION.used"
+    [ -z "$H_TYPED" ] || printf '%s\n' "$H_TYPED" >> "$STATE_DIR/$H_SESSION.used"
+  fi
+  ! mine "$STATE_DIR/$H_SESSION.turn" || : > "$STATE_DIR/$H_SESSION.turn"
+}
+
+hook_used() {
+  hook_in
+  [ -n "$H_SESSION" ] && [ -n "$H_NAME" ] || return 0
+  case "$H_NAME" in *[!A-Za-z0-9._:-]*) return 0 ;; esac
+  hook_repo || return 0
+  ! link_in "$A_ROOT" "$STATE_REL" || return 0
+  hu_file="$A_ROOT/$STATE_REL/$H_SESSION.used"
+  [ -d "$A_ROOT/$STATE_REL" ] && mine "$hu_file" || return 0
+  printf '%s\n' "$H_NAME" >> "$hu_file"
+}
+
+hook_stop() {
+  hook_in
+  [ -n "$H_SESSION" ] || return 0
+  # A turn that a stop hook kept going is not kept going again, and plan mode changes no file.
+  [ "$H_STOPPING" != 1 ] || return 0
+  [ "$H_MODE" != plan ] || return 0
+  hook_repo || return 0
+  ! link_in "$A_ROOT" "$STATE_REL" || return 0
+  st_mark="$A_ROOT/$STATE_REL/$H_SESSION.turn"
+  st_used="$A_ROOT/$STATE_REL/$H_SESSION.used"
+  [ -f "$st_mark" ] && mine "$st_mark" && mine "$st_used" || return 0
+  make_tmp || return 0
+  rubric_split
+  [ ! -s "$TMPD/rubric-fault" ] || return 0
+  asserted > "$TMPD/asserted" || return 0
+  [ -s "$TMPD/asserted" ] || return 0
+  changed "$st_mark" > "$TMPD/changed"
+  [ -s "$TMPD/changed" ] || return 0
+  if [ -f "$st_used" ]; then cat "$st_used" > "$TMPD/used"; else : > "$TMPD/used"; fi
+  LC_ALL=C awk "$UNUSED" "$TMPD/changed" "$TMPD/used" "$TMPD/asserted" > "$TMPD/unused"
+  [ -s "$TMPD/unused" ] || return 0
+  enabled_load
+  st_self="$(native "$(canon "$(dirname -- "$0")")")/${0##*/}"
+  st_head="$PLUGIN: this turn changed files of the active repo that clones in .claude/skills/ are for, by the paths their entries in $RUBRIC_REL give, and used nothing of them. Before the turn ends, use what of each applies to these files through the Skill and Agent tools. Where none of a clone applies to them, assess it again with the paths it is for, \`## <name>: clone <glob>...\`, through $SKILL for a plugin's clone and /$PLUGIN:skill for a skill's."
+  # Claude Code shows the model no more than a preview of a value over 10,000 characters, so the note names ten
+  # clones at most, in 8,000 characters, the first clone whatever its length, and says how many it left out.
+  st_n=0
+  st_left=0
+  st_text=
+  while IFS="$TAB" read -r st_k st_name st_paths st_called st_count st_files <&3; do
+    if [ "$st_n" -ge 10 ]; then
+      st_left=$((st_left + 1))
+      continue
+    fi
+    st_more=
+    [ "$st_count" -le 5 ] || st_more=" and $((st_count - 5)) more"
+    if [ "$st_k" = skill ]; then
+      st_one="$st_name, a skill's clone for $st_paths: the turn changed $st_files$st_more. It holds the skill $st_name."
+    else
+      st_holds=$(holds "$st_name" "$st_called" < /dev/null)
+      st_one="$st_name, a plugin's clone for $st_paths: the turn changed $st_files$st_more. It holds ${st_holds:-no skill, agent or command}."
+      if is_disabled "$st_name" < /dev/null; then
+        st_one="$st_one It is disabled: enable it with \`sh \"$st_self\" apply --now --enable $st_name\`, and /reload-plugins loads it into the running session."
+      else
+        st_one="$st_one It is enabled."
+      fi
+    fi
+    if [ "$st_n" -gt 0 ] && [ $((${#st_head} + ${#st_text} + ${#st_one} + 1)) -gt 8000 ]; then
+      st_left=$((st_left + 1))
+      continue
+    fi
+    st_n=$((st_n + 1))
+    st_text="${st_text:+$st_text }$st_one"
+  done 3< "$TMPD/unused"
+  case "$st_left" in
+    0) ;;
+    1) st_text="$st_text This note leaves out one more such clone." ;;
+    *) st_text="$st_text This note leaves out $st_left more such clones." ;;
+  esac
+  stop_json "$st_head $st_text"
+}
+
 # ----------------------------------------------------------------------------------------------------------- main
 
 usage() {
@@ -2422,7 +2897,9 @@ usage: sh plugin.sh <status|signals|catalog|search|assess|plan|apply> [--repo DI
             own words when it is given none
   assess    write the plugins' part of the rubric from entries on standard input: a line "## name: clone"
             or "## name: skip", and under it the transcript of that assessment, for the agent that assesses
-            next. --commit HASH refuses when upstream is no longer at the commit the catalog named, and
+            next. "## name: clone GLOB..." names the paths of the active repo the clone is for, from its
+            root, where * also matches /. --commit HASH refuses when upstream is no longer at the commit the
+            catalog named, and
             --searched WORDS records a search of the far entries for those words. Given no entries, it
             carries every entry whose plugin the catalog says the same of, and writes the part at the
             newest commit
@@ -2440,9 +2917,11 @@ command to run in place of claude.
 The active repo is the git repo DIR is in, and DIR is the working directory when it is not given. Its rubric,
 $RUBRIC_REL, holds a part for the plugins, which this script writes, and a part for the skills, which the skill
 skill's script writes. A near entry's files are in the catalog's own repo, and a far entry's are in another. The
-modes hook-session and hook-tool read a hook's JSON on standard input: the first tells a session where the active
-repo stands, and the second allows a call of the Bash tool that does no more than run this script or the skill
-skill's. SKILLEX_PLUGIN_SOURCE and SKILLEX_PLUGIN_BRANCH name another upstream. SKILLEX_PLUGIN_CACHE names a
+modes hook-session, hook-tool, hook-prompt, hook-used and hook-stop read a hook's JSON on standard input:
+hook-session tells a session where the active repo stands, hook-tool allows a call of the Bash tool that does no
+more than run this script or the skill skill's, and the last three record when a turn began and what it ran through
+the Skill and Agent tools, and tell its end of each clone that is for a file the turn changed and that it used
+nothing of. What they record is kept in ${RUBRIC_REL%/*}/state/. SKILLEX_PLUGIN_SOURCE and SKILLEX_PLUGIN_BRANCH name another upstream. SKILLEX_PLUGIN_CACHE names a
 directory to keep the copy that catalog, search, assess, plan and apply read from. It is set in the env block of
 the active repo's .claude/settings.json or .claude/settings.local.json. A path that is not absolute is read from
 the active repo's root and names a folder under its .claude/, and a path from the root names such a folder or one
@@ -2554,6 +3033,9 @@ case "$MODE" in
   apply) cmd_apply ;;
   hook-session) hook_session 2>/dev/null || : ;;
   hook-tool) hook_tool 2>/dev/null || : ;;
+  hook-prompt) hook_prompt 2>/dev/null || : ;;
+  hook-used) hook_used 2>/dev/null || : ;;
+  hook-stop) hook_stop 2>/dev/null || : ;;
   help | -h | --help) usage ;;
   *)
     usage >&2

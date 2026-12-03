@@ -8,13 +8,16 @@
 #   ## Skills
 #   - Source: URL, - Branch: NAME, - Commit: HASH, - Written: DATE
 #   ### name                     an entry for each skill upstream holds
-#   - Verdict: clone, skip or unassessed, - Tree: HASH, - Assessed: DATE at HASH
+#   - Verdict: clone, skip or unassessed, - Tree: HASH, - Assessed: DATE at HASH, - Paths: GLOB...
 #   the transcript of its assessment
 #   ## Plugins
 #   - Source:, - Branch:, - Commit:, - Written:, and - Far searched: HASH WORDS once the far entries were searched
 #   ### name                     an entry for each near plugin, and for each far one that was assessed
-#   - Verdict:, - Scope: near or far, - Key: HASH, - Assessed:
+#   - Verdict:, - Scope: near or far, - Key: HASH, - Assessed:, - Paths:
 #   the transcript of its assessment
+#
+# The Paths of an entry whose verdict is clone are the paths of the active repo the clone is for, as globs. A turn
+# that changes a file one of them matches and uses nothing of the clone is told so at its end, by plugin.sh hook-stop.
 #
 # This file also holds what both scripts check before they trust what the active repo holds: that no folder they write
 # through is a symbolic link, who keeps the rubric's file, and that a kept copy of upstream is one they made.
@@ -334,11 +337,22 @@ part_commit() {
   [ "${#pc_c}" -ge 7 ] && [ "${#pc_c}" -le 64 ] && say "$pc_c"
 }
 
+# GLOB_AWK is an awk function, glob(g), that says whether g is a glob an entry's Paths may hold: a path from the active
+# repo's root, of letters, digits and . _ / * ? @ + -, at most 200 characters long, with no leading / and no . or ..
+# part, and not - alone, which a part writes for no paths. It is matched against a path as a case pattern is, where * also matches /. An entry holds GLOBS_MAX globs at
+# most, so that the end of a turn matches the files it changed against a few globs a clone and no more.
+GLOBS_MAX=20
+GLOB_AWK='
+function glob(g) {
+  return g != "-" && g ~ /^[A-Za-z0-9._\/*?@+-]+$/ && length(g) <= 200 && substr(g, 1, 1) != "/" && ("/" g "/") !~ /\/\.\.?\//
+}'
+
 # part_load KIND FILE: the entries of the part in FILE, as one line each in $TMPD/rubric, and each entry's transcript
-# in $TMPD/tr/<name>. KIND is skills or plugins. A line for a skill is its name, verdict, tree and when it was
-# assessed. A line for a plugin is its name, scope, verdict, key and when it was assessed. A field the entry does not
-# give is -, and a verdict it does not give is unassessed. An entry's lines "- Key: value" stand under its heading,
-# and its transcript stands below them, after a blank line.
+# in $TMPD/tr/<name>. KIND is skills or plugins. A line for a skill is its name, verdict, tree, when it was assessed
+# and its paths. A line for a plugin is its name, scope, verdict, key, when it was assessed and its paths. A field the
+# entry does not give is -, and a verdict it does not give is unassessed. The paths are the globs of its line
+# "- Paths:" that glob() takes, the first GLOBS_MAX of them, with a space between them. An entry's lines "- Key: value"
+# stand under its heading, and its transcript stands below them, after a blank line.
 #
 # What the part holds that is none of this is a fault, written as a line to $TMPD/rubric-fault for rubric_fault: a
 # line before the first entry that is no "- Key: value", an entry's heading that is no name or that stands twice, and
@@ -348,7 +362,7 @@ part_load() {
   rm -rf "$TMPD/tr"
   mkdir -p "$TMPD/tr" || return 1
   [ -f "$2" ] || return 0
-  awk -v kind="$1" -v dir="$TMPD/tr" -v fault="$TMPD/rubric-fault" '
+  awk -v kind="$1" -v dir="$TMPD/tr" -v fault="$TMPD/rubric-fault" -v most="$GLOBS_MAX" "$GLOB_AWK"'
     function good(n) { return n ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ }
     function dash(t) { return t == "" ? "-" : t }
     function verdict(n, v) {
@@ -357,13 +371,24 @@ part_load() {
         print "the entry for " n " in its part for the " kind " has the verdict \"" substr(v, 1, 40) "\", which is not clone, skip or unassessed" >> fault
       return v
     }
-    function out(n, v, scope, key, when) {
-      if (kind == "skills") printf "%s\t%s\t%s\t%s\n", n, verdict(n, v), dash(key), dash(when)
-      else printf "%s\t%s\t%s\t%s\t%s\n", n, dash(scope), verdict(n, v), dash(key), dash(when)
+    function globs(t,   g, c, i, o, k) {
+      c = split(t, g, /[ \t]+/)
+      o = ""
+      k = 0
+      for (i = 1; i <= c && k < most + 0; i++) {
+        if (g[i] == "" || !glob(g[i])) continue
+        o = o (o == "" ? "" : " ") g[i]
+        k++
+      }
+      return o
+    }
+    function out(n, v, scope, key, when, paths) {
+      if (kind == "skills") printf "%s\t%s\t%s\t%s\t%s\n", n, verdict(n, v), dash(key), dash(when), dash(globs(paths))
+      else printf "%s\t%s\t%s\t%s\t%s\t%s\n", n, dash(scope), verdict(n, v), dash(key), dash(when), dash(globs(paths))
     }
     function flush() {
       if (name == "") return
-      out(name, f["Verdict"], f["Scope"], (kind == "skills" ? f["Tree"] : f["Key"]), f["Assessed"])
+      out(name, f["Verdict"], f["Scope"], (kind == "skills" ? f["Tree"] : f["Key"]), f["Assessed"], f["Paths"])
       close(dir "/" name)
       name = ""
     }
@@ -396,7 +421,7 @@ part_load() {
       else if (at == 3) blanks++
       next
     }
-    at < 2 && match($0, /^- (Verdict|Tree|Scope|Key|Assessed): /) {
+    at < 2 && match($0, /^- (Verdict|Tree|Scope|Key|Assessed|Paths): /) {
       k = substr($0, 3, RLENGTH - 4)
       v = substr($0, RLENGTH + 1)
       sub(/[ \t]+$/, "", v)
@@ -416,14 +441,16 @@ part_load() {
 }
 
 # read_entries: the entries an agent gave assess on standard input, which the script kept in $TMPD/stdin, as one
-# line each of name and verdict in $TMPD/in, and each one's transcript in $TMPD/trn/<name>. What is wrong with them
-# is written to $TMPD/err, a line for each fault. An entry is a line "## name: clone" or "## name: skip" and the
-# transcript of that assessment under it, free text for the agent that assesses next. A line of a transcript does not
-# begin with ###, which the rubric keeps for the headings of its entries.
+# line each of name, verdict and paths in $TMPD/in, and each one's transcript in $TMPD/trn/<name>. What is wrong with
+# them is written to $TMPD/err, a line for each fault. An entry is a line "## name: clone" or "## name: skip" and the
+# transcript of that assessment under it, free text for the agent that assesses next. A line "## name: clone" may
+# name after the verdict the paths of the active repo the clone is for, GLOBS_MAX at most, as globs that glob()
+# takes, and its paths are those globs with a space between them, or - where it names none. A line of a transcript
+# does not begin with ###, which the rubric keeps for the headings of its entries.
 read_entries() {
   mkdir -p "$TMPD/trn" || return 1
   : > "$TMPD/err"
-  tr -d '\r' < "$TMPD/stdin" | awk -v dir="$TMPD/trn" -v err="$TMPD/err" '
+  tr -d '\r' < "$TMPD/stdin" | awk -v dir="$TMPD/trn" -v err="$TMPD/err" -v most="$GLOBS_MAX" "$GLOB_AWK"'
     function finish() {
       if (name == "") return
       if (!body) print "the entry for " name " has no transcript under it" > err
@@ -441,10 +468,29 @@ read_entries() {
         print "line " NR ": an entry begins with a line \"## name: clone\" or \"## name: skip\"" > err
         next
       }
-      if (p[2] != "clone" && p[2] != "skip") {
-        print "line " NR ": the verdict is clone or skip, not " p[2] > err
+      nw = split(p[2], w, /[ \t]+/)
+      if (w[1] != "clone" && w[1] != "skip") {
+        print "line " NR ": the verdict is clone or skip, not " substr(w[1], 1, 40) > err
         next
       }
+      if (w[1] == "skip" && nw > 1) {
+        print "line " NR ": skip takes no path, and only a clone names the paths it is for" > err
+        next
+      }
+      if (nw - 1 > most + 0) {
+        print "line " NR ": a clone names " most " paths at most, and this one names " (nw - 1) > err
+        next
+      }
+      paths = ""
+      for (i = 2; i <= nw; i++) {
+        if (!glob(w[i])) {
+          print "line " NR ": " substr(w[i], 1, 80) " is no path a clone is for: a path from the repo\047s root, of letters, digits and . _ / * ? @ + -, at most 200 characters long, with no leading / and no . or .. part" > err
+          paths = "!"
+          break
+        }
+        paths = paths (paths == "" ? "" : " ") w[i]
+      }
+      if (paths == "!") next
       if (p[1] in seen) {
         print "line " NR ": " p[1] " has two entries" > err
         next
@@ -453,7 +499,7 @@ read_entries() {
       name = p[1]
       body = 0
       blanks = 0
-      printf "%s\t%s\n", name, p[2]
+      printf "%s\t%s\t%s\n", name, w[1], (paths == "" ? "-" : paths)
       printf "" > (dir "/" name)
       next
     }

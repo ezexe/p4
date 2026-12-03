@@ -1142,8 +1142,12 @@ has "$(local_settings "$F")" '"alpha@skills-dir": false' "the settings"
 is "$(key "$(p2 status --repo "$F")" disabled)" alpha "disabled"
 has "$(p2 apply --repo "$F" --now)" "Nothing to do" "a second apply --now"
 has "$(p2 plan --repo "$F")" "apply would do nothing" "a second plan"
-is "$(hook2 "$F")" "" "session hook with a current rubric and its clone here"
 is "$(hook2 "$F" compact)" "" "session hook after a compaction"
+is "$(hook2 "$F")" "skillex: In .claude/skillex/rubric.md, the entry of the clone alpha says clone and names no paths of the active repo that it is for, so the end of a turn asks nothing of it. Give it the paths it is for when you assess it, \`## <name>: clone <glob>...\`, through /skillex:plugin for a plugin's clone and /skillex:skill for a skill's." "session hook with a current rubric and its clone here, which names no paths"
+is "$(hook2 "$F")" "" "session hook with a current rubric and its clone here, which it named once"
+is "$(cat "$F/.claude/skillex/state/told")" "paths alpha" "what the session hook told"
+is "$(cat "$F/.claude/skillex/.gitignore")" "# what skillex records of each session, which no repository versions
+/state/" "the .gitignore beside the rubric"
 : > "$STUB_LOG"
 # A setting in the file everyone shares counts where the local file does not name the plugin.
 rm "$F/.claude/settings.local.json"
@@ -1382,6 +1386,7 @@ absent plugin disable idless-plugin@skills-dir --scope local" "the calls for a c
 has "$(local_settings "$T")" '"idless@skills-dir": false' "the settings, under the entry's name"
 has "$(local_settings "$T")" '"idless-plugin@skills-dir": false' "the settings, under the manifest's name"
 is "$(key "$(p2 status --repo "$T")" disabled)" "alpha delta gamma idless loose nested plain" "disabled"
+has "$(hook2 "$T")" "In .claude/skillex/rubric.md, the entries of the clones " "session hook with a current rubric and every clone here, with no paths"
 is "$(hook2 "$T")" "" "session hook with a current rubric and every clone here"
 is "$(cfg idless remote.origin.url)" "$FURL/idless" "origin"
 is "$(at "$K/idless" 'HEAD^{tree}')" "$(at "$FAR/idless" "$L1^{tree}")" "the tree, which is the pinned commit's and not the branch's"
@@ -1498,7 +1503,8 @@ is "$(SKILLEX_PLUGIN_CACHE="$WORK/unkept/upstream.git" hook2 "$T")" "$out" "sess
 refute test -e "$WORK/unkept"
 is "$(SKILLEX_PLUGIN_SOURCE="$WORK/nowhere" hook "$T")" "" "session hook after pins moved, when upstream cannot be reached"
 is "$(git -C "$T" status --porcelain -uall)" "?? .claude/settings.local.json
-?? .claude/skillex/rubric.md" "the active repo's status after the session hook"
+?? .claude/skillex/.gitignore
+?? .claude/skillex/rubric.md" "the active repo's status after the session hook, which keeps state/ out of it"
 is "$(hook2 "$H")" "" "session hook after pins moved, where nothing is cloned"
 is "$(SKILLEX_PLUGIN_SOURCE="$WORK/nowhere" hook "$H")" "" "session hook where upstream cannot be reached and nothing waits"
 st=$(p2 status --repo "$H")
@@ -1965,6 +1971,42 @@ is "$?" 2 "apply's exit for an address that starts with a dash"
 is "$(SKILLEX_PLUGIN_SOURCE="--upload-pack=touch $WORK/pwned4" hook "$Q" 2>&1)" "" "session hook, for an address that starts with a dash"
 refute test -e "$WORK/pwned4"
 has "$(SKILLEX_PLUGIN_SOURCE="-x" px help)" "usage: sh plugin.sh" "help, for an address that starts with a dash"
+
+# ----------------------------------------------------------------------------------------- the paths a clone is for
+
+CASE=assess-paths
+W="$WORK/paths"
+WF="$W/.claude/skillex/rubric.md"
+newrepo "$W"
+# block NAME: the lines of the entry NAME in the plugins' part of the rubric in W.
+block() { part "$WF" | awk -v h="### $1" '$0 == h { on = 1; print; next } /^### / { on = 0 } on'; }
+out=$(printf '## alpha: clone ../src/*\nA transcript.\n' | p2 assess --repo "$W" 2>&1)
+is "$?" 2 "exit for a path with a .. part"
+has "$out" "line 1: ../src/* is no path a clone is for" "refusal"
+out=$(printf '## alpha: skip src/*\nA transcript.\n' | p2 assess --repo "$W" 2>&1)
+is "$?" 2 "exit for a path after skip"
+has "$out" "line 1: skip takes no path" "refusal"
+check test ! -e "$W/.claude"
+out=$(printf '## alpha: clone src/*.sh plugins/**/x?.json\nFor the scripts.\n\n## nested: clone\nNo paths.\n\n## gamma: clone infra/*.tf\nFar, for the infrastructure.\n' |
+  p2 assess --repo "$W" 2>&1)
+is "$?" 0 "assess's exit, with paths: $out"
+has "$out" "clone=alpha gamma nested" "assess, with paths"
+has "$(block alpha)" "- Assessed: $TODAY at $(seven "$(git -C "$UP2" rev-parse HEAD)")
+- Paths: src/*.sh plugins/**/x?.json
+
+For the scripts." "a near entry with paths"
+has "$(block gamma)" "- Scope: far" "a far entry with paths"
+has "$(block gamma)" "- Paths: infra/*.tf" "a far entry with paths"
+hasnt "$(block nested)" "- Paths:" "a clone given no paths"
+rb=$(cat "$WF")
+p2 assess --repo "$W" < /dev/null >/dev/null
+is "$(cat "$WF")" "$rb" "the paths, when the part is written again"
+printf '## alpha: clone\nAgain.\n' | p2 assess --repo "$W" >/dev/null
+has "$(block alpha)" "- Paths: src/*.sh plugins/**/x?.json" "a clone given no paths, which keeps those it had"
+printf '## alpha: clone lib/*\nOther paths.\n' | p2 assess --repo "$W" >/dev/null
+is "$(block alpha | grep '^- Paths:')" "- Paths: lib/*" "a clone given other paths"
+printf '## alpha: skip\nNot wanted.\n' | p2 assess --repo "$W" >/dev/null
+hasnt "$(block alpha)" "- Paths:" "a clone assessed as skip"
 
 # ------------------------------------------------------------------------------------ the hook on a tool's call
 

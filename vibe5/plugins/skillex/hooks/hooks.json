@@ -1,5 +1,5 @@
 {
-  "description": "Tells a session when anthropics/skills or anthropics/claude-plugins-official has moved past its part of the active repo's rubric in a way that leaves something to do, when the rubric says to clone a skill or a plugin that is not cloned here, or when the rubric has no part for one of them yet. In any turn, allows a Bash call that does no more than run one of the plugin's two scripts, so that an agent can assess, clone, read and enable a skill or a plugin in the middle of a turn without a permission prompt.",
+  "description": "Tells a session when anthropics/skills or anthropics/claude-plugins-official has moved past its part of the active repo's rubric in a way that leaves something to do, when the rubric says to clone a skill or a plugin that is not cloned here, when the rubric has no part for one of them yet, and, once each, of a clone whose entry names no paths of the active repo that it is for. In any turn, allows a Bash call that does no more than run one of the plugin's two scripts, so that an agent can assess, clone, read and enable a skill or a plugin in the middle of a turn without a permission prompt. Each prompt marks when the turn began, each Skill and Agent call records the skill or agent it ran, and so does each command the user types that expands into the prompt, and each turn's end names every clone that is for a file of the active repo the turn changed, by the paths its entry gives, and that the turn used nothing of, so that the turn goes on until it uses what applies or assesses the clone again with the paths it is for.",
   "hooks": {
     "SessionStart": [
       {
@@ -13,6 +13,28 @@
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/plugin/scripts/plugin.sh\" hook-session",
             "timeout": 20
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/plugin/scripts/plugin.sh\" hook-prompt",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/plugin/scripts/plugin.sh\" hook-used",
+            "timeout": 10
           }
         ]
       }
@@ -32,6 +54,29 @@
             "if": "Bash(sh *plugin.sh*)",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/plugin/scripts/plugin.sh\" hook-tool",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Skill|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/plugin/scripts/plugin.sh\" hook-used",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/plugin/scripts/plugin.sh\" hook-stop",
+            "timeout": 30
           }
         ]
       }

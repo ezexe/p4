@@ -9,18 +9,28 @@ skillex and one for temportal. The scripts run on a developer's machine with tha
 when an agent runs one of them.
 
 - **temportal** (`scripts/temportal.sh`) keeps `.claude/temportal/rubric.md`, a rubric of the terms of Claude
-  Code's glossary, where a term is `used` once a session that uses it records so, with a brief and the session's key
-  and name, and `unassessed` until then. Its hooks run at the session's start, where a second one, `pull --hook`,
-  runs in the background, on every prompt, and at the turn's end. `pull` fetches the glossary and the pages its
-  entries link, and writes a best-practices file for each term under `.claude/temportal/best-practices/`. It sets
-  `plansDirectory` in `.claude/settings.json` and `autoMemoryDirectory` in `.claude/settings.local.json`, and copies
-  the project's earlier auto memory into `.claude/memory/`. It writes nothing outside the project's `.claude/`, and
-  through no symbolic link.
+  Code's glossary, where a term is `adapted` once a session records the files the project keeps of its own for it,
+  `used` once a session records that the project relies on it with no such file, and `unassessed` until then, each
+  verdict with a brief and the session's key and name. An adapted entry's paths are only compared with the names of
+  the files under `.claude/` and with the term's places, and temportal opens no file because an entry names it. Its
+  hooks run at the session's start, where a second one, `pull --hook`, runs in the background, on every prompt, after
+  each Agent and Workflow call, and at the turn's end. `pull` fetches the glossary and the pages its entries link, and writes a best-practices file
+  for each term under `.claude/temportal/best-practices/`. It sets `plansDirectory` in `.claude/settings.json` and
+  `autoMemoryDirectory` in `.claude/settings.local.json`, and copies the project's earlier auto memory into
+  `.claude/memory/`. It writes nothing outside the project's `.claude/`, and through no symbolic link.
 - **skillex** (`skills/skill/scripts/skill.sh`, `skills/plugin/scripts/plugin.sh`, and `scripts/rubric.sh`, which
   both source) keeps `.claude/skillex/rubric.md` and clones skills and plugins from upstream into the active repo's
   `.claude/skills/<name>/`. It can keep a copy of each upstream in a folder a setting names, and uses such a folder
   only when it holds the file `skillex-kept` that skillex wrote, no repository tracks a file under it, and its
-  config holds only what `git clone` writes.
+  config holds only what `git clone` writes. A clone's entry may list globs of the paths of the active repo it is
+  for. Its hooks run at the session's start, on every prompt, when a typed command expands, after each Skill and
+  Agent call, before a Bash call, and at the turn's end, when the Stop hook keeps the turn going for each clone whose
+  paths the turn's changed files (the first 5,000 `git status` lists, newer than the turn's mark) match and of which
+  the turn used nothing, naming the clone, the skills, agents and commands it holds, read through no symbolic link,
+  and at most five of the files, only with the characters a name or a glob is written with, in a note of at most
+  8,000 characters. A glob is matched with no backtracking past its last `*`. It keeps in `.claude/skillex/state/`,
+  which a `.gitignore` beside the rubric keeps out of every repository, each session's turn mark, the names of the
+  skills, agents and typed commands its turn used, and what it told.
 
 Untrusted input enters in these places:
 
@@ -38,8 +48,27 @@ Untrusted input enters in these places:
 - **The working directory.** The scripts read the repository a session starts in: file names, branch names, remote
   URLs, `.git/config`, and the contents of `.claude/` (settings, rules, the rubrics, and the names of the files in
   the places of the glossary's terms). A cloned repository is not trusted, and a `SessionStart` hook runs in it
-  before the user has done anything. temportal prints into a session's context the names of rubric entries and of
-  files written in a turn only with the characters a term or a path is written with, and no brief at all.
+  before the user has done anything. temportal's hooks print into a session's context the names of terms and of
+  rubric entries, the places, paths and sources they list, the names of files written in a turn, the agent type, the
+  workflow's name or script path and the titles of its phases that an Agent or Workflow call gave, the name and the
+  first sentence of the description of each definition in `.claude/agents/`, the fields a table of the docs names,
+  and a symbolic link's path from the project's root, only with the characters a term, a path or a source is written
+  with; the
+  docs' deprecation notes, cut at 1,000 characters, with each character that prints nothing made a space, the
+  characters Unicode calls default ignorable among them, and each byte that is no part of a whole UTF-8 character made
+  a `?`; and no brief at all. A note is cut short of 9,000 bytes, within the 10,000 characters past which Claude Code
+  shows the model only the start of it; a list in a note names at most 60 items, `terms.tsv` gives at most 500 terms
+  and a term at most 16 places; and a line the Stop hook offers names a term only in a form `assess` finds that term
+  by, and only files the turn wrote, at most 30 of them, each whole and of at most 200 characters, leaving out a file
+  whose name holds a newline or a carriage return. `status` and `show`, which the model runs, print names, places and
+  sources the same way, and a brief as the hooks print a deprecation note. Of the files at places, temportal reads
+  only settings files, at most four of at most 1 MiB, the project's own `.claude/settings.json` and
+  `.claude/settings.local.json` first, and counts a key of a settings file it does not read as held; it tells
+  whether any other file at a place is a regular file with something in it without reading it, reads the frontmatter
+  of the `.md` files in `.claude/agents/` for the tool hook's note, and reads the rubric and `terms.tsv` only when each is a regular file, not
+  a link, of at most 4 MiB, writes no rubric larger than that, and refuses a brief of more than 4,000 characters.
+  Where one of temportal's own files is something else, it neither reads nor writes it, and it stages what a pull
+  fetches and builds in a directory of the run's own, which `mktemp` makes new in `state/`.
 - **Upstream repositories.** `skill.sh` fetches `https://github.com/anthropics/skills` (or what
   `SKILLEX_SKILL_SOURCE` names) and reads skill folder names and `SKILL.md` front matter. `plugin.sh` fetches
   `https://github.com/anthropics/claude-plugins-official` (or what `SKILLEX_PLUGIN_SOURCE` names) and reads its
@@ -54,7 +83,10 @@ Untrusted input enters in these places:
   what `TEMPORTAL_DOCS_BASE` names), and then each page the glossary's entries link there, by a name it accepts only
   as lower-case letters, digits, hyphens and slashes between them. It reads terms, places, sections and example files
   out of them with awk, copies those into the best-practices files, and prints term names and the glossary's
-  deprecation notes into a session's context.
+  deprecation notes into a session's context. The pages it keeps, `terms.tsv` built from them, and `rubric.md` are
+  versioned with `.claude/`, so a cloned repository brings its own, which temportal reads as it reads fetched pages.
+  A place in `terms.tsv` that is absolute, holds a `.` or `..` segment or names a key that is not a name is dropped
+  as it is read, and a key is matched as the name it is.
 - **Environment variables** named `SKILLEX_*`, `TEMPORTAL_*`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PROJECT_DIR`,
   `CLAUDE_CONFIG_DIR` and `HOME`. These are the user's own and are trusted. Claude Code also fills the environment
   from the `env` block of the project's `.claude/settings.json`, which a cloned repository can supply, and skillex
@@ -77,8 +109,8 @@ Untrusted input enters in these places:
   upstream, a directory of documentation pages in place of the network, and a stub in place of the `claude` command
   (`SKILLEX_CLAUDE`).
 - Each script takes a mode as its first argument. temportal's hook modes are `session-start`, `pull --hook`,
-  `prompt` and `stop`, and each reads its hook's JSON on stdin. skillex's are `hook-session` and `hook-tool`, for
-  example
+  `prompt`, `tool` and `stop`, and each reads its hook's JSON on stdin. skillex's are `hook-session`, `hook-tool`,
+  `hook-prompt`, `hook-used` and `hook-stop`, for example
   `printf '%s' '{"tool_name":"Bash","tool_input":{"command":"sh /x/plugin.sh status; id"}}' | sh plugin.sh hook-tool`.
 - `status`, `plan`, `signals`, `catalog`, `search` and `show` report; `assess`, `apply` and temportal's `pull` write.
 - Point skillex at a local repository with `SKILLEX_SKILL_SOURCE=/path/to/repo` or
@@ -118,5 +150,8 @@ Untrusted input enters in these places:
   Claude Code's `env` block, which lets a repository choose the upstream; and the clones of skills and plugins
   themselves do not carry the git hardening the kept copy does. A way to run a command through either is still a
   finding; that the setting is honoured is not.
+- Known: at a place that is a file, such as `AGENTS.md`, temportal follows a symbolic link to a regular file wherever
+  it points, so the session learns whether such a file is there with something in it, or, for a settings file of at
+  most 1 MiB, which of the keys that are places it sets.
 - Behaviour of Claude Code itself, of git and curl, and of the skills and plugins that upstream holds is out of
   scope.

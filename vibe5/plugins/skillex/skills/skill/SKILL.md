@@ -1,19 +1,19 @@
 ---
 name: skill
 description: >-
-  Keeps the skills' part of the active repo's rubric, which assesses each skill in the anthropics/skills repo against
-  the active repo at the newest commit of upstream's main branch, and git-clones the skills the rubric says to clone
-  into the active repo's .claude/skills/, without waiting to be asked. The active repo is the git repo being worked
-  in. Use this skill in the middle of a task, before doing the work by hand, whenever the task turns to a kind of
-  work a ready-made skill may cover and the active repo's .claude/skills/ has no skill for it: reading, filling or
-  producing PDF, Word, Excel or PowerPoint files, building an MCP server, calling the Claude API, frontend or visual
-  design, testing a web app in a browser, writing a skill, internal communications, co-authoring a document, and
-  anything else upstream has come to hold. Use it also whenever a session-start note says anthropics/skills moved
-  past the rubric, that the rubric says to clone a skill that is not here, or that the active repo has not assessed
-  the skills yet; whenever the user asks which of Anthropic's skills would help this repo, asks to clone, pull, pin
-  or update one of them, or asks what changed upstream; and whenever the skills' part of .claude/skillex/rubric.md
-  or a skill's clone under .claude/skills/ is about to be read or changed, even if the user does not name this
-  skill. The plugins of anthropics/claude-plugins-official are the plugin skill's.
+  Keeps the skills' part of the active repo's rubric, .claude/skillex/rubric.md, which assesses each skill of the
+  anthropics/skills repo against the active repo, the git repo being worked in, at upstream's newest commit, and
+  git-clones the skills it says to clone into .claude/skills/, without waiting to be asked. Use it in the middle of
+  a task, before doing the work by hand, whenever the task turns to work a ready-made skill may cover and
+  .claude/skills/ has no skill for it: reading, filling or producing PDF, Word, Excel or PowerPoint files, building
+  an MCP server, calling the Claude API, frontend or visual design, testing a web app in a browser, writing a skill,
+  internal communications, co-authoring a document, and anything else upstream holds. Use it also whenever a
+  skillex note at a session's start or a turn's end names the skills: upstream moved past the rubric, a skill to
+  clone that is not here, skills not assessed yet, a clone whose entry names no paths, or a clone that is for files
+  the turn changed; whenever the user asks which of Anthropic's skills would help this repo, asks to clone, pull,
+  pin or update one, or asks what changed upstream; and whenever the skills' part of the rubric or a skill's clone
+  is about to be read or changed, even if the user does not name this skill. The plugins of
+  anthropics/claude-plugins-official are the plugin skill's.
 allowed-tools: Bash(sh "${CLAUDE_SKILL_DIR}/scripts/skill.sh" *)
 ---
 
@@ -147,11 +147,13 @@ is not `active-repo`, the directory is not inside a git repo, and there is no ru
    compressed transcript of the assessment for the agent that comes next.
 
 4. **Write the entries**, with the commit the catalog printed. An entry is a line `## name: verdict` and the
-   transcript under it, and no line of a transcript begins with `###`:
+   transcript under it, and no line of a transcript begins with `###`. A `clone` names after the verdict the paths
+   of the active repo it is for, as globs from the repo's root, which the part keeps as `- Paths:` under the
+   entry: see [The paths a clone is for](#the-paths-a-clone-is-for).
 
    ```bash
    sh "${CLAUDE_SKILL_DIR}/scripts/skill.sh" assess --commit <commit> <<'EOF'
-   ## pdf: clone
+   ## pdf: clone tests/fixtures/*.pdf src/extract/*
    The repo tracks 40 .pdf fixtures under tests/fixtures/ and src/extract/ parses them with pypdf. Read the
    skill's SKILL.md and scripts/ list, not the scripts themselves. Nothing in .claude/skills/ and no plugin in
    .claude/settings.json covers PDFs. Taken on trust: that its scripts run on the Python this repo pins.
@@ -168,6 +170,22 @@ is not `active-repo`, the directory is not inside a git repo, and there is no ru
    `.claude`'s repo when `.claude/` is one. A `.claude/skillex/rubric.md` that is not laid out as the script
    writes it is no rubric the script recognises: `assess` refuses and says what it found, and the file stays as
    it is until it is moved away or removed.
+
+## The paths a clone is for
+
+A `clone` entry names the files of the active repo the skill is for: `## name: clone <glob>...`. A glob is a path
+from the repo's root, of letters, digits and `. _ / * ? @ + -`, with no leading `/` and no `.` or `..` part,
+matched as a shell `case` pattern, where `*` also matches `/`: `src/*.ts`, `docs/*.docx`. `assess` refuses a glob
+of any other form, a glob over 200 characters, more than 20 globs, and a glob after `skip`. An entry keeps its
+paths while it stands: a `clone` given no globs keeps those it had, other globs take their place, and `skip`
+drops them. A clone with no paths asserts nothing, and the session-start note names each such clone here once.
+
+The plugin's hooks, which `/skillex:plugin` describes under its own heading of this name, hold each turn to those
+paths: when a turn changed a file a skill's clone in `.claude/skills/` is for, and ran no skill named `<name>` or
+`<name>:...` through the Skill tool or as a command the user typed, its `Stop` hook names the clone, up to five of
+its paths and up to five of the files, and the turn goes on. Answer it before the turn ends: run the skill through
+the Skill tool where it applies to those files, and where it does not, assess the skill again with the paths it
+is for.
 
 ## Clone and pull
 
@@ -240,6 +258,9 @@ from the environment alone, which Claude Code fills from the same `env` block.
   pull is a fetch of its own.
 - The session-start note is one `git ls-remote`. It says nothing when the skills' part is current, when upstream
   cannot be reached, or where no repo is active, so no note does not mean upstream was checked.
+- The `Stop` hook sees only what `git status` lists, since the turn began, for the root of the repo that holds
+  Claude Code's project directory, and the skills the turn ran through the Skill tool or the user typed as a
+  command: a skill read as a file and followed by hand counts as nothing used.
 - A clone is not committed anywhere but in itself. A worktree, another machine and a cloud session start
   without it, and get it by `plan` and `apply`. Work committed in a clone stays on this machine unless the user
   gives the clone a remote of their own to push to: `origin` is upstream.

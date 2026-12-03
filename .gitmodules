@@ -1,0 +1,4 @@
+[submodule ".github/wiki"]
+	path = .github/wiki
+	url = https://github.com/ezexe/p4.wiki.git
+	branch = master

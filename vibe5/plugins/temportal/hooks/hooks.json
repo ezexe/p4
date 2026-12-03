@@ -1,5 +1,5 @@
 {
-  "description": "Keeps .claude/temportal/rubric.md, the project's rubric of the terms of Claude Code's glossary, where a term is used once a session that uses it records so, with a brief and the session's key and name, and unassessed until then, and has agents write into and keep current the places those terms define, as they do auto memory. A session's start points plan files and auto memory into .claude/ and gives the model the rubric, while the best-practices updater runs beside it: it pulls the glossary and the pages it links once a day, builds each term's best-practices file, and marks regressions and deprecations. Each prompt records the session's name and when its turn began, and each turn's end has the turn record used a term whose places it wrote into, and once a session record the unassessed terms whose places hold what they are and look again at the used terms that regressed.",
+  "description": "Keeps .claude/temportal/rubric.md, the project's rubric of the terms of Claude Code's glossary, where a term is adapted once a session records the files the project keeps of its own for it in the places the term defines, used once a session records that the project relies on it with no such file, and unassessed until then, each verdict with a brief and the session's key and name, and has agents write files of the project's own into those places and keep them current, as they do auto memory. A session's start points plan files and auto memory into .claude/ and gives the model the rubric, while the best-practices updater runs beside it: it pulls the glossary and the pages it links once a day, builds each term's best-practices file, and marks regressions and deprecations. Each prompt records the session's name and when its turn began. Each Agent and Workflow call is recorded, and one that runs a built-in agent that does work, or a workflow from a script that .claude/workflows/ does not hold, gets the facts at the call: what .claude/agents/ defines, the fields the docs give a subagent, how many of the agents of a script the call gave inline name a type or an effort, and whether its phases ran before in the session. Each turn's end has the turn record adapted a term whose places it wrote files into that the term's entry does not list; save a workflow it ran from a script that .claude/workflows/ does not hold, and define the role it handed to built-in agents in .claude/agents/ with the fields the docs give a subagent, or record why not; and once a session settle the unassessed terms whose places hold what they are and look again at the terms that regressed.",
   "hooks": {
     "SessionStart": [
       {
@@ -24,6 +24,18 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" prompt",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Agent|Workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/temportal.sh\" tool",
             "timeout": 10
           }
         ]

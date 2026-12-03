@@ -343,8 +343,8 @@ description() {
 # ------------------------------------------------------------------------------------------------- the rubric
 
 # rubric_load: the skills' part of the active repo's rubric. It sets R_COMMIT, the commit the part was written at,
-# writes one line for each skill to $TMPD/rubric: name, verdict, tree, and when it was assessed (or - where the part
-# does not say), and writes each skill's transcript to $TMPD/tr/<name>.
+# writes one line for each skill to $TMPD/rubric: name, verdict, tree, when it was assessed, and the paths its clone
+# is for (each - where the part does not say), and writes each skill's transcript to $TMPD/tr/<name>.
 #
 # R_KEPT is who keeps the file, as kept_by says it: a rubric the active repo tracks came with the repo, and its
 # verdicts are whoever committed it's. R_FAULT is what makes the file no rubric this script recognises, as
@@ -364,21 +364,23 @@ fault_said() { say "$RUBRIC_REL is no rubric that skillex recognises: $R_FAULT. 
 # rubric_field NAME N: field N of NAME's line in $TMPD/rubric. Nothing when the rubric has no such skill.
 rubric_field() { awk -F "$TAB" -v n="$1" -v f="$2" '$1 == n { print $f; exit }' "$TMPD/rubric"; }
 
-# rubric_write LIST DIR: the rubric, with the skills' part written from LIST's lines of name, verdict, tree and when
-# it was assessed, and from each skill's transcript in DIR/<name>. The plugins' part is left as it is.
+# rubric_write LIST DIR: the rubric, with the skills' part written from LIST's lines of name, verdict, tree, when it
+# was assessed and the paths its clone is for, and from each skill's transcript in DIR/<name>. The plugins' part is
+# left as it is.
 rubric_write() {
   {
     say "- Source: $SOURCE"
     say "- Branch: $BRANCH"
     say "- Commit: $U_COMMIT"
     say "- Written: $(date -u +%Y-%m-%d)"
-    while IFS="$TAB" read -r rw_n rw_v rw_t rw_w <&3; do
+    while IFS="$TAB" read -r rw_n rw_v rw_t rw_w rw_p <&3; do
       say ""
       say "### $rw_n"
       say ""
       say "- Verdict: $rw_v"
       say "- Tree: $rw_t"
       [ "$rw_w" = - ] || say "- Assessed: $rw_w"
+      [ "${rw_p:--}" = - ] || say "- Paths: $rw_p"
       say ""
       cat "$2/$rw_n" 2>/dev/null
     done 3< "$1"
@@ -711,9 +713,11 @@ cmd_catalog() {
 
 # assess reads entries on standard input and writes the skills' part of the rubric at upstream's newest commit. An
 # entry is a line "## name: clone" or "## name: skip", and under it the transcript of that assessment: free text,
-# compressed, for the agent that assesses next. A skill given no entry keeps the one it has when its tree is the one
-# that entry was written at. When its tree changed, it is marked unassessed and keeps its transcript, so that the next
-# assessment starts from it. The plugins' part is left as it is.
+# compressed, for the agent that assesses next. "## name: clone GLOB..." names the paths of the active repo the clone
+# is for, which the part writes as "- Paths:" under the entry. A skill given no entry keeps the one it has when its
+# tree is the one that entry was written at. When its tree changed, it is marked unassessed and keeps its transcript
+# and its paths, so that the next assessment starts from them. A clone given no paths keeps those it had. The
+# plugins' part is left as it is.
 cmd_assess() {
   need_repo
   if ! writable; then
@@ -734,7 +738,7 @@ cmd_assess() {
   fi
   mkdir -p "$TMPD/out" || no_tmp
   read_entries || no_tmp
-  while IFS="$TAB" read -r as_n as_v; do
+  while IFS="$TAB" read -r as_n as_v as_g; do
     [ -n "$(up_field "$as_n" 1)" ] || say "upstream has no skill named $as_n" >> "$TMPD/err"
   done < "$TMPD/in"
   if [ -s "$TMPD/err" ]; then
@@ -751,12 +755,20 @@ cmd_assess() {
   as_now="$(date -u +%Y-%m-%d) at $(short "$U_COMMIT")"
   while IFS="$TAB" read -r as_n as_tree as_files as_code <&3; do
     as_v=$(awk -F "$TAB" -v n="$as_n" '$1 == n { print $2; exit }' "$TMPD/in")
+    as_g=$(awk -F "$TAB" -v n="$as_n" '$1 == n { print $3; exit }' "$TMPD/in")
     as_old=$(rubric_field "$as_n" 2)
     as_was=$(rubric_field "$as_n" 3)
     as_when=$(rubric_field "$as_n" 4)
+    # An entry keeps its paths while it stands: a clone given none keeps those it had, and a skip has none.
+    as_p=$(rubric_field "$as_n" 5)
     if [ -n "$as_v" ]; then
       cp "$TMPD/trn/$as_n" "$TMPD/out/$as_n"
       as_when=$as_now
+      if [ "$as_v" = skip ]; then
+        as_p=-
+      elif [ "$as_g" != - ]; then
+        as_p=$as_g
+      fi
     elif [ -z "$as_old" ]; then
       say "It is new upstream and has not been assessed." > "$TMPD/out/$as_n"
       as_v=unassessed
@@ -774,7 +786,7 @@ cmd_assess() {
       } > "$TMPD/out/$as_n"
       as_v=unassessed
     fi
-    printf '%s\t%s\t%s\t%s\n' "$as_n" "$as_v" "$as_tree" "${as_when:--}" >> "$TMPD/new"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$as_n" "$as_v" "$as_tree" "${as_when:--}" "${as_p:--}" >> "$TMPD/new"
   done 3< "$TMPD/up"
   if ! rubric_write "$TMPD/new" "$TMPD/out"; then
     warn "assess: $RUBRIC_REL could not be written."
@@ -803,7 +815,7 @@ emit() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$PLAN_FILE"; }
 build_plan() {
   : > "$PLAN_FILE"
   bp_at=$(short "$U_COMMIT")
-  while IFS="$TAB" read -r bp_n bp_verdict bp_tree bp_when <&3; do
+  while IFS="$TAB" read -r bp_n bp_verdict bp_tree bp_when bp_paths <&3; do
     bp_is=$(cloned "$bp_n" < /dev/null)
     case "$bp_verdict:$bp_is" in
       clone:no)
@@ -1015,7 +1027,8 @@ usage: sh skill.sh <status|signals|catalog|assess|plan|apply> [--repo DIR] [--co
   catalog   every upstream skill at the newest commit, and what the rubric says of each
   assess    write the skills' part of the rubric from entries on standard input: a line "## name: clone" or
             "## name: skip", and under it the transcript of that assessment, for the agent that assesses next.
-            --commit HASH refuses when upstream is no longer at the commit the catalog named
+            "## name: clone GLOB..." names the paths of the active repo the clone is for, from its root, where
+            * also matches /. --commit HASH refuses when upstream is no longer at the commit the catalog named
   plan      the git clones and pulls apply would make, and the id that names them
   apply     make them. --now makes what the plan holds as it stands and lists it first.
             --plan ID makes them only when the plan is still the one plan printed under that id
