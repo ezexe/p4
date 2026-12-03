@@ -338,10 +338,12 @@ has "$(cat "$P/.claude/settings.json")" '"plansDirectory": ".claude/plans"' "set
 has "$(cat "$P/.claude/settings.json")" '"permissions"' "settings.json"
 has "$(cat "$P/.claude/settings.local.json")" "\"autoMemoryDirectory\": \"$(nat "$P")/.claude/memory\"" "settings.local.json"
 check test -f "$P/.claude/memory/a.md"
+# Only what temportal keeps of each session stays out of the repositories; the docs and what is built from them are
+# versioned with .claude/.
 ign=$(cat "$P/.claude/temportal/.gitignore")
-has "$ign" "/docs/" ".gitignore"
 has "$ign" "/state/" ".gitignore"
-has "$ign" "/best-practices/" ".gitignore"
+hasnt "$ign" "/docs/" ".gitignore"
+hasnt "$ign" "/best-practices/" ".gitignore"
 check test ! -e "$P/.claude/temportal/rubric.md"
 # A second start adds nothing to the settings.
 out=$(hook session-start "$P" "$(start_input s1 "$P" "$TD/s1.jsonl")")
@@ -353,8 +355,13 @@ has "$out" "rubric of the terms of Claude Code's glossary" "the first pull"
 has "$out" "As with auto memory" "the first pull"
 has "$out" "8 terms unassessed" "the first pull"
 has "$out" "temportal built these directories" "the first pull"
+has "$out" "rubric skill" "the first pull"
 R="$P/.claude/temportal/rubric.md"
 check test -f "$R"
+# When the pages were fetched is state, and nothing half-written is left among the versioned files.
+check test -f "$P/.claude/temportal/state/fetched"
+check test ! -e "$P/.claude/temportal/docs/fetched"
+is "$(find "$P/.claude/temportal/docs" "$P/.claude/temportal/best-practices" -name '*.part' | wc -l | tr -d ' ')" 0 "half-written files"
 is "$(grep -c '^### ' "$R")" 8 "the rubric's entries"
 is "$(grep -c '^- Verdict: unassessed$' "$R")" 8 "the unassessed entries"
 hasnt "$(cat "$R")" "Not a term" "the rubric"

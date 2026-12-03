@@ -4,8 +4,8 @@
 
 p4-mothership is a Claude Code plugin marketplace: a catalog (`.claude-plugin/marketplace.json`) and the plugins it
 lists under `vibe5/plugins/`, temportal and skillex. A plugin is a `hooks/hooks.json`, POSIX sh scripts that need
-sh and awk (skillex also uses git, and temportal curl), and for skillex two skills, which are Markdown an agent
-reads. The scripts run on a developer's machine with that developer's privileges, when Claude Code fires a hook or
+sh and awk (skillex also uses git, and temportal curl), and skills, which are Markdown an agent reads: two for
+skillex and one for temportal. The scripts run on a developer's machine with that developer's privileges, when Claude Code fires a hook or
 when an agent runs one of them.
 
 - **temportal** (`scripts/temportal.sh`) keeps `.claude/temportal/rubric.md`, a rubric of the terms of Claude

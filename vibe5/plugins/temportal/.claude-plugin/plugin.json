@@ -1,6 +1,6 @@
 {
   "name": "temportal",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Keeps a project's rubric of the terms of Claude Code's glossary, each used or not-used with a brief and the key and name of the session that decided, has agents write to and keep current the places those terms define, as auto memory does, and pulls the documentation's best practices for every term to build each one's files and mark regressions and deprecations.",
   "author": {
     "name": "ezexe"

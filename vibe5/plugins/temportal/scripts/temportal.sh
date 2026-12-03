@@ -21,12 +21,15 @@
 # background beside it, and fetches the pages when its copy is a day old. prompt records the session's name and when
 # its turn began. stop has a turn that wrote into the places of a term the rubric does not mark used record a verdict
 # for it, and once a session has it assess what is unassessed or regressed. Each reads its hook's JSON input on stdin,
-# prints its JSON output when it has something to say, and exits 0. The model runs status, show, assess and pull.
+# prints its JSON output when it has something to say, and exits 0. The model runs status, show, assess and pull, as
+# the plugin's rubric skill tells it.
 #
 # temportal writes only under the project's .claude/: the rubric and the .gitignore beside it, the pages it fetched in
 # docs/, the best-practices files, what it keeps of each session in state/, the directories it builds, the
 # plansDirectory key of settings.json, the autoMemoryDirectory key of settings.local.json, and a copy of the auto
-# memory Claude Code kept for the project before that key sent it to memory/. It writes through no symbolic link.
+# memory Claude Code kept for the project before that key sent it to memory/. All of .claude/temportal/ but state/ is
+# versioned with the rest of .claude/, so the diff of docs/ and best-practices/ records what changed behind a
+# regression. It writes through no symbolic link.
 
 set -u
 
@@ -275,12 +278,12 @@ hook_project() {
 }
 
 # ready: .claude/temportal/ holds no symbolic link, and has its docs/, state/ and best-practices/ directories and the
-# .gitignore that keeps all three out of every repository. It fails, with LINK the link, when one is there.
+# .gitignore that keeps state/ out of every repository, so the rest is versioned with .claude/. It fails, with LINK
+# the link, when one is there.
 ready() {
   if links_in "$T"; then return 1; fi
   mkdir -p "$DOCS" "$STATE" "$BP" 2>/dev/null || return 1
-  add_lines "$T/.gitignore" "# temportal's copy of the docs, what it keeps of each session, and the files it builds from the docs" \
-    /docs/ /state/ /best-practices/ || :
+  add_lines "$T/.gitignore" "# what temportal keeps of each session, which no repository versions" /state/ || :
   return 0
 }
 
@@ -1239,7 +1242,7 @@ function unassessed_note() {
 
 function howto(    c) {
   c = cmdline()
-  return "`" c " status` lists every term with its places, `" c " show <term>` prints one, and `" c " assess` records verdicts from stdin, a line `## <term>: used` or `## <term>: not-used` with a brief of the decision under it for each, and adds this session\047s key and name."
+  return "temportal\047s rubric skill says how to judge a term and what goes in each place. `" c " status` lists every term with its places, `" c " show <term>` prints one, and `" c " assess` records verdicts from stdin, a line `## <term>: used` or `## <term>: not-used` with a brief of the decision under it for each, and adds this session\047s key and name."
 }
 
 # digest: what a session start tells the model of the rubric.
@@ -1510,8 +1513,8 @@ fetch() {
       command -v curl >/dev/null 2>&1 || { MISSED=$#; MISSED_LIST=$fe_list; return 1; }
       for fe_p in $fe_list; do
         flat "$fe_p"
-        rm -f "$DOCS/$FL.md.part"
-        set -- "$@" -o "$DOCS/$FL.md.part" "$DOCS_BASE/$fe_p.md"
+        rm -f "$STATE/$FL.md.part"
+        set -- "$@" -o "$STATE/$FL.md.part" "$DOCS_BASE/$fe_p.md"
       done
       # The pages came first in the list, and the curl arguments after them.
       for fe_p in $fe_list; do shift; done
@@ -1520,18 +1523,18 @@ fetch() {
     *)
       for fe_p in $fe_list; do
         flat "$fe_p"
-        rm -f "$DOCS/$FL.md.part"
-        cp "$DOCS_BASE/$fe_p.md" "$DOCS/$FL.md.part" 2>/dev/null
+        rm -f "$STATE/$FL.md.part"
+        cp "$DOCS_BASE/$fe_p.md" "$STATE/$FL.md.part" 2>/dev/null
       done
       ;;
   esac
   for fe_p in $fe_list; do
     flat "$fe_p"
-    if [ -s "$DOCS/$FL.md.part" ]; then
+    if [ -s "$STATE/$FL.md.part" ]; then
       GOT=$((GOT + 1))
-      if cmp -s "$DOCS/$FL.md.part" "$DOCS/$FL.md"; then rm -f "$DOCS/$FL.md.part"; else mv -f "$DOCS/$FL.md.part" "$DOCS/$FL.md"; fi
+      if cmp -s "$STATE/$FL.md.part" "$DOCS/$FL.md"; then rm -f "$STATE/$FL.md.part"; else mv -f "$STATE/$FL.md.part" "$DOCS/$FL.md"; fi
     else
-      rm -f "$DOCS/$FL.md.part"
+      rm -f "$STATE/$FL.md.part"
       MISSED=$((MISSED + 1))
       MISSED_LIST="$MISSED_LIST $fe_p"
     fi
@@ -1549,8 +1552,8 @@ pages() {
 }
 
 parse_glossary() {
-  LC_ALL=C awk "$LIB_AWK$GLOSSARY_AWK" "$DOCS/glossary.md" > "$DOCS/glossary.tsv.part" &&
-    mv -f "$DOCS/glossary.tsv.part" "$DOCS/glossary.tsv"
+  LC_ALL=C awk "$LIB_AWK$GLOSSARY_AWK" "$DOCS/glossary.md" > "$STATE/glossary.tsv.part" &&
+    mv -f "$STATE/glossary.tsv.part" "$DOCS/glossary.tsv"
 }
 
 # fetch_docs: the glossary fetched, then the pages it links, and the pages that no term links any more let go. It fails
@@ -1573,7 +1576,7 @@ fetch_docs() {
     case "$NL$fd_flats$NL" in *"$NL${fd_p%.md}$NL"*) ;; *) rm -f "$fd_f" ;; esac
   done
   now
-  printf '%s\n%s\n' "$NOW" "$TODAY" > "$DOCS/fetched"
+  printf '%s\n%s\n' "$NOW" "$TODAY" > "$STATE/fetched"
 }
 
 # build_terms: terms.tsv and the best-practices files, built from the pages as they are kept. The best-practices file
@@ -1588,8 +1591,8 @@ build_terms() {
   done
   now
   T_GLOSSARY="$DOCS/glossary.tsv" T_BP=$BP T_EXTRA=$EXTRA_PLACES T_SET=$SET_PLACES T_VERSION=$TERMS_VERSION T_TODAY=$TODAY \
-    LC_ALL=C awk "$LIB_AWK$BUILD_AWK" "$@" > "$TERMS.part" || { rm -f "$TERMS.part"; return 1; }
-  mv -f "$TERMS.part" "$TERMS" || return 1
+    LC_ALL=C awk "$LIB_AWK$BUILD_AWK" "$@" > "$STATE/terms.tsv.part" || { rm -f "$STATE/terms.tsv.part"; return 1; }
+  mv -f "$STATE/terms.tsv.part" "$TERMS" || return 1
   bt_slugs=$(LC_ALL=C awk -F '\t' '!/^#/ { s = $2; gsub(/\//, "-", s); print s ".md" }' "$TERMS")
   for bt_f in "$BP"/*.md; do
     [ -f "$bt_f" ] || continue
@@ -1760,9 +1763,9 @@ cmd_pull() {
   LOCK_PULL="$STATE/pull.lock"
   mk_tmp || return 1
   pl_due=1
-  if [ "$pl_hook" = 1 ] && [ -s "$DOCS/glossary.md" ] && [ -f "$DOCS/fetched" ]; then
+  if [ "$pl_hook" = 1 ] && [ -s "$DOCS/glossary.md" ] && [ -f "$STATE/fetched" ]; then
     now
-    read -r pl_at < "$DOCS/fetched" || pl_at=
+    read -r pl_at < "$STATE/fetched" || pl_at=
     case $pl_at in '' | *[!0-9]*) ;; *) [ $((NOW - pl_at)) -lt "$DOCS_TTL" ] && pl_due=0 ;; esac
   fi
   pl_built=0
@@ -1813,7 +1816,7 @@ cmd_status() {
   if [ -f "$RUBRIC" ]; then say "rubric=$RUBRIC_REL_SH"; else say "rubric="; fi
   cs_at=
   cs_day=
-  [ -f "$DOCS/fetched" ] && { read -r cs_at; read -r cs_day; } < "$DOCS/fetched"
+  [ -f "$STATE/fetched" ] && { read -r cs_at; read -r cs_day; } < "$STATE/fetched"
   say "pulled=${cs_day:-never}"
   say "best-practices=$(native "$BP")"
   terms_ok || { say "terms=0"; return 0; }
