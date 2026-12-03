@@ -299,6 +299,7 @@ cat > "$SITE/claude-directory.md" <<'EOF'
 # Explore the .claude directory
 
 `.claude/agents/` holds subagents, and `.worktreeinclude` lists files to copy into worktrees.
+`.claude/settings.json` and `.claude/settings.local.json` hold the settings.
 EOF
 
 # ------------------------------------------------------------------------------------------------------- cases
@@ -353,8 +354,8 @@ CASE=first-pull
 out=$(hook "pull --hook" "$P" '{"session_id":"s1"}')
 has "$out" "rubric of the terms of Claude Code's glossary" "the first pull"
 has "$out" "As with auto memory" "the first pull"
-has "$out" "8 terms unassessed" "the first pull"
-has "$out" "temportal built these directories" "the first pull"
+has "$out" "8 terms are unassessed" "the first pull"
+has "$out" "Unassessed, though their places hold what they are: Auto memory (.claude/memory/); Skill (.claude/skills/)" "the first pull"
 has "$out" "rubric skill" "the first pull"
 R="$P/.claude/temportal/rubric.md"
 check test -f "$R"
@@ -391,8 +392,9 @@ hasnt "$src" "away" "Skill's sources"
 has "$(awk -F '\t' '$1 == "Hook" { print $4 }' "$T")" "best-practices#enforce-steps-with-hooks=" "Hook's sources"
 hasnt "$(awk -F '\t' '$1 == "Hook" { print $4 }' "$T")" "steer-the-session" "Hook's sources"
 has "$(awk -F '\t' '$1 == "AGENTS.md" { print $4 }' "$T")" "memory#agents-md=" "AGENTS.md's sources"
-# The places of every term are built as directories.
-for d in commands skills agents agent-memory memory worktrees; do check test -d "$P/.claude/$d"; done
+# The pull makes none of the terms' places: only what was there before it is there after it.
+for d in commands agents agent-memory worktrees; do check test ! -e "$P/.claude/$d"; done
+for d in skills memory; do check test -d "$P/.claude/$d"; done
 check test ! -e "$P/.claude/settings.json#hooks"
 check test ! -e "$P/AGENTS.md"
 # The pages the terms link are kept, and none of the links that are no page of the docs is fetched.
@@ -427,10 +429,10 @@ CASE=assess
 # The title as JSON writes it, so the session's name is: A "quoted" \ name
 out=$(hook prompt "$P" "$(prompt_input s1 "$P" 'A \"quoted\" \\ name')")
 is "$out" "" "the prompt hook"
-out=$(printf '## Skill: used\nThe release procedure lives in .claude/skills/release/.\n\n## dispatch: not-used\nNo phone tasks.\n\n## subagent: not-used\nNo delegated roles yet.\n' | assess "$P" s1)
+out=$(printf '## Skill: used\nThe release procedure lives in .claude/skills/release/.\n\n## dispatch: used\nPhone tasks reach this project through it.\n' | assess "$P" s1)
 check test $? -eq 0
 has "$out" "written for session s1" "assess"
-has "$out" "1 used, 2 not-used" "assess"
+has "$out" ": 8 terms: 2 used, 6 unassessed, 0 regressed, 4 deprecated; this assessment: 2 used, 0 dropped." "assess"
 e=$(entry "$P" Skill)
 has "$e" "- Verdict: used" "Skill's entry"
 has "$e" "- Session: s1" "Skill's entry"
@@ -439,22 +441,26 @@ has "$e" "- Decided: $(date +%Y-%m-%d)" "Skill's entry"
 has "$e" "- Docs: glossary#skill=" "Skill's entry"
 has "$e" "The release procedure lives in .claude/skills/release/." "Skill's entry"
 hasnt "$e" "Regression" "Skill's entry"
-has "$(entry "$P" Dispatch)" "- Verdict: not-used" "Dispatch's entry"
+has "$(entry "$P" Dispatch)" "- Verdict: used" "Dispatch's entry"
+e=$(entry "$P" Subagent)
+has "$e" "- Verdict: unassessed" "Subagent's entry"
+hasnt "$e" "- Session:" "Subagent's entry"
 # The name comes from the transcript when the hooks recorded none.
 mkdir -p "$HOME/t"
 printf '{"type":"custom-title","customTitle":"Old"}\n{"type":"custom-title","customTitle":"Titled in the app"}\n' > "$HOME/t/s2.jsonl"
 hook session-start "$P" "$(start_input s2 "$P" "$HOME/t/s2.jsonl")" >/dev/null
-printf '## Hook: not-used\nNo hooks of its own.\n' | assess "$P" s2 >/dev/null
+printf '## Hook: used\nThe project runs the hooks of its plugins.\n' | assess "$P" s2 >/dev/null
 has "$(entry "$P" Hook)" "- Name: Titled in the app" "Hook's entry"
 # Outside a session there is no key and no name.
-printf '## AGENTS.md: not-used\nCLAUDE.md is enough.\n' | (cd "$P" && "$SH" "$SCRIPT" assess) >/dev/null
+printf '## AGENTS.md: used\nOther coding agents read AGENTS.md here.\n' | (cd "$P" && "$SH" "$SCRIPT" assess) >/dev/null
 has "$(entry "$P" AGENTS.md)" "- Session: none" "AGENTS.md's entry"
 has "$(entry "$P" AGENTS.md)" "- Name: none" "AGENTS.md's entry"
 
 CASE=assess-wrong
 before=$(cat "$R")
-for bad in '## Nope: used\nx\n' '## Skill: maybe\nx\n' '## Skill: used\n' '## Skill: used\n# heading\n' \
-  '## Skill: used\na\n## skill: not-used\nb\n' 'text\n## Skill: used\na\n' ''; do
+for bad in '## Nope: used\nx\n' '## Skill: maybe\nx\n' '## Skill: used\n' \
+  '## Skill: used\n# heading\n' '## Skill: used\na\n## skill: used\nb\n' 'text\n## Skill: used\na\n' '' \
+  '## Command: drop\n'; do
   out=$(printf "$bad" | assess "$P" s1 2>&1)
   check test $? -ne 0
   has "$out" "temportal: assess:" "assess with [$bad]"
@@ -472,11 +478,14 @@ out=$(hook session-start "$P" "$(start_input s3 "$P" "$HOME/t/s3.jsonl")")
 has "$out" "Regressed: Skill (the docs changed since the decision: skills)" "the session start"
 printf '## Skill: used\nThe version field does not apply to the release skill.\n' | assess "$P" s1 >/dev/null
 hasnt "$(entry "$P" Skill)" "Regression" "Skill's entry"
-# A not-used term whose places hold what it is.
+# An unassessed term whose places hold what it is is no regression, but status and the hooks name it.
 mkdir -p "$P/.claude/agents"
 printf -- '---\nname: rev\ndescription: Reviews.\n---\n' > "$P/.claude/agents/rev.md"
 (cd "$P" && tp pull) >/dev/null
-has "$(entry "$P" Subagent)" "- Regression: not-used, but .claude/agents/ holds what it is" "Subagent's entry"
+hasnt "$(entry "$P" Subagent)" "Regression" "Subagent's entry"
+st=$(cd "$P" && tp status)
+has "$st" "$(printf 'unassessed\tSubagent\t.claude/agents/ 1 file, .claude/agent-memory/ no files\theld: .claude/agents/')" "status"
+is "$(printf '%s\n' "$st" | awk -F '\t' '$2 == "Worktree isolation" { print $4 }')" "" "Worktree isolation's status"
 
 CASE=hook-pull
 # Within a day the hook fetches nothing, and says only what is new.
@@ -491,9 +500,12 @@ is "$out" "" "the hook pull that finds nothing new"
 
 CASE=gone
 awk '/^### Dispatch$/ { skip = 1; next } skip && /^##/ { skip = 0 } !skip' "$SITE/glossary.md" > "$SITE/g" && mv "$SITE/g" "$SITE/glossary.md"
-(cd "$P" && tp pull) >/dev/null
+out=$(TEMPORTAL_DOCS_TTL=0 hook "pull --hook" "$P" '{"session_id":"s3"}')
+has "$out" "Dispatch: the glossary no longer has this term" "the hook pull"
 e=$(entry "$P" Dispatch)
-has "$e" "- Verdict: not-used" "Dispatch's entry"
+has "$e" "- Verdict: used" "Dispatch's entry"
+has "$e" "- Session: s1" "Dispatch's entry"
+has "$e" "Phone tasks reach this project through it." "Dispatch's entry"
 has "$e" "- Deprecation: the glossary no longer has this term." "Dispatch's entry"
 check test ! -e "$P/.claude/temportal/best-practices/dispatch.md"
 check test ! -e "$P/.claude/temportal/docs/desktop.md"
@@ -514,12 +526,14 @@ echo r > "$P/.claude/agents/rev2.md"
 echo a > "$P/AGENTS.md"
 out=$(hook stop "$P" "$(stop_input $S "$P")")
 has "$out" '"hookEventName":"Stop"' "the stop hook"
-has "$out" "Worktree isolation (unassessed): .claude/worktrees/w1" "the stop hook"
-has "$out" "Subagent (not-used): .claude/agents/rev2.md" "the stop hook"
-has "$out" "AGENTS.md (not-used): AGENTS.md" "the stop hook"
-hasnt "$out" "Skill (" "the stop hook"
+has "$out" "Worktree isolation: .claude/worktrees/w1" "the stop hook"
+has "$out" "Subagent: .claude/agents/rev2.md" "the stop hook"
+has "$out" "Record each used with" "the stop hook"
+hasnt "$out" "AGENTS.md: AGENTS.md" "the stop hook"
+hasnt "$out" "Skill: " "the stop hook"
 hasnt "$out" ".claude/worktrees/w1/file" "the stop hook"
-has "$out" "terms unassessed" "the stop hook"
+has "$out" "unassessed though their places hold what they are, so record each used with a brief: Auto memory (.claude/memory/); Subagent (.claude/agents/); Worktree isolation (.claude/worktrees/)" "the stop hook"
+has "$out" "these used terms regressed, so check their places against what changed and record them again: Command (the docs changed since the decision: commands)" "the stop hook"
 is "$(hook stop "$P" "$(stop_input $S "$P" default true)")" "" "a stop the hook already kept going"
 is "$(hook stop "$P" "$(stop_input $S "$P")")" "" "a second stop with nothing new"
 hook prompt "$P" "$(prompt_input $S "$P" Four)" >/dev/null
@@ -533,33 +547,65 @@ is "$(hook stop "$P" "$(stop_input s5 "$P" plan)")" "" "a stop in plan mode"
 
 CASE=digest
 out=$(hook session-start "$P" "$(start_input s6 "$P" "$HOME/t/s6.jsonl")")
-has "$out" "Used: Command (.claude/commands/ empty); Skill (.claude/commands/ empty, .claude/skills/ 2 files)" "the session start"
-has "$out" "Not used: AGENTS.md, Hook, Subagent" "the session start"
-has "$out" "2 terms unassessed: Auto memory, Worktree isolation" "the session start"
-has "$out" "AGENTS.md (not-used, but AGENTS.md holds what it is)" "the session start"
+has "$out" "Used: AGENTS.md (AGENTS.md present); Command (.claude/commands/ no files); Hook (.claude/settings.json#hooks unset); Skill (.claude/commands/ no files, .claude/skills/ 2 files)." "the session start"
+has "$out" "3 terms are unassessed." "the session start"
+has "$out" "Unassessed, though their places hold what they are: Auto memory (.claude/memory/); Subagent (.claude/agents/); Worktree isolation (.claude/worktrees/)." "the session start"
+has "$out" "Regressed: Command (the docs changed since the decision: commands)." "the session start"
 has "$out" "Deprecated: Command (Custom commands, now called Skills" "the session start"
 has "$out" "show <term>" "the session start"
 out=$(cd "$P" && tp status)
-is "$(key "$out" terms)" "7 used=2 not-used=3 unassessed=2 regressed=3 deprecated=2" "status"
-has "$out" "$(printf 'used\tSkill\t.claude/commands/ empty, .claude/skills/ 2 files\tdeprecation: ')" "status"
+is "$(key "$out" terms)" "7 used=4 unassessed=3 held=3 regressed=1 deprecated=3" "status"
+has "$out" "$(printf 'used\tSkill\t.claude/commands/ no files, .claude/skills/ 2 files\tdeprecation: ')" "status"
 out=$(cd "$P" && tp show 'worktree isolation')
 has "$out" "term: Worktree isolation" "show"
+has "$out" "verdict: unassessed" "show"
 has "$out" "places: .claude/worktrees/ 1 file, .worktreeinclude missing" "show"
 has "$out" "best-practices: .claude/temportal/best-practices/worktree-isolation.md" "show"
 out=$(cd "$P" && tp show nothing 2>&1)
 check test $? -ne 0
 
-CASE=not-used-places
-# The directories of a not-used term are not built again.
+CASE=no-places
+# In a project with no earlier auto memory to copy, session start, pull and assess make none of agents/,
+# agent-memory/, commands/, worktrees/, memory/ or skills/, and a settings file holds nothing until it sets a key of
+# the project's own.
 P2="$WORK/proj2"
 mkdir -p "$P2/.claude"
+awk '/^### Subagent$/ { print "### Settings layers"; print ""; print "The hierarchy Claude Code reads configuration from."; print "" } { print }' "$SITE/glossary.md" > "$SITE/g" && mv "$SITE/g" "$SITE/glossary.md"
 hook session-start "$P2" "$(start_input t1 "$P2" "$HOME/t/t1.jsonl")" >/dev/null
 hook "pull --hook" "$P2" '{"session_id":"t1"}' >/dev/null
-printf '## Subagent: not-used\nNone.\n' | assess "$P2" t1 >/dev/null
-rmdir "$P2/.claude/agents" "$P2/.claude/agent-memory"
-hook "pull --hook" "$P2" '{"session_id":"t1"}' >/dev/null
-check test ! -e "$P2/.claude/agents"
-check test -d "$P2/.claude/commands"
+printf '## Subagent: used\nThe review role is delegated to a subagent.\n' | assess "$P2" t1 >/dev/null
+out=$(hook session-start "$P2" "$(start_input t1 "$P2" "$HOME/t/t1.jsonl")")
+hasnt "$out" "Unassessed, though" "a session start where no place holds anything"
+for d in agents agent-memory commands worktrees memory skills; do check test ! -e "$P2/.claude/$d"; done
+check test -f "$P2/.claude/settings.json"
+check test -f "$P2/.claude/settings.local.json"
+st=$(cd "$P2" && tp status)
+has "$st" "$(printf 'unassessed\tSettings layers\t.claude/settings.json only temportal\047s keys, .claude/settings.local.json only temportal\047s keys\t')" "status"
+is "$(printf '%s\n' "$st" | awk -F '\t' '$2 == "Settings layers" { print $4 }')" "" "Settings layers' status"
+hook prompt "$P2" "$(prompt_input t1 "$P2" One)" >/dev/null
+is "$(hook stop "$P2" "$(stop_input t1 "$P2")")" "" "a stop where no place holds anything and nothing regressed"
+printf '{\n  "plansDirectory": ".claude/plans",\n  "model": "opus"\n}\n' > "$P2/.claude/settings.json"
+has "$(cd "$P2" && tp status)" "$(printf 'unassessed\tSettings layers\t.claude/settings.json present, .claude/settings.local.json only temportal\047s keys\theld: .claude/settings.json')" "status"
+# A used term the glossary still has is unassessed again once dropped.
+out=$(printf '## Subagent: drop\n' | assess "$P2" t1)
+has "$out" "this assessment: 0 used, 1 dropped." "assess"
+e=$(entry "$P2" Subagent)
+has "$e" "- Verdict: unassessed" "Subagent's entry"
+hasnt "$e" "- Session:" "Subagent's entry"
+hasnt "$e" "The review role" "Subagent's entry"
+printf '## Subagent: used\nThe review role is delegated to a subagent.\n' | assess "$P2" t1 >/dev/null
+# An unassessed term the glossary no longer has leaves no entry behind, and a term new to the glossary is unassessed
+# and asks nothing of the session.
+awk '/^### Worktree isolation$/ { skip = 1; next } skip && /^(##|\*\*\*)/ { skip = 0 } !skip' "$SITE/glossary.md" > "$SITE/g" && mv "$SITE/g" "$SITE/glossary.md"
+awk '/^\*\*\*/ { print "### Agentic loop"; print ""; print "The cycle Claude works through for every task."; print "" } { print }' "$SITE/glossary.md" > "$SITE/g" && mv "$SITE/g" "$SITE/glossary.md"
+out=$(TEMPORTAL_DOCS_TTL=0 hook "pull --hook" "$P2" '{"session_id":"t1"}')
+hasnt "$out" "Worktree isolation" "the hook pull"
+hasnt "$out" "Agentic loop" "the hook pull"
+is "$(grep -c '^### Worktree isolation$' "$P2/.claude/temportal/rubric.md")" 0 "Worktree isolation's entries"
+has "$(entry "$P2" 'Agentic loop')" "- Verdict: unassessed" "Agentic loop's entry"
+has "$(entry "$P2" Subagent)" "- Verdict: used" "Subagent's entry"
+(cd "$P2" && tp pull) >/dev/null
+for d in agents agent-memory commands worktrees memory skills; do check test ! -e "$P2/.claude/$d"; done
 
 CASE=hostile-rubric
 # An entry the rubric holds of no term of the glossary is named only with the characters a term is written with.

@@ -9,14 +9,13 @@ skillex and one for temportal. The scripts run on a developer's machine with tha
 when an agent runs one of them.
 
 - **temportal** (`scripts/temportal.sh`) keeps `.claude/temportal/rubric.md`, a rubric of the terms of Claude
-  Code's glossary, each `used` or `not-used` in the project with a brief and the key and name of the session that
-  decided. Its hooks run at the session's start, where a second one, `pull --hook`, runs in the background, on every
-  prompt, and at the turn's end. `pull` fetches the glossary and the pages its entries link, writes a best-practices
-  file for each term under `.claude/temportal/best-practices/`, and makes the directories among the places of every
-  term the rubric does not mark `not-used`, such as `.claude/skills/`. It sets `plansDirectory` in
-  `.claude/settings.json` and `autoMemoryDirectory` in `.claude/settings.local.json`, and copies the project's
-  earlier auto memory into `.claude/memory/`. It writes nothing outside the project's `.claude/`, and through no
-  symbolic link.
+  Code's glossary, where a term is `used` once a session that uses it records so, with a brief and the session's key
+  and name, and `unassessed` until then. Its hooks run at the session's start, where a second one, `pull --hook`,
+  runs in the background, on every prompt, and at the turn's end. `pull` fetches the glossary and the pages its
+  entries link, and writes a best-practices file for each term under `.claude/temportal/best-practices/`. It sets
+  `plansDirectory` in `.claude/settings.json` and `autoMemoryDirectory` in `.claude/settings.local.json`, and copies
+  the project's earlier auto memory into `.claude/memory/`. It writes nothing outside the project's `.claude/`, and
+  through no symbolic link.
 - **skillex** (`skills/skill/scripts/skill.sh`, `skills/plugin/scripts/plugin.sh`, and `scripts/rubric.sh`, which
   both source) keeps `.claude/skillex/rubric.md` and clones skills and plugins from upstream into the active repo's
   `.claude/skills/<name>/`. It can keep a copy of each upstream in a folder a setting names, and uses such a folder
@@ -102,7 +101,7 @@ Untrusted input enters in these places:
   it was enabled.
 - High: a write or a clone that follows a symbolic link under `.claude/` out of the project.
 - High: a fetched page, the glossary's links or a rubric makes temportal fetch from a host other than the one
-  `TEMPORTAL_DOCS_BASE` names, or write anywhere but the project's `.claude/` and its places.
+  `TEMPORTAL_DOCS_BASE` names, or write anywhere but the project's `.claude/`.
 - Medium: a hook prints attacker-chosen text into the session's context as if the plugin said it, beyond the term
   names, places and deprecation notes temportal reads from the glossary and the rubric.
 - Medium: a workflow in `.github/workflows/` that a pull request from a fork can use to reach a secret or a token
@@ -113,8 +112,6 @@ Untrusted input enters in these places:
 
 - A user who sets a `SKILLEX_*` or `TEMPORTAL_*` variable in their own environment to something hostile is
   attacking themself.
-- That temportal makes the directories among the places of the glossary's terms, under `.claude/`, with no person
-  asked, is its design.
 - That `plugin.sh` enables a plugin from the upstream catalog with no person asked is its design; a plugin from
   anywhere else enabled that way is a finding.
 - Known: a project's `.claude/settings.json` can set `SKILLEX_SKILL_SOURCE` and `SKILLEX_PLUGIN_SOURCE` through

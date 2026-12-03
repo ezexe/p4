@@ -3,33 +3,33 @@
 #
 # A project is a directory with a .claude/ directory, and nothing else is one: not a directory without it, and not the
 # home directory, whose .claude/ is Claude Code's own. In .claude/temportal/rubric.md temportal keeps the project's
-# rubric of the terms of Claude Code's glossary, https://code.claude.com/docs/en/glossary: each term used or not-used
-# in the project, with a brief of the decision and the key and the name of the session that made it, or unassessed
-# until a session decides. A term's places are where the project keeps what the term is, such as .claude/skills/ for
-# Skill. Agents write to them and keep them current as they work, as they do auto memory, and the hooks see to it.
+# rubric of the terms of Claude Code's glossary, https://code.claude.com/docs/en/glossary: a term is used once a
+# session that uses it records so, with a brief of the decision and the key and the name of that session, and
+# unassessed until then. A term's places are where the project keeps what the term is, such as .claude/skills/ for
+# Skill. Agents write into them as they work, as they do auto memory, and make a place when they first write into it,
+# and the hooks see to it.
 #
 # pull is the best-practices updater. It fetches the glossary and the pages that each term's entry links, which state
-# what is best to have for the term, and builds the files: a best-practices file for each term in
-# .claude/temportal/best-practices/, with what those pages state and the example files they give, and the directories
-# among the places of every term the rubric does not mark not-used. It sets each entry against those pages and marks
-# a regression where they changed since the decision, or where the places of a not-used term hold files, and a
-# deprecation where the glossary deprecates, renames or retires the term or no longer has it, or where the docs no
-# longer name one of its places.
+# what is best to have for the term, and builds a best-practices file for each term in
+# .claude/temportal/best-practices/, with what those pages state and the example files they give. It sets each entry
+# against those pages and marks a regression where they changed since a used term was decided, and a deprecation
+# where the glossary deprecates, renames or retires the term or no longer has it, or where the docs no longer name
+# one of its places.
 #
 # The hooks: session-start points plan files and auto memory into .claude/, records the session's name, and gives the
-# model the rubric: the used terms with their places, and what is unassessed, regressed or deprecated. pull runs in the
-# background beside it, and fetches the pages when its copy is a day old. prompt records the session's name and when
-# its turn began. stop has a turn that wrote into the places of a term the rubric does not mark used record a verdict
-# for it, and once a session has it assess what is unassessed or regressed. Each reads its hook's JSON input on stdin,
-# prints its JSON output when it has something to say, and exits 0. The model runs status, show, assess and pull, as
-# the plugin's rubric skill tells it.
+# model the rubric: the used terms with their places, the unassessed terms whose places hold what they are, and what
+# regressed or was deprecated. pull runs in the background beside it, and fetches the pages when its copy is a day
+# old. prompt records the session's name and when its turn began. stop has a turn that wrote into the places of a
+# term the rubric does not mark used record it used, and once a session has it settle the unassessed terms whose
+# places hold what they are and the used terms that regressed. Each reads its hook's JSON input on stdin, prints its
+# JSON output when it has something to say, and exits 0. The model runs status, show, assess and pull, as the
+# plugin's rubric skill tells it.
 #
 # temportal writes only under the project's .claude/: the rubric and the .gitignore beside it, the pages it fetched in
-# docs/, the best-practices files, what it keeps of each session in state/, the directories it builds, the
-# plansDirectory key of settings.json, the autoMemoryDirectory key of settings.local.json, and a copy of the auto
-# memory Claude Code kept for the project before that key sent it to memory/. All of .claude/temportal/ but state/ is
-# versioned with the rest of .claude/, so the diff of docs/ and best-practices/ records what changed behind a
-# regression. It writes through no symbolic link.
+# docs/, the best-practices files, what it keeps of each session in state/, the plansDirectory key of settings.json,
+# the autoMemoryDirectory key of settings.local.json, and a copy of the auto memory Claude Code kept for the project
+# before that key sent it to memory/. All of .claude/temportal/ but state/ is versioned with the rest of .claude/, so
+# the diff of docs/ and best-practices/ records what changed behind a regression. It writes through no symbolic link.
 
 set -u
 
@@ -930,8 +930,7 @@ function fname(s) {
   return s
 }
 
-function build(i,    src, n, L, k, key, pg, h, dep, f, m, PLC, b, s, today, BL, nb) {
-  today = ENVIRON["T_TODAY"]
+function build(i,    src, n, L, k, key, pg, h, dep, f, m, PLC, b, s, BL, nb) {
   src = "glossary#" TS[i] "=" thash(SEC["glossary#" TS[i]])
   n = split(TL[i], L, " ")
   for (k = 1; k <= n; k++) {
@@ -955,7 +954,7 @@ function build(i,    src, n, L, k, key, pg, h, dep, f, m, PLC, b, s, today, BL, 
   print TN[i] "\t" TS[i] "\t" TPL[i] "\t" src "\t" dep
 
   f = ENVIRON["T_BP"] "/" fname(TS[i]) ".md"
-  printf "# %s\n\nBuilt by temportal'\''s pull, on %s, from the pages of Claude Code'\''s documentation that the glossary links for this term: what they state is best to have for it, and the files they give. The next pull builds it again, so it is read and not written.\n", TN[i], today > f
+  printf "# %s\n\nBuilt by temportal'\''s pull from the pages of Claude Code'\''s documentation that the glossary links for this term: what they state is best to have for it, and the files they give. Each pull builds it again, so it changes only when the pages do, and it is read and not written.\n", TN[i] > f
   if (dep != "") {
     printf "\n## Deprecations\n\n" > f
     m = split(dep, PLC, " \\| ")
@@ -1021,7 +1020,9 @@ function nonempty(f,    line, r) {
   return r
 }
 
-# held P: what the project holds at the place P: the files in a directory, and 1 or 0 for a file or a key.
+# held P: what the project holds at the place P: the files in a directory, and 1 or 0 for a file or a key. A settings
+# file holds something when it sets a key other than $schema and the two that temportal sets itself, plansDirectory
+# and autoMemoryDirectory.
 function held(p,    f, key, t, n, j) {
   if (index(p, "#")) {
     f = substr(p, 1, index(p, "#") - 1)
@@ -1035,6 +1036,11 @@ function held(p,    f, key, t, n, j) {
     n = 0
     for (j = 1; j <= NCF; j++) if (index(CF[j], p) == 1) n++
     return n
+  }
+  if (p ~ /settings(\.local)?\.json$/) {
+    t = slurp(ENVIRON["T_P"] "/" p)
+    gsub(/"(\$schema|plansDirectory|autoMemoryDirectory)"[ \t\r\n]*:/, "", t)
+    return match(t, /"[^"]*"[ \t\r\n]*:/) ? 1 : 0
   }
   return nonempty(ENVIRON["T_P"] "/" p)
 }
@@ -1092,9 +1098,9 @@ function entry(i,    j) {
   return (j in DROPPED) ? 0 : j
 }
 
-function verdict(j,    v) {
-  v = EF[j, "Verdict"]
-  return (j && (v == "used" || v == "not-used")) ? v : "unassessed"
+# verdict J: used when entry J records so, and unassessed otherwise.
+function verdict(j) {
+  return (j && EF[j, "Verdict"] == "used") ? "used" : "unassessed"
 }
 
 # changed OLD CUR: the sources of CUR whose hash is not the one OLD gives them, or that OLD lacks, and those of OLD
@@ -1125,14 +1131,12 @@ function heldplaces(i,    n, PLC, k, out) {
   return out
 }
 
-function regress(i, j,    v, r, c, h) {
-  v = verdict(j)
-  if (v == "unassessed") return ""
-  r = ""
+# regress I J: what regressed of term I, whose entry is J: for a used term, the pages its Docs list changed since the
+# decision.
+function regress(i, j,    c) {
+  if (verdict(j) != "used") return ""
   c = changed(EF[j, "Docs"], TSRC[i])
-  if (c != "") r = "the docs changed since the decision: " c
-  if (v == "not-used" && (h = heldplaces(i)) != "") r = r (r == "" ? "" : "; ") "not-used, but " h (index(h, ",") ? " hold" : " holds") " what it is"
-  return r
+  return c == "" ? "" : "the docs changed since the decision: " c
 }
 
 function deprec(i,    d) {
@@ -1149,8 +1153,10 @@ function counts(i,    n, PLC, k, p, h, out) {
     p = PLC[k]
     h = HOLD[p] + 0
     if (index(p, "#")) h = h ? "set" : "unset"
-    else if (p ~ /\/$/) h = h ? h " file" (h > 1 ? "s" : "") : "empty"
-    else h = h ? "present" : "missing"
+    else if (p ~ /\/$/) h = h ? h " file" (h > 1 ? "s" : "") : "no files"
+    else if (h) h = "present"
+    else if (p ~ /settings(\.local)?\.json$/ && nonempty(ENVIRON["T_P"] "/" p)) h = "only temportal\047s keys"
+    else h = "missing"
     out = out (out == "" ? "" : ", ") p " " h
   }
   return out
@@ -1165,17 +1171,16 @@ function fld(j, k,    s) {
 function head() {
   return "# Rubric\n\n" \
     "This file is the temportal plugin\047s rubric of the terms of Claude Code\047s glossary for the project it is in.\n" \
-    "Each term is `used` or `not-used` here, with a brief of the decision and the key and the name of the session\n" \
-    "that made it, or `unassessed` until a session decides. A term\047s places are where the project keeps what the\n" \
-    "term is, such as `.claude/skills/` for Skill. Agents write to them and keep them current as they work, as they\n" \
-    "do auto memory, following the term\047s file in `.claude/temportal/best-practices/`, which holds what Claude Code\047s\n" \
-    "documentation states is best to have for it. A place written `file#key` is that key of the settings file or of\n" \
-    "the `.local.json` beside it.\n\n" \
+    "A term is `used` once a session that uses it records so, with a brief of the decision and the key and the name\n" \
+    "of that session, and `unassessed` until then. A term\047s places are where the project keeps what the term is, such\n" \
+    "as `.claude/skills/` for Skill. Agents write into them as they work, without being asked, as they do auto memory,\n" \
+    "making a place when they first write into it, and follow the term\047s file in `.claude/temportal/best-practices/`,\n" \
+    "which holds what Claude Code\047s documentation states is best to have for it. A place written `file#key` is that\n" \
+    "key of the settings file or of the `.local.json` beside it.\n\n" \
     "temportal\047s `pull` sets each entry against that documentation. It marks a regression where the pages listed\n" \
-    "under Docs changed since the decision, or where a not-used term\047s places hold what it is, and a deprecation\n" \
-    "where the glossary deprecates, renames or retires the term or no longer has it, or the documentation no longer\n" \
-    "names one of its places. temportal\047s `assess` writes the verdicts, so an entry is changed through it and not\n" \
-    "by hand.\n"
+    "under Docs changed since a used term was decided, and a deprecation where the glossary deprecates, renames or\n" \
+    "retires the term or no longer has it, or the documentation no longer names one of its places. temportal\047s\n" \
+    "`assess` writes the verdicts, so an entry is changed through it and not by hand.\n"
 }
 
 function write_rubric(out,    i, j, v, r, d, b) {
@@ -1183,76 +1188,69 @@ function write_rubric(out,    i, j, v, r, d, b) {
   printf "\n## Terms\n\n- Source: %sglossary\n", DOCS_URL > out
   for (i = 1; i <= NT; i++) {
     j = entry(i)
-    if (j) DONE[j] = 1
     v = verdict(j)
     printf "\n### %s\n\n- Verdict: %s\n", TN[i], v > out
     if (TP[i] != "") printf "- Places: %s\n", TP[i] > out
-    if (v != "unassessed")
+    if (v == "used")
       printf "- Session: %s\n- Name: %s\n- Decided: %s\n- Docs: %s\n", fld(j, "Session"), fld(j, "Name"), fld(j, "Decided"), fld(j, "Docs") > out
     if ((r = regress(i, j)) != "") printf "- Regression: %s\n", r > out
     if ((d = deprec(i)) != "") printf "- Deprecation: %s\n", d > out
     b = trimnl(EB[j])
-    if (v != "unassessed" && b != "") printf "\n%s\n", b > out
+    if (v == "used" && b != "") printf "\n%s\n", b > out
   }
   for (j = 1; j <= NE; j++) {
-    if ((j in DONE) || (j in DROPPED)) continue
-    v = verdict(j)
-    printf "\n### %s\n\n- Verdict: %s\n", EN[j], v > out
-    if (v != "unassessed")
-      printf "- Session: %s\n- Name: %s\n- Decided: %s\n- Docs: %s\n", fld(j, "Session"), fld(j, "Name"), fld(j, "Decided"), fld(j, "Docs") > out
+    if (!gone(j)) continue
+    printf "\n### %s\n\n- Verdict: used\n", EN[j] > out
+    printf "- Session: %s\n- Name: %s\n- Decided: %s\n- Docs: %s\n", fld(j, "Session"), fld(j, "Name"), fld(j, "Decided"), fld(j, "Docs") > out
     printf "- Deprecation: the glossary no longer has this term.\n" > out
     b = trimnl(EB[j])
-    if (v != "unassessed" && b != "") printf "\n%s\n", b > out
+    if (b != "") printf "\n%s\n", b > out
   }
   close(out)
 }
 
-# gone J: whether entry J is of a term the glossary no longer has.
-function gone(j) { return !(j in DROPPED) && !(norm(EN[j]) in BYN) }
+# gone J: whether entry J is of a used term the glossary no longer has. An unassessed one holds nothing to keep.
+function gone(j) { return !(j in DROPPED) && !(norm(EN[j]) in BYN) && verdict(j) == "used" }
 
-# tally: NU, NX, NUN, NRG and NDP count the used, the not-used, the unassessed, the regressed and the deprecated, with
-# U, X, UN, RG and DP listing them as the notes name them, and BUILD the directories to build.
-function tally(    i, j, v, r, d, n, PLC, k) {
+# tally: NU, NUN, NHU, NRG and NDP count the used terms, the unassessed, the unassessed whose places hold what they
+# are, the regressed and every deprecated term; U, HU and RG list the first three of them as the notes name them, and
+# DP, NDPU long, the deprecations of the used terms, those the glossary no longer has among them.
+function tally(    i, j, v, r, d, h) {
   for (i = 1; i <= NT; i++) {
     j = entry(i)
     v = verdict(j)
     r = regress(i, j)
     d = deprec(i)
+    if (d != "") NDP++
     if (v == "used") {
       U = U (NU++ ? "; " : "") safe(TN[i]) (TP[i] != "" ? " (" counts(i) ")" : "")
-      if (d != "") DP = DP (NDP++ ? "; " : "") safe(TN[i]) " (" clip(d, 300) ")"
-    } else if (v == "not-used") X = X (NX++ ? ", " : "") safe(TN[i])
-    else {
-      if (NUN < 8) UN = UN (NUN ? ", " : "") safe(TN[i])
+      if (d != "") DP = DP (NDPU++ ? "; " : "") safe(TN[i]) " (" clip(d, 300) ")"
+      if (r != "") RG = RG (NRG++ ? "; " : "") safe(TN[i]) " (" r ")"
+    } else {
       NUN++
-    }
-    if (r != "") RG = RG (NRG++ ? "; " : "") safe(TN[i]) " (" r ")"
-    if (v != "not-used") {
-      n = split(TP[i], PLC, " ")
-      for (k = 1; k <= n; k++)
-        if (PLC[k] ~ /^\.claude\/[A-Za-z0-9_-]+\/$/ && !(PLC[k] in BUILD)) { BUILD[PLC[k]] = 1; BORD[++NB] = PLC[k] }
+      if ((h = heldplaces(i)) != "") HU = HU (NHU++ ? "; " : "") safe(TN[i]) " (" h ")"
     }
   }
-  for (j = 1; j <= NE; j++) if (gone(j)) DP = DP (NDP++ ? "; " : "") safe(EN[j]) " (the glossary no longer has this term)"
-}
-
-function unassessed_note() {
-  return NUN " term" (NUN > 1 ? "s" : "") " unassessed: " UN (NUN > 8 ? " and " NUN - 8 " more" : "")
+  for (j = 1; j <= NE; j++)
+    if (gone(j)) {
+      NDP++
+      DP = DP (NDPU++ ? "; " : "") safe(EN[j]) " (the glossary no longer has this term)"
+    }
 }
 
 function howto(    c) {
   c = cmdline()
-  return "temportal\047s rubric skill says how to judge a term and what goes in each place. `" c " status` lists every term with its places, `" c " show <term>` prints one, and `" c " assess` records verdicts from stdin, a line `## <term>: used` or `## <term>: not-used` with a brief of the decision under it for each, and adds this session\047s key and name."
+  return "temportal\047s rubric skill says how to judge a term and what goes in each place. `" c " status` lists every term with its places, `" c " show <term>` prints one, and `" c " assess` records verdicts from stdin, a line `## <term>: used` with a brief of the decision under it for each, and adds this session\047s key and name."
 }
 
 # digest: what a session start tells the model of the rubric.
 function digest(    t) {
-  t = "temportal: " RUBRIC_REL " is this project\047s rubric of the terms of Claude Code\047s glossary, each used or not-used here, with a brief and the key and name of the session that decided. As with auto memory, the places of the terms are yours to write to and to keep current without being asked: when this session\047s work makes something reusable that one of them holds, write it there as the term\047s file in " BP_REL " says the docs state is best, and update or remove what goes stale there."
+  t = "temportal: " RUBRIC_REL " is this project\047s rubric of the terms of Claude Code\047s glossary. A term is used once a session that uses it records so, with a brief and the session\047s key and name, and unassessed until then. As with auto memory, the places of the terms are yours to write into and keep current without being asked: when this session\047s work makes something reusable that one of them holds, write it there, making the place if it is not there yet, as the term\047s file in " BP_REL " says the docs state is best; record the term used; and update or remove what goes stale there."
   t = t " Used: " (NU ? U : "none yet") "."
-  if (NX) t = t " Not used: " X "."
-  if (NUN) t = t " " unassessed_note() "."
+  if (NUN) t = t " " NUN " term" (NUN == 1 ? " is" : "s are") " unassessed."
+  if (NHU) t = t " Unassessed, though their places hold what they are: " HU "."
   if (NRG) t = t " Regressed: " RG "."
-  if (NDP) t = t " Deprecated: " DP "."
+  if (NDPU) t = t " Deprecated: " DP "."
   return t " " howto()
 }
 '
@@ -1260,7 +1258,8 @@ function digest(    t) {
 # STOP_AWK reads, on stdin, the files this turn changed, after #new-claude those under .claude/ and after #new-root
 # those at the project's root, and after #all-claude every file under .claude/. It prints the hook output that keeps
 # the turn going: once for each term whose places the turn wrote into while the rubric does not mark it used, and once
-# a session for what is unassessed or regressed, when T_NUDGE is 1. What it told is added to T_TOLD.
+# a session, when T_NUDGE is 1, for the unassessed terms whose places hold what they are and the used terms that
+# regressed. What it told is added to T_TOLD.
 STOP_AWK='
 {
   line = $0
@@ -1296,24 +1295,24 @@ END {
     nf = 0
     for (k = 1; k <= NN; k++) if (inplaces(i, NEWF[k])) { if (nf < 3) fl = fl (nf ? ", " : "") safepath(NEWF[k]); nf++ }
     if (!nf) continue
-    w = w (nw++ ? "; " : "") safe(TN[i]) " (" v "): " fl (nf > 3 ? " and " nf - 3 " more" : "")
+    w = w (nw++ ? "; " : "") safe(TN[i]) ": " fl (nf > 3 ? " and " nf - 3 " more" : "")
     print TS[i] >> told
   }
   a = ""
   if (ENVIRON["T_NUDGE"] == 1) {
     print "*" >> told
     tally()
-    if (NUN || NRG) {
-      a = "Before this session ends, assess what " RUBRIC_REL " leaves open:"
-      if (NUN) a = a " " unassessed_note() (NRG ? ";" : ".")
-      if (NRG) a = a " " NRG " regressed: " RG "."
+    if (NHU || NRG) {
+      a = "Before this session ends, settle what " RUBRIC_REL " leaves open:"
+      if (NHU) a = a " these terms are unassessed though their places hold what they are, so record each used with a brief: " HU (NRG ? ";" : ".")
+      if (NRG) a = a " these used terms regressed, so check their places against what changed and record them again: " RG "."
       a = a " Each term\047s file in " BP_REL " holds what the docs state is best to have for it. " howto()
     }
   }
   close(told)
   if (w == "" && a == "") exit
   t = "temportal:"
-  if (w != "") t = t " This turn wrote into the places of glossary terms that " RUBRIC_REL " does not mark used: " w ". Record a verdict for each with `" cmdline() " assess`: `## <term>: used` with a brief of the decision under it, as the term\047s file in " BP_REL " bears out, or `## <term>: not-used`, taking out what was written."
+  if (w != "") t = t " This turn wrote into the places of glossary terms that " RUBRIC_REL " does not mark used: " w ". Record each used with `" cmdline() " assess`: `## <term>: used` with a brief of the decision under it, as the term\047s file in " BP_REL " bears out."
   if (a != "") t = t " " a
   ctx("Stop", t)
 }
@@ -1383,7 +1382,6 @@ ensure_memory() {
     case $em_cur in */.claude/memory) ;; *) return 0 ;; esac
   fi
   json_set "$em_f" autoMemoryDirectory "$em_want" || return 0
-  mkdir -p "$C/memory"
   em_n=0
   if [ -n "$em_from" ] && [ -d "$em_from" ]; then
     em_list=$(cd "$em_from" && find . -type f 2>/dev/null)
@@ -1589,8 +1587,7 @@ build_terms() {
     flat "$bt_p"
     [ -f "$DOCS/$FL.md" ] && set -- "$@" "$DOCS/$FL.md"
   done
-  now
-  T_GLOSSARY="$DOCS/glossary.tsv" T_BP=$BP T_EXTRA=$EXTRA_PLACES T_SET=$SET_PLACES T_VERSION=$TERMS_VERSION T_TODAY=$TODAY \
+  T_GLOSSARY="$DOCS/glossary.tsv" T_BP=$BP T_EXTRA=$EXTRA_PLACES T_SET=$SET_PLACES T_VERSION=$TERMS_VERSION \
     LC_ALL=C awk "$LIB_AWK$BUILD_AWK" "$@" > "$STATE/terms.tsv.part" || { rm -f "$STATE/terms.tsv.part"; return 1; }
   mv -f "$STATE/terms.tsv.part" "$TERMS" || return 1
   bt_slugs=$(LC_ALL=C awk -F '\t' '!/^#/ { s = $2; gsub(/\//, "-", s); print s ".md" }' "$TERMS")
@@ -1600,28 +1597,19 @@ build_terms() {
   done
 }
 
-# merge [PROGRAM-VARS...]: the rubric written whole from the terms and from what it held, with the directories built
-# among the places of every term it does not mark not-used, and nothing written when it is as it was. The program
-# that writes it reads, on stdin, what assess was given, when assess runs it. MERGED lists, a line each, the
-# directories built, and SUMMARY and NOTE are what the program said.
+# merge [PROGRAM-VARS...]: the rubric written whole from the terms and from what it held, and nothing written when it
+# is as it was. The program that writes it reads, on stdin, what assess was given, when assess runs it. SUMMARY and
+# NOTE are what the program said.
 merge() {
   mg_files="$TMPD/files"
   claude_files > "$mg_files"
   mg_out=$(run_eval "$MERGE_AWK" T_FILES="$mg_files" T_OUT="$TMPD/rubric.md" "$@") || return 1
   SUMMARY=
   NOTE=
-  MERGED=
   while IFS= read -r mg_l; do
     case $mg_l in
       summary=*) SUMMARY=${mg_l#summary=} ;;
       note=*) NOTE=${mg_l#note=} ;;
-      build=*)
-        mg_d=${mg_l#build=}
-        case $mg_d in .claude/*/) ;; *) continue ;; esac
-        [ -d "$P/$mg_d" ] && continue
-        is_link "$P/${mg_d%/}" && continue
-        mkdir -p "$P/$mg_d" 2>/dev/null && MERGED="$MERGED$mg_d$NL"
-        ;;
     esac
   done <<EOF
 $mg_out
@@ -1629,11 +1617,10 @@ EOF
   if ! cmp -s "$TMPD/rubric.md" "$RUBRIC"; then cp "$TMPD/rubric.md" "$RUBRIC" || return 1; fi
 }
 
-# MERGE_AWK writes the rubric to T_OUT, and prints a build= line for each directory to build, a summary= line, and, for
-# the hook, a note= line with what the model is told: the digest when the rubric is new, or what regressed, was
-# deprecated or came into the glossary since it was last written. With T_ASSESS it reads assess's entries on stdin
-# first, a header line, ## <term>: used, ## <term>: not-used or ## <term>: drop, and a brief under each, and writes
-# nothing when one is wrong.
+# MERGE_AWK writes the rubric to T_OUT, and prints a summary= line and, for the hook, a note= line with what the model
+# is told: the digest when the rubric is new, or what regressed, was deprecated or came into the glossary since it was
+# last written. With T_ASSESS it reads assess's entries on stdin first, a header line, ## <term>: used or
+# ## <term>: drop, and a brief under each used, and writes nothing when one is wrong.
 MERGE_AWK='
 function bad(msg) {
   print "temportal: assess: " msg > "/dev/stderr"
@@ -1644,8 +1631,8 @@ ENVIRON["T_ASSESS"] == 1 {
   if ($0 ~ /^## /) {
     rest = substr($0, 4)
     sub(/^ +/, "", rest)
-    if (!match(rest, /: +(used|not-used|drop) *$/)) {
-      bad("a header line reads ## <term>: used, ## <term>: not-used or ## <term>: drop, and this one does not: " $0)
+    if (!match(rest, /: +(used|drop) *$/)) {
+      bad("a header line reads ## <term>: used or ## <term>: drop, and this one does not: " $0)
       cur = 0
       next
     }
@@ -1668,7 +1655,6 @@ END {
   while ((getline line < f) > 0) addfile(line)
   close(f)
   load()
-  before = NE
   for (j = 1; j <= NE; j++) { OLDR[j] = EF[j, "Regression"]; OLDD[j] = EF[j, "Deprecation"] }
   if (ENVIRON["T_ASSESS"] == 1) {
     if (pre) bad("text comes before the first ## line")
@@ -1684,13 +1670,13 @@ END {
       TWICE[key] = 1
       AB[a] = trimnl(AB[a])
       if (AV[a] == "drop") {
-        if (!j) bad(AT[a] ": drop takes an entry out, and the rubric has none for it")
+        if (verdict(j) != "used") bad(AT[a] ": drop takes a used entry out, and the rubric has none for it")
         continue
       }
       if (AB[a] !~ /[^ \t\n]/) bad(AT[a] ": the verdict has no brief under it")
     }
     if (BAD) exit 1
-    nu = nx = nd = 0
+    nu = nd = 0
     for (a = 1; a <= NA; a++) {
       k = norm(AT[a])
       i = (k in BYN) ? BYN[k] : ((AT[a] in BYS) ? BYS[AT[a]] : 0)
@@ -1707,15 +1693,13 @@ END {
       EF[j, "Decided"] = today
       EF[j, "Docs"] = i ? TSRC[i] : EF[j, "Docs"]
       EB[j] = AB[a] "\n"
-      if (AV[a] == "used") nu++
-      else nx++
+      nu++
     }
   }
   write_rubric(ENVIRON["T_OUT"])
   tally()
-  for (k = 1; k <= NB; k++) print "build=" BORD[k]
-  print "summary=" NT " terms: " NU + 0 " used, " NX + 0 " not-used, " NUN + 0 " unassessed, " NRG + 0 " regressed, " NDP + 0 " deprecated" \
-    (ENVIRON["T_ASSESS"] == 1 ? "; this assessment: " nu + 0 " used, " nx + 0 " not-used, " nd + 0 " dropped" : "")
+  print "summary=" NT " terms: " NU + 0 " used, " NUN + 0 " unassessed, " NRG + 0 " regressed, " NDP + 0 " deprecated" \
+    (ENVIRON["T_ASSESS"] == 1 ? "; this assessment: " nu + 0 " used, " nd + 0 " dropped" : "")
   if (ENVIRON["T_HOOK"] != 1) exit
   if (ENVIRON["T_FIRST"] == 1) { print "note=" digest(); exit }
   t = ""
@@ -1724,7 +1708,6 @@ END {
     j = entry(i)
     r = regress(i, j)
     d = deprec(i)
-    if (!j && before) { t = t (n++ ? "; " : "") safe(TN[i]) ": new in the glossary, unassessed"; continue }
     if (r != "" && r != OLDR[j]) t = t (n++ ? "; " : "") safe(TN[i]) ": regressed, " r
     if (d != "" && d != OLDD[j] && verdict(j) == "used") t = t (n++ ? "; " : "") safe(TN[i]) ": deprecated, " clip(d, 300)
   }
@@ -1790,11 +1773,7 @@ cmd_pull() {
   now
   merge T_HOOK="$pl_hook" T_FIRST="$pl_first" T_TODAY="$TODAY" < /dev/null || return 1
   if [ "$pl_hook" = 1 ]; then
-    pl_note=$NOTE
-    if [ -n "$MERGED" ]; then
-      pl_note="$pl_note${pl_note:+ }temportal built these directories, places of glossary terms that the rubric does not mark not-used: $(printf '%s' "$MERGED" | tr '\n' ' ' | sed 's/ $//')."
-    fi
-    emit SessionStart "$pl_note"
+    emit SessionStart "$NOTE"
     return 0
   fi
   if [ "$pl_due" = 1 ]; then
@@ -1803,7 +1782,6 @@ cmd_pull() {
   fi
   say "temportal: $RUBRIC_REL_SH: $SUMMARY."
   say "temportal: the best-practices file of each term is in $(native "$BP")."
-  if [ -n "$MERGED" ]; then say "temportal: built $(printf '%s' "$MERGED" | tr '\n' ' ' | sed 's/ $//')."; fi
   return 0
 }
 RUBRIC_REL_SH=.claude/temportal/rubric.md
@@ -1825,12 +1803,15 @@ cmd_status() {
     END {
       load()
       tally()
-      print "terms=" NT " used=" NU + 0 " not-used=" NX + 0 " unassessed=" NUN + 0 " regressed=" NRG + 0 " deprecated=" NDP + 0
+      print "terms=" NT " used=" NU + 0 " unassessed=" NUN + 0 " held=" NHU + 0 " regressed=" NRG + 0 " deprecated=" NDP + 0
       for (i = 1; i <= NT; i++) {
         j = entry(i)
-        r = regress(i, j)
-        d = deprec(i)
-        print verdict(j) "\t" TN[i] "\t" counts(i) "\t" (r != "" ? "regression: " r : "") (r != "" && d != "" ? "; " : "") (d != "" ? "deprecation: " d : "")
+        v = verdict(j)
+        f = ""
+        if (v != "used" && (h = heldplaces(i)) != "") f = "held: " h
+        if ((r = regress(i, j)) != "") f = f (f != "" ? "; " : "") "regression: " r
+        if ((d = deprec(i)) != "") f = f (f != "" ? "; " : "") "deprecation: " d
+        print v "\t" TN[i] "\t" counts(i) "\t" f
       }
       for (j = 1; j <= NE; j++) if (gone(j)) print verdict(j) "\t" EN[j] "\t\tdeprecation: the glossary no longer has this term"
     }'
@@ -1869,7 +1850,7 @@ cmd_show() {
       if (!j) { print "--- no entry in " RUBRIC_REL; exit }
       print "--- the entry in " RUBRIC_REL
       print "- Verdict: " verdict(j)
-      if (verdict(j) != "unassessed") {
+      if (verdict(j) == "used") {
         print "- Session: " fld(j, "Session")
         print "- Name: " fld(j, "Name")
         print "- Decided: " fld(j, "Decided")
@@ -1916,7 +1897,6 @@ cmd_assess() {
   now
   merge T_ASSESS=1 T_SID="$as_sid" T_SNAME="$SNAME" T_TODAY="$TODAY" < "$TMPD/in" || return 1
   say "temportal: $RUBRIC_REL_SH written for session $as_sid ($SNAME): $SUMMARY."
-  if [ -n "$MERGED" ]; then say "temportal: built $(printf '%s' "$MERGED" | tr '\n' ' ' | sed 's/ $//')."; fi
   return 0
 }
 
@@ -1927,29 +1907,26 @@ documentation states is best to have in them.
 
 usage: sh temportal.sh <command>
   status     the project, its rubric and when the glossary was pulled, as key=value lines, then a line for each
-             term: its verdict, its name, its places with what the project holds at each, and what regressed or
-             was deprecated
+             term: its verdict, its name, its places with what the project holds at each, and whether its places
+             hold what it is while it is unassessed, it regressed, or it was deprecated
   show TERM  a term: its verdict, places, best-practices file, sources, regression, deprecation and entry
   assess     reads verdicts on stdin and writes them to .claude/temportal/rubric.md, each with this session's key
              and name and the date
   pull       the best-practices updater: fetches the glossary and the pages it links, builds the best-practices file
-             of each term and the directories among the places of every term not marked not-used, and marks each
-             entry's regression and deprecation
+             of each term, and marks each entry's regression and deprecation
   help       this text
 
-assess reads entries like these, a header line and a brief of a few lines under each:
+A term is used once a session that uses it records so, and unassessed until then. assess reads entries like these,
+a header line and, under a used one, a brief of a few lines:
 
   ## Skill: used
   The release and review procedures live in .claude/skills/, one folder each.
 
-  ## Channel: not-used
-  Nothing here pushes events into a session; no MCP server of this repo is a channel.
-
   ## Dispatch: drop
-  The glossary no longer has it.
 
-A term is named as the glossary writes it, or by its slug. drop takes an entry out. No line of a brief begins
-with #. The session's key comes from CLAUDE_CODE_SESSION_ID, and its name from the hooks or its transcript.
+A term is named as the glossary writes it, or by its slug. drop takes a used entry out, so the term is unassessed
+again. No line of a brief begins with #. The session's key comes from CLAUDE_CODE_SESSION_ID, and its name from the
+hooks or its transcript.
 EOF
 }
 
